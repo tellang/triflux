@@ -237,25 +237,26 @@ export function inspectAgyPeerWakePatch({
             : []),
         ]
       : [];
-    // 모든 exec 의 대상(직접 쓴 경로나 한 줄 대입으로 정한 변수 값)이 설치 경로일 때만 인정한다.
     const wrapperCode = buf
       .toString("utf8")
       .split("\n")
       .filter((line) => !line.trimStart().startsWith("#"))
       .join("\n");
-    // 줄 머리의 단순 exec 만 해석한다. 분기 안 exec, 두 번 대입한 변수, 따옴표 뒤에 이어 붙인
-    // 경로처럼 해석하지 못하는 형식이 있으면 설치 경로를 실행한다고 보지 않는다.
+    // 줄 머리의 단순 exec 가 모두 설치 경로(직접 쓴 경로나 한 번만 대입한 변수 값)를 실행할 때만
+    // 인정한다. 분기 안 exec, 재대입 변수, 따옴표 뒤에 이어 붙인 경로처럼 해석하지 못하면 거절한다.
     const codeLines = wrapperCode.split("\n");
     const assignmentValues = new Map();
     for (const line of codeLines) {
+      // 형식과 관계없이 대입 줄은 모두 센다. 두 번 이상 대입한 변수는 해석하지 않는다.
+      const name = /^\s*(?:export\s+)?([A-Za-z_]\w*)=/.exec(line)?.[1];
+      if (!name) continue;
       const m =
         /^\s*(?:export\s+)?([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|([^\s"']*))\s*$/.exec(
           line,
         );
-      if (!m) continue;
-      const values = assignmentValues.get(m[1]) ?? [];
-      values.push(m[2] ?? m[3] ?? m[4]);
-      assignmentValues.set(m[1], values);
+      const values = assignmentValues.get(name) ?? [];
+      values.push(m ? (m[2] ?? m[3] ?? m[4]) : null);
+      assignmentValues.set(name, values);
     }
     const execLines = codeLines.filter((line) =>
       /(^|[^\w$-])exec\b/.test(line),

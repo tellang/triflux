@@ -176,6 +176,7 @@ describe("doctor environment checks", () => {
         `#!/bin/sh\nif [ -n "$X" ]; then exec /opt/agy/bin/agy; fi\nexec "${installPath}" "$@"\n`,
         `#!/bin/sh\nA="/opt/agy/bin/agy"\nexec "$A" "$@"\nA="${installPath}"\n`,
         `#!/bin/sh\nexec "${installPath}"-beta "$@"\n`,
+        `#!/bin/sh\nA="${installPath}"\nA=/opt/agy/bin/agy # 베타\nexec "$A" "$@"\n`,
       ]) {
         writeFileSync(wrapperPath, wrapper);
         const other = inspect();
