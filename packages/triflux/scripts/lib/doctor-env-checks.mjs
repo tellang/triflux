@@ -37,7 +37,95 @@ export const AGY_PEER_WAKE_PATCH_PREFIX = Buffer.from(
 );
 export const AGY_PEER_WAKE_ORIG_STP = Buffer.from("e08708a9", "hex");
 export const AGY_PEER_WAKE_PATCH_STP = Buffer.from("e0ff08a9", "hex");
-const AGY_PEER_WAKE_STP_DELTA = 0x38;
+const AGY_1512_SELECT_TAIL = "e12f40f9e13b00f9e0c30191e1f30091";
+// 1.6.0 context.WithTimeout 본문
+export const AGY_WITH_TIMEOUT_SIG = Buffer.from(
+  "900b40f9ff6330eb89020054fe0f1bf8fd831ff8fd2300d1e10b06a9e02f00f9f8ebff97e33740f902cfff97e30301aae40302aae5031faae6031faae13340f9e20300aae02f40f956feff97fd835ff8fe0745f8c0035fd6e08700a9e20f00f9e3031eaa1740ff97e08740a9e20f40f9e4ffff17",
+  "hex",
+);
+
+// 버전마다 메시지 감시 루프(startMessageWatcherLocked.func2)가 1초마다 깨어나게 한다.
+// orig·patched 는 [호출부 기준 오프셋, 바이트] 목록이고 첫 항목으로 위치를 찾는다.
+// calls 는 [호출부 기준 오프셋, 호출 대상 파일 오프셋] 목록이며 대상을 못 찾으면 -1 이다.
+export const AGY_PEER_WAKE_VARIANTS = [
+  {
+    name: "1.5.7",
+    calls: (_buf, _base, timeAfterOffset) => [
+      [AGY_PEER_WAKE_PATCH_PREFIX.length, timeAfterOffset],
+    ],
+    orig: [
+      [0, AGY_PEER_WAKE_ORIG_CALL],
+      [0x38, AGY_PEER_WAKE_ORIG_STP],
+    ],
+    patched: [
+      [0, AGY_PEER_WAKE_PATCH_PREFIX],
+      [0x38, AGY_PEER_WAKE_PATCH_STP],
+    ],
+  },
+  {
+    // 1.5.12 에서 NotifyCh 가 Subscribe 로 바뀌어 신호 채널을 루프 밖에서 한 번만 받는다.
+    // 버려진 구독 채널은 송신이 selectnbsend 라 막히지 않고, 감시 goroutine 종료는
+    // spawnBackgroundTask 의 ctx 취소(select case2)가 맡아 그대로 남는다.
+    name: "1.5.12",
+    calls: (_buf, _base, timeAfterOffset) => [[0x0c, timeAfterOffset]],
+    orig: [
+      [
+        0,
+        Buffer.from(
+          `e1c301913f7c00a93f7c01a93f7c02a9e04b00f9e12b40f9e2ef0091e10b08a9${AGY_1512_SELECT_TAIL}`,
+          "hex",
+        ),
+      ],
+    ],
+    patched: [
+      [
+        0x10,
+        Buffer.from(
+          `e07f08a9ff3f00f9ff4f00f91f2003d5${AGY_1512_SELECT_TAIL}`,
+          "hex",
+        ),
+      ],
+      [0, Buffer.from("e04b00f9004099524073a772", "hex")],
+    ],
+  },
+  {
+    // 1.6.0 은 select 가 tracing.Select 로 바뀌어 채널만 바꿔 끼울 수 없다. 유휴 신호 case 를
+    // contextDoneSelectable{context.WithTimeout(ctx, 1s), 같은 핸들러} 로 바꿔 핸들러가 1초마다
+    // shouldWakeUp 을 다시 본다. 두 호출은 원래 mallocgc 호출 뒤 stack map 구간(반환 PC 기준)에
+    // 둬서 GC 가 보는 살아 있는 슬롯이 원본과 같다. convT 대상은 이 루프의 기존 호출에서 읽는다.
+    name: "1.6.0",
+    calls: (buf, base) => [
+      [0x30, findUniqueOffset(buf, AGY_WITH_TIMEOUT_SIG)],
+      [0x60, decodeArm64Bl(buf, base - 0x160)],
+    ],
+    orig: [
+      [
+        0,
+        Buffer.from(
+          "e12b40f9c10000b5200f06f000001491628907b042001c9116000014e03b00f9e0077db261be05f021002f91e20340b2fa205b979b89079063c34db983000035e52b40f9e63b40f905000014c3e85c97e52b40f9e63b40f9251b00a9051800a9260f06f0c6401591e20300aae00306aa",
+          "hex",
+        ),
+      ],
+    ],
+    patched: [
+      [
+        0,
+        Buffer.from(
+          "e03b00f9e0874fa9024099524273a7721f2003d51f2003d51f2003d51f2003d51f2003d51f2003d51f2003d51f2003d5",
+          "hex",
+        ),
+      ],
+      [
+        0x34,
+        Buffer.from(
+          "e0070ca9e23b40f9e26b00f900ef059000c01191e10303911f2003d51f2003d51f2003d51f2003d51f2003d5",
+          "hex",
+        ),
+      ],
+      [0x64, Buffer.from("e20300aa200f06f000c01c91", "hex")],
+    ],
+  },
+];
 
 export function encodeArm64Bl(pcOffset, targetOffset) {
   const delta = targetOffset - pcOffset;
@@ -50,11 +138,42 @@ export function encodeArm64Bl(pcOffset, targetOffset) {
   return out;
 }
 
+export function decodeArm64Bl(buf, pcOffset) {
+  if (pcOffset < 0 || pcOffset + 4 > buf.length) return -1;
+  const word = buf.readUInt32LE(pcOffset);
+  if (word >>> 26 !== 0x25) return -1;
+  return pcOffset + (((word & 0x03ffffff) << 6) >> 4);
+}
+
+function resolvePeerWakeCalls(variant, buf, base, timeAfterOffset) {
+  const calls = variant.calls(buf, base, timeAfterOffset);
+  return calls.every(
+    ([at, target]) => target >= 0 && encodeArm64Bl(base + at, target),
+  )
+    ? calls
+    : null;
+}
+
 function findUniqueOffset(buf, pattern) {
   const first = buf.indexOf(pattern);
   if (first === -1) return -1;
   if (buf.indexOf(pattern, first + 1) !== -1) return -2;
   return first;
+}
+
+function locatePeerWakeSite(buf, checks) {
+  const [anchorAt, anchor] = checks[0];
+  const found = findUniqueOffset(buf, anchor);
+  if (found < 0) return found;
+  const base = found - anchorAt;
+  const matches =
+    base >= 0 &&
+    checks.every(
+      ([at, bytes]) =>
+        base + at + bytes.length <= buf.length &&
+        buf.subarray(base + at, base + at + bytes.length).equals(bytes),
+    );
+  return matches ? base : -1;
 }
 
 export function inspectAgyPeerWakePatch({
@@ -96,110 +215,63 @@ export function inspectAgyPeerWakePatch({
   }
   const sha256 = createHash("sha256").update(buf).digest("hex");
   const timeAfterOffset = findUniqueOffset(buf, AGY_TIME_AFTER_SIG);
-  if (timeAfterOffset < 0) {
+
+  for (const variant of AGY_PEER_WAKE_VARIANTS) {
+    const base = locatePeerWakeSite(buf, variant.patched);
+    if (base < 0) continue;
+    const calls = resolvePeerWakeCalls(variant, buf, base, timeAfterOffset);
+    const callsPatched = calls?.every(([at, target]) =>
+      buf
+        .subarray(base + at, base + at + 4)
+        .equals(encodeArm64Bl(base + at, target)),
+    );
+    if (!callsPatched) continue;
+    let metadataOk = false;
+    if (fs.existsSync(patchJsonPath)) {
+      try {
+        const meta = JSON.parse(fs.readFileSync(patchJsonPath, "utf8"));
+        metadataOk =
+          meta?.sha256 === sha256 &&
+          Array.isArray(meta?.patches) &&
+          meta.patches.includes("peer-wake");
+      } catch {
+        metadataOk = false;
+      }
+    }
     return {
-      ok: false,
-      status: "unsupported",
-      patchable: false,
+      ok: metadataOk,
+      status: metadataOk ? "patched" : "metadata-outdated",
+      patchable: !metadataOk,
+      binaryPatched: true,
       path: resolvedPath,
       patchJsonPath,
       sha256,
-      reason:
-        timeAfterOffset === -2
-          ? "ambiguous-time-after-signature"
-          : "time-after-signature-not-found",
+      variant: variant.name,
+      callOffset: base,
+      timeAfterOffset,
+      ...(metadataOk ? {} : { fix: "tfx doctor --fix" }),
     };
   }
 
-  const patchedOffset = findUniqueOffset(buf, AGY_PEER_WAKE_PATCH_PREFIX);
-  if (
-    patchedOffset >= 0 &&
-    patchedOffset + AGY_PEER_WAKE_STP_DELTA + 4 <= buf.length
-  ) {
-    const expectedBl = encodeArm64Bl(
-      patchedOffset + AGY_PEER_WAKE_PATCH_PREFIX.length,
+  let ambiguous = false;
+  for (const variant of AGY_PEER_WAKE_VARIANTS) {
+    const base = locatePeerWakeSite(buf, variant.orig);
+    if (base === -2) ambiguous = true;
+    if (base < 0 || !resolvePeerWakeCalls(variant, buf, base, timeAfterOffset))
+      continue;
+    return {
+      ok: false,
+      status: "unpatched",
+      patchable: true,
+      binaryPatched: false,
+      path: resolvedPath,
+      patchJsonPath,
+      sha256,
+      variant: variant.name,
+      callOffset: base,
       timeAfterOffset,
-    );
-    const actualBl = buf.subarray(
-      patchedOffset + AGY_PEER_WAKE_PATCH_PREFIX.length,
-      patchedOffset + AGY_PEER_WAKE_PATCH_PREFIX.length + 4,
-    );
-    const actualStp = buf.subarray(
-      patchedOffset + AGY_PEER_WAKE_STP_DELTA,
-      patchedOffset + AGY_PEER_WAKE_STP_DELTA + 4,
-    );
-    if (
-      expectedBl &&
-      actualBl.equals(expectedBl) &&
-      actualStp.equals(AGY_PEER_WAKE_PATCH_STP)
-    ) {
-      let metadataOk = false;
-      if (fs.existsSync(patchJsonPath)) {
-        try {
-          const meta = JSON.parse(fs.readFileSync(patchJsonPath, "utf8"));
-          metadataOk =
-            meta?.sha256 === sha256 &&
-            Array.isArray(meta?.patches) &&
-            meta.patches.includes("peer-wake");
-        } catch {
-          metadataOk = false;
-        }
-      }
-      if (metadataOk) {
-        return {
-          ok: true,
-          status: "patched",
-          patchable: false,
-          binaryPatched: true,
-          path: resolvedPath,
-          patchJsonPath,
-          sha256,
-          callOffset: patchedOffset,
-          timeAfterOffset,
-        };
-      }
-      return {
-        ok: false,
-        status: "metadata-outdated",
-        patchable: true,
-        binaryPatched: true,
-        path: resolvedPath,
-        patchJsonPath,
-        sha256,
-        callOffset: patchedOffset,
-        timeAfterOffset,
-        fix: "tfx doctor --fix",
-      };
-    }
-  }
-
-  const origOffset = findUniqueOffset(buf, AGY_PEER_WAKE_ORIG_CALL);
-  if (
-    origOffset >= 0 &&
-    origOffset + AGY_PEER_WAKE_STP_DELTA + 4 <= buf.length
-  ) {
-    const expectedBl = encodeArm64Bl(
-      origOffset + AGY_PEER_WAKE_PATCH_PREFIX.length,
-      timeAfterOffset,
-    );
-    const actualStp = buf.subarray(
-      origOffset + AGY_PEER_WAKE_STP_DELTA,
-      origOffset + AGY_PEER_WAKE_STP_DELTA + 4,
-    );
-    if (expectedBl && actualStp.equals(AGY_PEER_WAKE_ORIG_STP)) {
-      return {
-        ok: false,
-        status: "unpatched",
-        patchable: true,
-        binaryPatched: false,
-        path: resolvedPath,
-        patchJsonPath,
-        sha256,
-        callOffset: origOffset,
-        timeAfterOffset,
-        fix: "tfx doctor --fix",
-      };
-    }
+      fix: "tfx doctor --fix",
+    };
   }
 
   return {
@@ -209,10 +281,9 @@ export function inspectAgyPeerWakePatch({
     path: resolvedPath,
     patchJsonPath,
     sha256,
-    reason:
-      origOffset === -2
-        ? "ambiguous-call-site-signature"
-        : "call-site-signature-not-found",
+    reason: ambiguous
+      ? "ambiguous-call-site-signature"
+      : "call-site-signature-not-found",
   };
 }
 
@@ -283,16 +354,24 @@ export function applyAgyPeerWakePatch({
     backupEntry = { key: backupKey, path: backupPath, sha256: state.sha256 };
 
     const buf = Buffer.from(rawBuf);
-    const expectedBl = encodeArm64Bl(
-      state.callOffset + AGY_PEER_WAKE_PATCH_PREFIX.length,
+    const variant = AGY_PEER_WAKE_VARIANTS.find(
+      (candidate) => candidate.name === state.variant,
+    );
+    const calls = resolvePeerWakeCalls(
+      variant,
+      buf,
+      state.callOffset,
       state.timeAfterOffset,
     );
-    AGY_PEER_WAKE_PATCH_PREFIX.copy(buf, state.callOffset);
-    expectedBl.copy(buf, state.callOffset + AGY_PEER_WAKE_PATCH_PREFIX.length);
-    AGY_PEER_WAKE_PATCH_STP.copy(
-      buf,
-      state.callOffset + AGY_PEER_WAKE_STP_DELTA,
-    );
+    for (const [at, bytes] of variant.patched) {
+      bytes.copy(buf, state.callOffset + at);
+    }
+    for (const [at, target] of calls) {
+      encodeArm64Bl(state.callOffset + at, target).copy(
+        buf,
+        state.callOffset + at,
+      );
+    }
 
     const tmpPath = `${state.path}.tmp-${process.pid}`;
     fs.writeFileSync(tmpPath, buf, { mode: 0o755 });

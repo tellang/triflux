@@ -12,6 +12,7 @@ import {
   dim,
   geminiBlue,
   RESET,
+  yellow,
 } from "./colors.mjs";
 import {
   ANTIGRAVITY_REFRESH_FLAG,
@@ -193,13 +194,17 @@ async function main() {
 
   for (const row of rows) {
     const marker = stripAnsi(row.prefix);
-    const extra =
-      marker === `${currentMarker}:`
-        ? status.context
-        : marker === `${jevMarker}:`
-          ? status.jev
-          : "";
-    if (extra) row.right = [row.right, extra].filter(Boolean).join(" ");
+    const isCurrent = marker === `${currentMarker}:`;
+    const extra = isCurrent
+      ? status.context
+      : marker === `${jevMarker}:`
+        ? status.jev
+        : "";
+    // 오른쪽 칸은 끝부터 잘리므로 승인 대기를 맨 앞에 둔다.
+    const approval =
+      isCurrent && status.approvalPending ? yellow("approval") : "";
+    if (approval || extra)
+      row.right = [approval, row.right, extra].filter(Boolean).join(" ");
   }
   const outputLines = renderAlignedRows(rows);
   if (outputLines[codexRowIndex] != null && codexLoggedOut) {

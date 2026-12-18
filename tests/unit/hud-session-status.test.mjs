@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { sessionStatus } from "../../hud/session-status.mjs";
+import { readAgyContext } from "../../hub/lib/agy-context.mjs";
+import { recordAgyContext, sessionStatus } from "../../hud/session-status.mjs";
 import { stripAnsi } from "../../hud/utils.mjs";
 
 function render(input, extraEnv = {}, args = []) {
@@ -143,7 +144,7 @@ test("실제 토큰으로 사용률을 계산하고 비율 폴백과 0과 unknow
   ])
     assert.deepEqual(
       await sessionStatus({ context_window }, { TFX_JEV: "off" }),
-      { context: expected, jev: "" },
+      { context: expected, jev: "", approvalPending: false },
     );
   assert.deepEqual(
     await sessionStatus(
@@ -157,7 +158,7 @@ test("실제 토큰으로 사용률을 계산하고 비율 폴백과 0과 unknow
         },
       ),
     ),
-    { context: "ctx:--", jev: "" },
+    { context: "ctx:--", jev: "", approvalPending: false },
   );
   assert.deepEqual(
     await sessionStatus(
@@ -172,8 +173,72 @@ test("실제 토큰으로 사용률을 계산하고 비율 폴백과 0과 unknow
       },
       { TFX_JEV: "off" },
     ),
-    { context: "ctx:--", jev: "" },
+    { context: "ctx:--", jev: "", approvalPending: false },
   );
+});
+
+test("agy 승인 대기는 좁은 HUD에서도 맨 앞에 남는다", () => {
+  const context_window = {
+    context_window_size: 1048576,
+    current_usage: { input_tokens: 41943 },
+  };
+  const env = { COLUMNS: "35", TFX_JEV: "off" };
+  assert.match(
+    render(
+      {
+        product: "antigravity",
+        context_window,
+        tool_confirmation_pending: true,
+      },
+      env,
+    ),
+    /^approval c:/,
+  );
+  assert.doesNotMatch(
+    render({ product: "antigravity", context_window }, env),
+    /approval/,
+  );
+  // 여러 줄 HUD 에서는 현재 CLI 행의 오른쪽 칸 맨 앞에 붙는다.
+  assert.match(
+    render(
+      {
+        product: "antigravity",
+        context_window,
+        tool_confirmation_pending: true,
+      },
+      { COLUMNS: "60", TFX_JEV: "off" },
+    ),
+    /^a:.*\| approval /m,
+  );
+});
+
+test("agy 사용률만 있으면 컨텍스트 기록을 남기지 않는다", () => {
+  // 사용률 분모가 자동 압축 상한이라 창 크기로 토큰을 역산하면 틀린다.
+  assert.equal(
+    recordAgyContext({
+      product: "antigravity",
+      conversation_id: "c1",
+      context_window: { context_window_size: 1048576, used_percentage: 11.5 },
+    }),
+    false,
+  );
+});
+
+test("agy 토큰 0도 컨텍스트 기록에 남긴다", (t) => {
+  const env = { XDG_STATE_HOME: mkdtempSync(join(tmpdir(), "agy-ctx-")) };
+  t.after(() => rmSync(env.XDG_STATE_HOME, { recursive: true, force: true }));
+  const record = (current_usage) =>
+    recordAgyContext(
+      {
+        product: "antigravity",
+        conversation_id: "c0",
+        context_window: { context_window_size: 1048576, current_usage },
+      },
+      env,
+    );
+  assert.ok(record({ input_tokens: 200000 }));
+  assert.ok(record({ input_tokens: 0 }));
+  assert.equal(readAgyContext("c0", { env }).estimatedContextTokens, 0);
 });
 
 test("nano와 band는 기존 provider 축소 정책을 유지한다", () => {
