@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { sessionStatus } from "../../hud/session-status.mjs";
+import { recordAgyContext, sessionStatus } from "../../hud/session-status.mjs";
 import { stripAnsi } from "../../hud/utils.mjs";
 
 function render(input, extraEnv = {}, args = []) {
@@ -173,6 +173,45 @@ test("실제 토큰으로 사용률을 계산하고 비율 폴백과 0과 unknow
       { TFX_JEV: "off" },
     ),
     { context: "ctx:--", jev: "" },
+  );
+});
+
+test("agy 승인 대기를 현재 행에 표시한다", async () => {
+  const context_window = {
+    context_window_size: 1048576,
+    current_usage: { input_tokens: 41943 },
+  };
+  assert.deepEqual(
+    stripAnsi(
+      (
+        await sessionStatus(
+          {
+            product: "antigravity",
+            context_window,
+            tool_confirmation_pending: true,
+          },
+          { TFX_JEV: "off" },
+        )
+      ).context,
+    ),
+    "ctx:4% approval",
+  );
+  assert.equal(
+    (await sessionStatus({ product: "antigravity", context_window }, {}))
+      .context,
+    "ctx:4%",
+  );
+});
+
+test("agy 사용률만 있으면 컨텍스트 기록을 남기지 않는다", () => {
+  // 사용률 분모가 자동 압축 상한이라 창 크기로 토큰을 역산하면 틀린다.
+  assert.equal(
+    recordAgyContext({
+      product: "antigravity",
+      conversation_id: "c1",
+      context_window: { context_window_size: 1048576, used_percentage: 11.5 },
+    }),
+    false,
   );
 });
 

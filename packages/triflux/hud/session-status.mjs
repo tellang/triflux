@@ -1,11 +1,13 @@
 import { writeAgyContext } from "../hub/lib/agy-context.mjs";
+import { yellow } from "./colors.mjs";
 import { buildContextUsageView } from "./context-monitor.mjs";
 import { clampPercent } from "./utils.mjs";
 
 export function recordAgyContext(stdin, env = process.env) {
   if (stdin?.product !== "antigravity") return false;
   const view = buildContextUsageView(stdin);
-  if (view.source === "none") return false;
+  // agy 1.5.30+ 의 used_percentage 분모는 자동 압축 상한이라 창 크기와 곱하면 토큰이 부풀려진다.
+  if (view.source !== "stdin.tokens") return false;
   const model = stdin.model;
   return writeAgyContext(
     {
@@ -63,5 +65,7 @@ export async function sessionStatus(stdin, env = process.env) {
         : null;
     if (used != null) context = `ctx:${used}%`;
   }
+  if (stdin?.tool_confirmation_pending === true)
+    context += ` ${yellow("approval")}`;
   return { context, jev };
 }
