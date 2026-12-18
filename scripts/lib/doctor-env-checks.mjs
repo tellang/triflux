@@ -243,19 +243,33 @@ export function inspectAgyPeerWakePatch({
       .split("\n")
       .filter((line) => !line.trimStart().startsWith("#"))
       .join("\n");
-    const assignments = new Map(
-      [
-        ...wrapperCode.matchAll(
-          /^\s*(?:export\s+)?([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|(\S*))\s*$/gm,
-        ),
-      ].map((m) => [m[1], m[2] ?? m[3] ?? m[4]]),
+    // 줄 머리의 단순 exec 만 해석한다. 분기 안 exec, 두 번 대입한 변수, 따옴표 뒤에 이어 붙인
+    // 경로처럼 해석하지 못하는 형식이 있으면 설치 경로를 실행한다고 보지 않는다.
+    const codeLines = wrapperCode.split("\n");
+    const assignmentValues = new Map();
+    for (const line of codeLines) {
+      const m =
+        /^\s*(?:export\s+)?([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|([^\s"']*))\s*$/.exec(
+          line,
+        );
+      if (!m) continue;
+      const values = assignmentValues.get(m[1]) ?? [];
+      values.push(m[2] ?? m[3] ?? m[4]);
+      assignmentValues.set(m[1], values);
+    }
+    const execLines = codeLines.filter((line) =>
+      /(^|[^\w$-])exec\b/.test(line),
     );
-    const execTargets = [
-      ...wrapperCode.matchAll(/^\s*exec\s+(?:"([^"]+)"|'([^']+)'|(\S+))/gm),
-    ].map((m) => {
+    const execTargets = execLines.map((line) => {
+      const m = /^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"']+))(?=\s|$)/.exec(
+        line,
+      );
+      if (!m) return null;
       const target = m[1] ?? m[2] ?? m[3];
       const variable = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(target)?.[1];
-      return variable ? assignments.get(variable) : target;
+      if (!variable) return target;
+      const values = assignmentValues.get(variable);
+      return values?.length === 1 ? values[0] : null;
     });
     const runsInstallPath =
       execTargets.length > 0 &&
