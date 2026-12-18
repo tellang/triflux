@@ -198,7 +198,7 @@ test("agy 승인 대기는 좁은 HUD에서도 맨 앞에 남는다", () => {
     render({ product: "antigravity", context_window }, env),
     /approval/,
   );
-  // 여러 줄 HUD 에서는 현재 CLI 행 끝에 붙는다.
+  // 여러 줄 HUD 에서는 현재 CLI 행의 오른쪽 칸 맨 앞에 붙는다.
   assert.match(
     render(
       {
@@ -206,9 +206,9 @@ test("agy 승인 대기는 좁은 HUD에서도 맨 앞에 남는다", () => {
         context_window,
         tool_confirmation_pending: true,
       },
-      { COLUMNS: "200", TFX_JEV: "off" },
+      { COLUMNS: "60", TFX_JEV: "off" },
     ),
-    /^a:.*ctx:4% approval$/m,
+    /^a:.*\| approval /m,
   );
 });
 
