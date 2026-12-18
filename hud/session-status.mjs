@@ -1,37 +1,8 @@
 import { writeAgyContext } from "../hub/lib/agy-context.mjs";
-import { yellow } from "./colors.mjs";
 import { buildContextUsageView } from "./context-monitor.mjs";
 import { clampPercent } from "./utils.mjs";
 
-export function recordAgyContext(stdin, env = process.env) {
-  if (stdin?.product !== "antigravity") return false;
-  const view = buildContextUsageView(stdin);
-  // agy 1.5.30+ 의 used_percentage 분모는 자동 압축 상한이라 창 크기와 곱하면 토큰이 부풀려진다.
-  if (view.source !== "stdin.tokens") return false;
-  const model = stdin.model;
-  return writeAgyContext(
-    {
-      conversationId: stdin.conversation_id,
-      usedPercentage: view.percent,
-      windowSize: view.limitTokens,
-      usedTokens: view.usedTokens,
-      model:
-        typeof model === "string"
-          ? model
-          : (model?.id ?? model?.display_name ?? null),
-    },
-    { env },
-  );
-}
-
-export async function sessionStatus(stdin, env = process.env) {
-  let jev = "";
-  try {
-    const { isJevEnabled } = await import("../hub/lib/jev-addon.mjs");
-    jev = isJevEnabled({ env }) ? "j" : "";
-  } catch {
-    // 설정을 판정하지 못한 것은 런타임 호출 실패의 증거가 아니다.
-  }
+function readContextUsage(stdin) {
   const window = stdin?.context_window;
   const view = buildContextUsageView(stdin);
   const usageValues = Object.entries(window?.current_usage || {})
@@ -51,10 +22,49 @@ export async function sessionStatus(stdin, env = process.env) {
     Number.isFinite(window?.context_window_size) &&
     window.context_window_size > 0;
   const knownZero = hasUsage && usageValues.every((value) => value === 0);
+  const tokensKnown =
+    hasWindow && hasUsage && (knownZero || view.source === "stdin.tokens");
+  return {
+    window,
+    tokensKnown,
+    usedTokens: knownZero ? 0 : view.usedTokens,
+  };
+}
+
+export function recordAgyContext(stdin, env = process.env) {
+  if (stdin?.product !== "antigravity") return false;
+  const { window, tokensKnown, usedTokens } = readContextUsage(stdin);
+  // agy 1.5.30+ 의 used_percentage 분모는 자동 압축 상한이라 창 크기와 곱하면 토큰이 부풀려진다.
+  if (!tokensKnown) return false;
+  const windowSize = window.context_window_size;
+  const model = stdin.model;
+  return writeAgyContext(
+    {
+      conversationId: stdin.conversation_id,
+      usedPercentage: clampPercent((usedTokens / windowSize) * 100),
+      windowSize,
+      usedTokens,
+      model:
+        typeof model === "string"
+          ? model
+          : (model?.id ?? model?.display_name ?? null),
+    },
+    { env },
+  );
+}
+
+export async function sessionStatus(stdin, env = process.env) {
+  let jev = "";
+  try {
+    const { isJevEnabled } = await import("../hub/lib/jev-addon.mjs");
+    jev = isJevEnabled({ env }) ? "j" : "";
+  } catch {
+    // 설정을 판정하지 못한 것은 런타임 호출 실패의 증거가 아니다.
+  }
+  const { window, tokensKnown, usedTokens } = readContextUsage(stdin);
   let context = "ctx:--";
-  if (hasWindow && hasUsage && (knownZero || view.source === "stdin.tokens")) {
-    const used = knownZero ? 0 : view.usedTokens;
-    context = `ctx:${clampPercent((used / window.context_window_size) * 100)}%`;
+  if (tokensKnown) {
+    context = `ctx:${clampPercent((usedTokens / window.context_window_size) * 100)}%`;
   } else if (
     !(stdin?.product === "antigravity" && window?.context_window_size === 0)
   ) {
@@ -65,7 +75,9 @@ export async function sessionStatus(stdin, env = process.env) {
         : null;
     if (used != null) context = `ctx:${used}%`;
   }
-  if (stdin?.tool_confirmation_pending === true)
-    context += ` ${yellow("approval")}`;
-  return { context, jev };
+  return {
+    context,
+    jev,
+    approvalPending: stdin?.tool_confirmation_pending === true,
+  };
 }

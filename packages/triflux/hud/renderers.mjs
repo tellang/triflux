@@ -144,7 +144,11 @@ export function getMicroLine(
       if (extra) segments[index] += ` ${extra}`;
     }
   }
-  return truncateAnsi(segments.join(" "), cols);
+  // 승인 대기는 너비를 줄일 때 가장 먼저 잘리지 않게 줄 맨 앞에 둔다.
+  const approval = options.sessionStatus?.approvalPending
+    ? `${yellow("approval")} `
+    : "";
+  return truncateAnsi(approval + segments.join(" "), cols);
 }
 
 function antigravityPercentText(quota) {
