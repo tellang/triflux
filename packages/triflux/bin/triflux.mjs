@@ -2248,6 +2248,11 @@ async function cmdDoctor(options = {}) {
           `peer-wake 패치 확인 실패: ${renderErrorMessage(agyPeerWake.message || agyPeerWake.reason)}`,
         );
         issues++;
+      } else if (agyPeerWake.reason === "wrapper-target-not-found") {
+        warn(
+          `peer-wake 패치: ${formatPathForDisplay(agyPeerWake.path)} 는 셸 래퍼라 실행하는 agy 바이너리를 확인하지 못함`,
+        );
+        issues++;
       } else {
         warn(`peer-wake 패치: 시그니처 불일치 (${agyPeerWake.reason})`);
         issues++;

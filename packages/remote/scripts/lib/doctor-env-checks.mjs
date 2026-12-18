@@ -10,6 +10,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+// 공식 설치 스크립트(install.sh)가 실제 바이너리를 두는 곳
+const AGY_INSTALL_PATH = join(homedir(), ".local", "bin", "agy");
 
 const defaultFs = {
   chmodSync,
@@ -181,6 +186,7 @@ export function inspectAgyPeerWakePatch({
   platform = process.platform,
   arch = process.arch,
   fs = defaultFs,
+  installPath = AGY_INSTALL_PATH,
 } = {}) {
   if (platform !== "darwin" || arch !== "arm64") {
     return { ok: true, status: "skipped", platform, arch };
@@ -211,6 +217,80 @@ export function inspectAgyPeerWakePatch({
       patchJsonPath,
       reason: "read-failed",
       message: error?.message || String(error),
+    };
+  }
+  // PATH 의 agy 가 셸 래퍼면 래퍼가 공식 설치 경로를 실행할 때만 그 바이너리를 본다.
+  if (buf.subarray(0, 2).toString() === "#!") {
+    const home = homedir();
+    const homeRelative = installPath?.startsWith(`${home}/`)
+      ? installPath.slice(home.length)
+      : null;
+    const installRefs = installPath
+      ? [
+          installPath,
+          ...(homeRelative
+            ? [
+                `$HOME${homeRelative}`,
+                `\${HOME}${homeRelative}`,
+                `~${homeRelative}`,
+              ]
+            : []),
+        ]
+      : [];
+    const wrapperCode = buf
+      .toString("utf8")
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .join("\n");
+    // 줄 머리의 단순 exec 가 모두 설치 경로(직접 쓴 경로나 한 번만 대입한 변수 값)를 실행할 때만
+    // 인정한다. 분기 안 exec, 재대입 변수, 따옴표 뒤에 이어 붙인 경로처럼 해석하지 못하면 거절한다.
+    const codeLines = wrapperCode.split("\n");
+    const assignmentValues = new Map();
+    for (const line of codeLines) {
+      // 형식과 관계없이 대입 줄은 모두 센다. 두 번 이상 대입한 변수는 해석하지 않는다.
+      const name = /^\s*(?:export\s+)?([A-Za-z_]\w*)=/.exec(line)?.[1];
+      if (!name) continue;
+      const m =
+        /^\s*(?:export\s+)?([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|([^\s"']*))\s*$/.exec(
+          line,
+        );
+      const values = assignmentValues.get(name) ?? [];
+      values.push(m ? (m[2] ?? m[3] ?? m[4]) : null);
+      assignmentValues.set(name, values);
+    }
+    const execLines = codeLines.filter((line) =>
+      /(^|[^\w$-])exec\b/.test(line),
+    );
+    const execTargets = execLines.map((line) => {
+      const m = /^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"']+))(?=\s|$)/.exec(
+        line,
+      );
+      if (!m) return null;
+      const target = m[1] ?? m[2] ?? m[3];
+      const variable = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(target)?.[1];
+      if (!variable) return target;
+      const values = assignmentValues.get(variable);
+      return values?.length === 1 ? values[0] : null;
+    });
+    const runsInstallPath =
+      execTargets.length > 0 &&
+      execTargets.every((target) => installRefs.includes(target));
+    const target = runsInstallPath
+      ? inspectAgyPeerWakePatch({
+          agyPath: installPath,
+          platform,
+          arch,
+          fs,
+          installPath: null,
+        })
+      : null;
+    if (target && target.status !== "skipped") return target;
+    return {
+      ok: false,
+      status: "unsupported",
+      patchable: false,
+      path: resolvedPath,
+      reason: "wrapper-target-not-found",
     };
   }
   const sha256 = createHash("sha256").update(buf).digest("hex");
@@ -294,8 +374,15 @@ export function applyAgyPeerWakePatch({
   arch = process.arch,
   fs = defaultFs,
   execFileSyncFn = execFileSync,
+  installPath = AGY_INSTALL_PATH,
 } = {}) {
-  const state = inspectAgyPeerWakePatch({ agyPath, platform, arch, fs });
+  const state = inspectAgyPeerWakePatch({
+    agyPath,
+    platform,
+    arch,
+    fs,
+    installPath,
+  });
   if (state.status === "patched" || state.status === "skipped") {
     return { ...state, changed: false };
   }
