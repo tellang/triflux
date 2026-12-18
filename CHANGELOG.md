@@ -2,6 +2,11 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [11.5.1] - 2026-12-18
+
+### Fixed
+- doctor: PATH의 `agy`가 셸 래퍼면 래퍼가 실행하는 공식 설치 경로(`~/.local/bin/agy`)의 바이너리로 peer-wake 패치를 점검하고 `--fix`로 패치한다. 래퍼의 실행 대상을 해석하지 못하면 패치하지 않고 경고한다. (#921)
+
 ## [11.5.0] - 2026-12-18
 
 ### Added
