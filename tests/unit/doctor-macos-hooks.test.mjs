@@ -171,6 +171,8 @@ describe("doctor environment checks", () => {
       for (const wrapper of [
         '#!/bin/sh\nexec /opt/agy/bin/agy "$@"\n',
         `#!/bin/sh\n# ${installPath}\nexec "${installPath}-new" "$@"\n`,
+        `#!/bin/sh\necho "${installPath}"\nexec /opt/agy/bin/agy "$@" # ${installPath}\n`,
+        `#!/bin/sh\n[ -n "$X" ] && exec "${installPath}" "$@"\nexec /opt/agy/bin/agy "$@"\n`,
       ]) {
         writeFileSync(wrapperPath, wrapper);
         const other = inspect();

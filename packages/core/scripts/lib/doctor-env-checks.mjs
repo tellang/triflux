@@ -237,18 +237,29 @@ export function inspectAgyPeerWakePatch({
             : []),
         ]
       : [];
-    // 주석 줄은 빼고, 경로가 앞뒤로 다른 경로 문자와 이어지지 않는 온전한 토큰일 때만 인정한다.
+    // 모든 exec 의 대상(직접 쓴 경로나 한 줄 대입으로 정한 변수 값)이 설치 경로일 때만 인정한다.
     const wrapperCode = buf
       .toString("utf8")
       .split("\n")
       .filter((line) => !line.trimStart().startsWith("#"))
       .join("\n");
-    const runsInstallPath = installRefs.some((ref) =>
-      new RegExp(
-        `(?:^|[\\s"'=])${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s"';])`,
-        "m",
-      ).test(wrapperCode),
+    const assignments = new Map(
+      [
+        ...wrapperCode.matchAll(
+          /^\s*(?:export\s+)?([A-Za-z_]\w*)=(?:"([^"]*)"|'([^']*)'|(\S*))\s*$/gm,
+        ),
+      ].map((m) => [m[1], m[2] ?? m[3] ?? m[4]]),
     );
+    const execTargets = [
+      ...wrapperCode.matchAll(/^\s*exec\s+(?:"([^"]+)"|'([^']+)'|(\S+))/gm),
+    ].map((m) => {
+      const target = m[1] ?? m[2] ?? m[3];
+      const variable = /^\$\{?([A-Za-z_]\w*)\}?$/.exec(target)?.[1];
+      return variable ? assignments.get(variable) : target;
+    });
+    const runsInstallPath =
+      execTargets.length > 0 &&
+      execTargets.every((target) => installRefs.includes(target));
     const target = runsInstallPath
       ? inspectAgyPeerWakePatch({
           agyPath: installPath,
