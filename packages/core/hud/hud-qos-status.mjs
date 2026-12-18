@@ -12,6 +12,7 @@ import {
   dim,
   geminiBlue,
   RESET,
+  yellow,
 } from "./colors.mjs";
 import {
   ANTIGRAVITY_REFRESH_FLAG,
@@ -195,7 +196,9 @@ async function main() {
     const marker = stripAnsi(row.prefix);
     const extra =
       marker === `${currentMarker}:`
-        ? status.context
+        ? [status.context, status.approvalPending ? yellow("approval") : ""]
+            .filter(Boolean)
+            .join(" ")
         : marker === `${jevMarker}:`
           ? status.jev
           : "";

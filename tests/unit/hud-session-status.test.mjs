@@ -198,6 +198,18 @@ test("agy 승인 대기는 좁은 HUD에서도 맨 앞에 남는다", () => {
     render({ product: "antigravity", context_window }, env),
     /approval/,
   );
+  // 여러 줄 HUD 에서는 현재 CLI 행 끝에 붙는다.
+  assert.match(
+    render(
+      {
+        product: "antigravity",
+        context_window,
+        tool_confirmation_pending: true,
+      },
+      { COLUMNS: "200", TFX_JEV: "off" },
+    ),
+    /^a:.*ctx:4% approval$/m,
+  );
 });
 
 test("agy 사용률만 있으면 컨텍스트 기록을 남기지 않는다", () => {
