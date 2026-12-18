@@ -10,6 +10,11 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+// 공식 설치 스크립트(install.sh)가 실제 바이너리를 두는 곳
+const AGY_INSTALL_PATH = join(homedir(), ".local", "bin", "agy");
 
 const defaultFs = {
   chmodSync,
@@ -181,6 +186,7 @@ export function inspectAgyPeerWakePatch({
   platform = process.platform,
   arch = process.arch,
   fs = defaultFs,
+  installPath = AGY_INSTALL_PATH,
 } = {}) {
   if (platform !== "darwin" || arch !== "arm64") {
     return { ok: true, status: "skipped", platform, arch };
@@ -212,6 +218,16 @@ export function inspectAgyPeerWakePatch({
       reason: "read-failed",
       message: error?.message || String(error),
     };
+  }
+  // PATH 의 agy 가 셸 래퍼면 그 안의 패치 대상이 아니므로 공식 설치 경로의 바이너리를 본다.
+  if (installPath && buf.subarray(0, 2).toString() === "#!") {
+    return inspectAgyPeerWakePatch({
+      agyPath: installPath,
+      platform,
+      arch,
+      fs,
+      installPath: null,
+    });
   }
   const sha256 = createHash("sha256").update(buf).digest("hex");
   const timeAfterOffset = findUniqueOffset(buf, AGY_TIME_AFTER_SIG);
@@ -294,8 +310,15 @@ export function applyAgyPeerWakePatch({
   arch = process.arch,
   fs = defaultFs,
   execFileSyncFn = execFileSync,
+  installPath = AGY_INSTALL_PATH,
 } = {}) {
-  const state = inspectAgyPeerWakePatch({ agyPath, platform, arch, fs });
+  const state = inspectAgyPeerWakePatch({
+    agyPath,
+    platform,
+    arch,
+    fs,
+    installPath,
+  });
   if (state.status === "patched" || state.status === "skipped") {
     return { ...state, changed: false };
   }

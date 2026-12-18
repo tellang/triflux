@@ -119,6 +119,39 @@ describe("doctor environment checks", () => {
     }
   });
 
+  it("PATH 의 agy 가 셸 래퍼면 설치 경로의 실제 바이너리를 패치한다 (#1022)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-agy-wrapper-"));
+    try {
+      const installPath = join(dir, "agy-real");
+      writeFileSync(installPath, makeSyntheticAgyBinary(), { mode: 0o755 });
+      const wrapperPath = join(dir, "agy");
+      writeFileSync(wrapperPath, `#!/bin/sh\nexec "${installPath}" "$@"\n`, {
+        mode: 0o755,
+      });
+      const options = {
+        agyPath: wrapperPath,
+        platform: "darwin",
+        arch: "arm64",
+        installPath,
+      };
+
+      const before = inspectAgyPeerWakePatch(options);
+      assert.equal(before.status, "unpatched");
+      assert.equal(before.path, realpathSync(installPath));
+
+      const applied = applyAgyPeerWakePatch({
+        ...options,
+        version: "1.6.0",
+        execFileSyncFn: () => "",
+      });
+      assert.equal(applied.status, "patched");
+      assert.equal(inspectAgyPeerWakePatch(options).status, "patched");
+      assert.match(readFileSync(wrapperPath, "utf8"), /^#!\/bin\/sh/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("patches the agy 1.5.12 select site that replaced NotifyCh (#1022)", () => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-1512-"));
     try {
