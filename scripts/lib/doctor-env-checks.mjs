@@ -219,15 +219,42 @@ export function inspectAgyPeerWakePatch({
       message: error?.message || String(error),
     };
   }
-  // PATH 의 agy 가 셸 래퍼면 그 안의 패치 대상이 아니므로 공식 설치 경로의 바이너리를 본다.
-  if (installPath && buf.subarray(0, 2).toString() === "#!") {
-    return inspectAgyPeerWakePatch({
-      agyPath: installPath,
-      platform,
-      arch,
-      fs,
-      installPath: null,
-    });
+  // PATH 의 agy 가 셸 래퍼면 래퍼가 공식 설치 경로를 실행할 때만 그 바이너리를 본다.
+  if (buf.subarray(0, 2).toString() === "#!") {
+    const home = homedir();
+    const homeRelative = installPath?.startsWith(`${home}/`)
+      ? installPath.slice(home.length)
+      : null;
+    const installRefs = installPath
+      ? [
+          installPath,
+          ...(homeRelative
+            ? [
+                `$HOME${homeRelative}`,
+                `\${HOME}${homeRelative}`,
+                `~${homeRelative}`,
+              ]
+            : []),
+        ]
+      : [];
+    const wrapperText = buf.toString("utf8");
+    const target = installRefs.some((ref) => wrapperText.includes(ref))
+      ? inspectAgyPeerWakePatch({
+          agyPath: installPath,
+          platform,
+          arch,
+          fs,
+          installPath: null,
+        })
+      : null;
+    if (target && target.status !== "skipped") return target;
+    return {
+      ok: false,
+      status: "unsupported",
+      patchable: false,
+      path: resolvedPath,
+      reason: "wrapper-target-not-found",
+    };
   }
   const sha256 = createHash("sha256").update(buf).digest("hex");
   const timeAfterOffset = findUniqueOffset(buf, AGY_TIME_AFTER_SIG);

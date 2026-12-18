@@ -152,6 +152,32 @@ describe("doctor environment checks", () => {
     }
   });
 
+  it("래퍼가 설치 경로를 실행하지 않거나 그 바이너리가 없으면 패치 대상을 모른다고 알린다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-agy-wrapper-"));
+    try {
+      const installPath = join(dir, "agy-real");
+      const wrapperPath = join(dir, "agy");
+      const inspect = () =>
+        inspectAgyPeerWakePatch({
+          agyPath: wrapperPath,
+          platform: "darwin",
+          arch: "arm64",
+          installPath,
+        });
+      writeFileSync(wrapperPath, `#!/bin/sh\nexec "${installPath}" "$@"\n`);
+      assert.equal(inspect().reason, "wrapper-target-not-found");
+
+      writeFileSync(installPath, makeSyntheticAgyBinary(), { mode: 0o755 });
+      writeFileSync(wrapperPath, '#!/bin/sh\nexec /opt/agy/bin/agy "$@"\n');
+      const other = inspect();
+      assert.equal(other.status, "unsupported");
+      assert.equal(other.reason, "wrapper-target-not-found");
+      assert.equal(other.patchable, false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("patches the agy 1.5.12 select site that replaced NotifyCh (#1022)", () => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-1512-"));
     try {
