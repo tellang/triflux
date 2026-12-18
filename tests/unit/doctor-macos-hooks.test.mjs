@@ -15,7 +15,10 @@ import { describe, it } from "node:test";
 import {
   AGY_PEER_WAKE_VARIANTS,
   AGY_TIME_AFTER_SIG,
+  AGY_WITH_TIMEOUT_SIG,
   applyAgyPeerWakePatch,
+  decodeArm64Bl,
+  encodeArm64Bl,
   inspectAgyPeerWakePatch,
   inspectMacTimeoutDependency,
 } from "../../scripts/lib/doctor-env-checks.mjs";
@@ -30,8 +33,18 @@ function makeSyntheticAgyBinary({
   AGY_TIME_AFTER_SIG.copy(buf, timeAfterOffset);
   const { orig } = AGY_PEER_WAKE_VARIANTS.find((v) => v.name === variant);
   for (const [at, bytes] of orig) bytes.copy(buf, callOffset + at);
+  if (variant === "1.6.0") {
+    AGY_WITH_TIMEOUT_SIG.copy(buf, AGY_160_WITH_TIMEOUT);
+    encodeArm64Bl(callOffset - 0x160, AGY_160_CONVT).copy(
+      buf,
+      callOffset - 0x160,
+    );
+  }
   return buf;
 }
+
+const AGY_160_WITH_TIMEOUT = 0x200;
+const AGY_160_CONVT = 0x300;
 
 describe("doctor environment checks", () => {
   it("flags macOS when neither timeout nor gtimeout is available (#227)", () => {
@@ -129,6 +142,42 @@ describe("doctor environment checks", () => {
       const after = inspectAgyPeerWakePatch(opts);
       assert.equal(after.status, "patched");
       assert.equal(after.variant, "1.5.12");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("patches the agy 1.6.0 tracing.Select site to poll every second (#1022)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-160-"));
+    try {
+      const agyPath = join(dir, "agy");
+      const callOffset = 0x600;
+      writeFileSync(
+        agyPath,
+        makeSyntheticAgyBinary({ variant: "1.6.0", callOffset }),
+        { mode: 0o755 },
+      );
+      const opts = { agyPath, platform: "darwin", arch: "arm64" };
+
+      const before = inspectAgyPeerWakePatch(opts);
+      assert.equal(before.status, "unpatched");
+      assert.equal(before.variant, "1.6.0");
+
+      applyAgyPeerWakePatch({
+        ...opts,
+        version: "1.6.0",
+        execFileSyncFn: () => "",
+      });
+
+      const after = inspectAgyPeerWakePatch(opts);
+      assert.equal(after.status, "patched");
+      assert.equal(after.variant, "1.6.0");
+      const patched = readFileSync(agyPath);
+      assert.equal(
+        decodeArm64Bl(patched, callOffset + 0x30),
+        AGY_160_WITH_TIMEOUT,
+      );
+      assert.equal(decodeArm64Bl(patched, callOffset + 0x60), AGY_160_CONVT);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
