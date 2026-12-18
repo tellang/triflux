@@ -2,6 +2,18 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [11.5.0] - 2026-12-18
+
+### Added
+- HUD: agy가 도구 승인을 기다리면(`tool_confirmation_pending`) 현재 CLI 줄에 노란 `approval`을 표시한다. 한 줄 HUD는 줄 맨 앞, 여러 줄 HUD는 현재 행 오른쪽 칸 맨 앞에 두어 좁은 화면에서 먼저 잘리지 않게 한다. (#919)
+
+### Fixed
+- doctor: `tfx doctor --fix`가 agy 1.5.12와 1.6.0에도 peer-wake 바이너리 패치를 적용한다. 쉬고 있는 agy 세션이 피어 메시지를 받아도 깨어나지 않는 업스트림 버그가 1.6.0에도 남아 있다. (#919)
+- HUD: agy가 토큰 수 없이 사용률만 보내면 컨텍스트 기록을 남기지 않는다. 1.6.0의 사용률 분모는 자동 압축 상한이라 창 크기로 역산하면 토큰이 약 2.6배 부풀려진다. 토큰이 명시적으로 0이면 그대로 기록한다. (#919)
+
+### Changed
+- skills: `tfx-live`에 agy 1.6.0 상태줄 사용률 기준과 Hydrogen 자동 압축 상한(약 400k 토큰) 실측값을 적는다. 12%, 15% 기준은 그대로다. (#919)
+
 ## [11.4.0] - 2026-11-27
 
 ### Added
