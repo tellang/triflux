@@ -237,8 +237,19 @@ export function inspectAgyPeerWakePatch({
             : []),
         ]
       : [];
-    const wrapperText = buf.toString("utf8");
-    const target = installRefs.some((ref) => wrapperText.includes(ref))
+    // 주석 줄은 빼고, 경로가 앞뒤로 다른 경로 문자와 이어지지 않는 온전한 토큰일 때만 인정한다.
+    const wrapperCode = buf
+      .toString("utf8")
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .join("\n");
+    const runsInstallPath = installRefs.some((ref) =>
+      new RegExp(
+        `(?:^|[\\s"'=])${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s"';])`,
+        "m",
+      ).test(wrapperCode),
+    );
+    const target = runsInstallPath
       ? inspectAgyPeerWakePatch({
           agyPath: installPath,
           platform,

@@ -168,11 +168,23 @@ describe("doctor environment checks", () => {
       assert.equal(inspect().reason, "wrapper-target-not-found");
 
       writeFileSync(installPath, makeSyntheticAgyBinary(), { mode: 0o755 });
-      writeFileSync(wrapperPath, '#!/bin/sh\nexec /opt/agy/bin/agy "$@"\n');
-      const other = inspect();
-      assert.equal(other.status, "unsupported");
-      assert.equal(other.reason, "wrapper-target-not-found");
-      assert.equal(other.patchable, false);
+      for (const wrapper of [
+        '#!/bin/sh\nexec /opt/agy/bin/agy "$@"\n',
+        `#!/bin/sh\n# ${installPath}\nexec "${installPath}-new" "$@"\n`,
+      ]) {
+        writeFileSync(wrapperPath, wrapper);
+        const other = inspect();
+        assert.equal(other.status, "unsupported");
+        assert.equal(other.reason, "wrapper-target-not-found");
+        assert.equal(other.patchable, false);
+      }
+
+      // 변수에 담아 실행하는 형식도 인정한다.
+      writeFileSync(
+        wrapperPath,
+        `#!/bin/sh\nAGY_REAL="${installPath}"\nexec "$AGY_REAL" "$@"\n`,
+      );
+      assert.equal(inspect().status, "unpatched");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
