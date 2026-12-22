@@ -153,23 +153,20 @@ describe("ensureAgyProfiles() 기존 설정", () => {
 });
 
 describe("용도별 effort 분리 (SSOT)", () => {
-  it("역할을 Hydrogen/Carbon effort 프로필로 매핑한다", () => {
-    assert.equal(resolveAgyProfileForPurpose("designer"), "hydrogen_high");
-    assert.equal(resolveAgyProfileForPurpose("reviewer"), "hydrogen_high");
-    assert.equal(resolveAgyProfileForPurpose("Code-Reviewer"), "hydrogen_high");
+  it("역할을 Helium/Carbon effort 프로필로 매핑한다", () => {
+    assert.equal(resolveAgyProfileForPurpose("designer"), "helium_high");
+    assert.equal(resolveAgyProfileForPurpose("reviewer"), "helium_high");
+    assert.equal(resolveAgyProfileForPurpose("Code-Reviewer"), "helium_high");
     assert.equal(
       resolveAgyProfileForPurpose("security-reviewer"),
       "carbon_high",
     );
-    assert.equal(resolveAgyProfileForPurpose("writer"), "hydrogen");
-    assert.equal(
-      resolveAgyProfileForPurpose("document-specialist"),
-      "hydrogen",
-    );
-    assert.equal(resolveAgyProfileForPurpose("antigravity"), "hydrogen");
-    assert.equal(resolveAgyProfileForPurpose("summarizer"), "hydrogen_low");
-    assert.equal(resolveAgyProfileForPurpose("no-such-role"), "hydrogen");
-    assert.equal(resolveAgyProfileForPurpose(""), "hydrogen");
+    assert.equal(resolveAgyProfileForPurpose("writer"), "helium");
+    assert.equal(resolveAgyProfileForPurpose("document-specialist"), "helium");
+    assert.equal(resolveAgyProfileForPurpose("antigravity"), "helium");
+    assert.equal(resolveAgyProfileForPurpose("summarizer"), "helium_low");
+    assert.equal(resolveAgyProfileForPurpose("no-such-role"), "helium");
+    assert.equal(resolveAgyProfileForPurpose(""), "helium");
   });
 
   it("프로필 이름을 display name 으로 푼다 (사용자 파일 우선, 없으면 기본값)", () => {

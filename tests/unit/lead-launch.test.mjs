@@ -570,7 +570,11 @@ describe("tfx lead", () => {
         { cli, role: "리드", cwd: "/p/app", launcher: cli },
         {
           run,
-          modelOptions: { home, env: {} },
+          modelOptions: {
+            home,
+            env: {},
+            runCommand: () => "gemini-4-carbon-high\tGemini 4 Carbon (High)\n",
+          },
           jevOptions: {
             env: {},
             batchClient: async () => ({
@@ -717,18 +721,35 @@ describe("tfx lead", () => {
   }
 
   for (const cli of ["claude", "codex", "agy"]) {
-    it(`소통 세션은 역할을 start 에 넘기고 ${cli} 도 tfx-comm 스킬을 읽는 프롬프트로 진입한다`, async () => {
+    it(`소통 세션은 역할을 start 에 넘기고 ${cli} 도 tfx-comm 스킬을 읽는 프롬프트로 진입한다`, async (t) => {
+      const home = mkdtempSync(join(tmpdir(), "lead-comm-"));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
       const { calls, run } = fakeRun({
         start: { ready: true },
         ask: { ok: true },
       });
       const result = await launchLead(
         { cli, role: "문서 소통", sessionRole: "communication", cwd: "/p/app" },
-        { run, jevOptions: { env: { TFX_JEV: "0" } } },
+        {
+          run,
+          modelOptions: {
+            home,
+            env: {},
+            runCommand: () => "gemini-helium-medium\tGemini Helium (Medium)\n",
+          },
+          jevOptions: { env: { TFX_JEV: "0" } },
+        },
       );
       assert.equal(result.ok, true);
       assert.equal(result.session, "app-comm");
       const start = calls[0];
+      const [model, effort] = {
+        claude: [/^opus$/, "medium"],
+        codex: [/-terra$/, "high"],
+        agy: [/^gemini-helium$/, "medium"],
+      }[cli];
+      assert.match(start[start.indexOf("--model") + 1], model);
+      assert.equal(start[start.indexOf("--effort") + 1], effort);
       assert.equal(start[start.indexOf("--role") + 1], "communication");
       const prompt = calls[1][calls[1].indexOf("--prompt") + 1];
       assert.ok(!prompt.startsWith("/tfx-lead"));

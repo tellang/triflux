@@ -338,12 +338,13 @@ process.exit(result.status ?? 1);
     assert.match(fixture.stderr, /effort.*해석.*실패/);
   });
 
-  it("agy 기본은 Hydrogen이고 Argon은 명시할 때만, 옛 Flash 별칭은 Argon Low로 보낸다", () => {
+  it("agy 기본 Helium이 목록에 없으면 Hydrogen을 쓰고 Argon은 명시할 때만, 옛 Flash 별칭은 Argon Low로 보낸다", () => {
     for (const [profile, model, effort] of [
       ["", "gemini-4-hydrogen", "high"],
       ["argon", "gemini-4-argon", "medium"],
       ["flash_high", "gemini-4-argon", "low"],
       ["flash38_high", "gemini-4-argon", "low"],
+      ["gemini-3.9-argon-high", "gemini-4-argon", "high"],
     ]) {
       const args = runRoute({
         agent: "designer",

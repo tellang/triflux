@@ -256,7 +256,7 @@ test("agy keeps requested effort when the model list is unavailable", () => {
     env: { TFX_DISABLE_CLAUDE: "1" },
   });
   assert.equal(r.status, 0, r.output);
-  assert.equal(r.argv[r.argv.indexOf("--model") + 1], "gemini-4-hydrogen");
+  assert.equal(r.argv[r.argv.indexOf("--model") + 1], "gemini-helium");
   assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
   assert.doesNotMatch(r.stderr, /requested=.*applied=/);
 });
@@ -299,10 +299,7 @@ for (const role of ["code-reviewer", "quality-reviewer"]) {
         assert.equal(r.argv[r.argv.indexOf("--profile") + 1], "sol");
         assert.ok(r.argv.includes("review"), r.output);
       } else {
-        assert.equal(
-          r.argv[r.argv.indexOf("--model") + 1],
-          "gemini-4-hydrogen",
-        );
+        assert.equal(r.argv[r.argv.indexOf("--model") + 1], "gemini-helium");
         assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
       }
     });

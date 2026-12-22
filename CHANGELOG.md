@@ -2,6 +2,20 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [11.6.0] - 2026-12-22
+
+### Added
+- agy Gemini Helium 가족을 지원한다. 버전 번호가 없는 모델 ID(`gemini-helium`)와 effort `low`, `medium`, `high`, `xhigh`를 해석하고, 프로필은 `helium`, `helium_high`처럼 적는다. ([ADR-0059](docs/adr/0059-agy-helium-default-family.md))
+
+### Changed
+- agy 기본 실무 가족을 Hydrogen에서 Helium으로 바꾼다. 로그인한 계정의 목록에 Helium이 없으면 Hydrogen, 그다음 Neon을 쓴다. Carbon 배정은 그대로다.
+- agy 로그인 설정이 바뀌면 하루가 지나지 않아도 모델 목록을 다시 조회한다. 조회에 실패하면 다음 실행에서 다시 시도한다.
+
+### Fixed
+- `tfx lead --role communication`이 역할 기본 모델과 effort를 세션 시작 인자로 넘긴다. 명시 옵션이나 커스텀 런처를 쓰면 넘기지 않는다.
+- agy 쿼터를 역할 기본 후보가 아니라 실제로 실행할 모델로 검사한다. `TFX_GEMINI_PROFILE`과 가족 폴백을 반영한다.
+- agy 모델 ID(`gemini-4-carbon-high` 등)를 `tfx-route.sh`와 워커 모델 조회가 똑같이 가족과 effort로 해석한다.
+
 ## [11.5.1] - 2026-12-18
 
 ### Fixed

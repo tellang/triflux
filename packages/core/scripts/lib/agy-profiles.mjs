@@ -1,6 +1,9 @@
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { normalizeAgyProfileName } from "./model-effort.mjs";
+import {
+  modelEffortFromProfile,
+  normalizeAgyProfileName,
+} from "./model-effort.mjs";
 import {
   AGY_FAMILY_PROFILES,
   modelFamilyPaths,
@@ -20,8 +23,8 @@ const DEFAULT_AGY_PROFILES = {
 
 export { normalizeAgyProfileName };
 
-// 용도별 agy 프로필 매핑 (SSOT, ADR-0054)
-// Carbon / Hydrogen 가족과 effort를 역할군 등급에 맞춰 배정한다. Argon은 명시 입력으로만 쓴다.
+// 용도별 agy 프로필 매핑 (SSOT, ADR-0054, ADR-0059)
+// Carbon / Helium 가족과 effort를 역할군 등급에 맞춰 배정한다. Argon은 명시 입력으로만 쓴다.
 const AGY_PROFILE_BY_PURPOSE = Object.freeze({
   architect: "carbon_high",
   planner: "carbon_high",
@@ -32,38 +35,38 @@ const AGY_PROFILE_BY_PURPOSE = Object.freeze({
   "scientist-deep": "carbon_high",
   "security-reviewer": "carbon_high",
   lead: "carbon_high",
-  reviewer: "hydrogen_high",
-  "code-reviewer": "hydrogen_high",
-  "quality-reviewer": "hydrogen_high",
-  designer: "hydrogen_high",
-  verifier: "hydrogen_high",
-  "qa-tester": "hydrogen_high",
-  scientist: "hydrogen_high",
-  "test-engineer": "hydrogen_high",
-  executor: "hydrogen",
-  codex: "hydrogen",
-  worker: "hydrogen",
-  antigravity: "hydrogen",
-  agy: "hydrogen",
-  gemini: "hydrogen",
-  writer: "hydrogen",
-  "document-specialist": "hydrogen",
-  researcher: "hydrogen",
-  communication: "hydrogen",
-  "communication-report": "hydrogen",
-  "build-fixer": "hydrogen_low",
-  cleanup: "hydrogen_low",
-  deslop: "hydrogen_low",
-  summarizer: "hydrogen_low",
-  classifier: "hydrogen_low",
-  triage: "hydrogen_low",
-  translator: "hydrogen_low",
-  formatter: "hydrogen_low",
-  explore: "hydrogen_low",
-  spark: "hydrogen_low",
-  "communication-relay": "hydrogen_low",
+  reviewer: "helium_high",
+  "code-reviewer": "helium_high",
+  "quality-reviewer": "helium_high",
+  designer: "helium_high",
+  verifier: "helium_high",
+  "qa-tester": "helium_high",
+  scientist: "helium_high",
+  "test-engineer": "helium_high",
+  executor: "helium",
+  codex: "helium",
+  worker: "helium",
+  antigravity: "helium",
+  agy: "helium",
+  gemini: "helium",
+  writer: "helium",
+  "document-specialist": "helium",
+  researcher: "helium",
+  communication: "helium",
+  "communication-report": "helium",
+  "build-fixer": "helium_low",
+  cleanup: "helium_low",
+  deslop: "helium_low",
+  summarizer: "helium_low",
+  classifier: "helium_low",
+  triage: "helium_low",
+  translator: "helium_low",
+  formatter: "helium_low",
+  explore: "helium_low",
+  spark: "helium_low",
+  "communication-relay": "helium_low",
 });
-const AGY_DEFAULT_PURPOSE_PROFILE = "hydrogen";
+const AGY_DEFAULT_PURPOSE_PROFILE = "helium";
 
 function resolveAgyProfileForPurpose(name) {
   const key = String(name ?? "")
@@ -121,6 +124,14 @@ function resolveAgyModel(profileOrModel, opts = {}) {
     modelValue(cfg?.profiles?.[defaultProfile]) ||
     DEFAULT_AGY_PROFILES.profiles[defaultProfile]?.model ||
     DEFAULT_AGY_PROFILES.model
+  );
+}
+
+// 프로필 이름, 사용자 프로필, 모델 ID를 실행할 가족과 effort로 푼다. 모르는 모델이면 null이다.
+function resolveAgyProfileModelEffort(profileOrModel, opts = {}) {
+  return (
+    modelEffortFromProfile("agy", profileOrModel) ||
+    modelEffortFromProfile("agy", resolveAgyModel(profileOrModel, opts))
   );
 }
 
@@ -192,4 +203,5 @@ export {
   ensureAgyProfiles,
   resolveAgyModel,
   resolveAgyProfileForPurpose,
+  resolveAgyProfileModelEffort,
 };

@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
   resolveAgyModel,
   resolveAgyProfileForPurpose,
+  resolveAgyProfileModelEffort,
 } from "./agy-profiles.mjs";
 import {
   normalizeCodexProfileName,
@@ -602,7 +603,7 @@ export async function resolveWorkerModel(
       : { family: null, ...spec };
   } else if (cli === "agy") {
     // 명시 프로필의 effort는 tfx-route.sh와 같이 TFX_GEMINI_EFFORT로 따로 받는다(ADR-0049).
-    const base = modelEffortFromProfile("agy", selectedProfile);
+    const base = resolveAgyProfileModelEffort(selectedProfile, readOnly);
     const explicitEffort = explicitProfile && env.TFX_GEMINI_EFFORT?.trim();
     const spec =
       (base &&
@@ -842,13 +843,13 @@ async function runCli() {
         const module = await import(pathToFileURL(agyProfilesModule).href);
         resolver = (agentName) => {
           try {
-            return module.resolveAgyProfileForPurpose(agentName) || "hydrogen";
+            return module.resolveAgyProfileForPurpose(agentName) || "helium";
           } catch {
-            return "hydrogen";
+            return "helium";
           }
         };
       } catch {
-        resolver = () => "hydrogen";
+        resolver = () => "helium";
       }
     }
     process.stdout.write(

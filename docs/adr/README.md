@@ -65,6 +65,7 @@ triflux의 아키텍처·정책·횡단 결정을 ADR(Architecture Decision Reco
 | [0056](0056-remote-peer-windows-staged.md) | 원격 피어의 Windows 지원을 발신부터 단계로 넓힌다 | Proposed | - |
 | [0057](0057-remote-send-preapproval.md) | remote-send 사전 승인을 send 승인과 별개의 선택 항목으로 둔다 | Proposed | - |
 | [0058](0058-remote-peer-windows-receive.md) | Windows 원격 피어 수신을 Claude 세션에 허용한다 | Proposed | 0056, 0057 |
+| [0059](0059-agy-helium-default-family.md) | agy 기본 실무 가족을 Hydrogen에서 Helium으로 바꾼다 | Accepted | 0049, 0054, 0055 |
 
 상태 범례: **Proposed**(제안) · **Accepted**(확정, 불변) · **Superseded**(대체됨 → `_archive/`) · **Deprecated**/**Rejected**/**Withdrawn**(무효화 → `_archive/`).
 

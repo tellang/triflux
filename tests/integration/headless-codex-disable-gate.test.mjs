@@ -445,13 +445,13 @@ console.log(JSON.stringify({ choice, value: false, confidence: 0.95 }));
     assert.equal(readIfPresent(fixture.codexLog), "");
     assert.match(
       readIfPresent(fixture.agyLog),
-      /--model gemini-4-hydrogen --effort low/,
+      /--model gemini-helium --effort low/,
     );
     const metadata = JSON.parse(
       readIfPresent(join(fixture.root, "result.txt.model.json")),
     );
     assert.equal(metadata.cli, "agy");
-    assert.equal(metadata.family, "hydrogen");
+    assert.equal(metadata.family, "helium");
     assert.equal(metadata.effort, "low");
   });
 

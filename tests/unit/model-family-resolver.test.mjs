@@ -178,6 +178,72 @@ test("agy Neon은 결합 이름 없이 가족과 effort로 해석하고, 목록�
   );
 });
 
+test("agy Helium은 버전 번호 없는 ID로 해석하고, 목록에 없으면 Hydrogen으로 폴백한다", (t) => {
+  assert.deepEqual(modelEffortFromProfile("agy", "helium_high"), {
+    family: "helium",
+    effort: "high",
+  });
+  assert.equal(modelEffortFromProfile("agy", "helium_fast"), null);
+
+  const hydrogen = "gemini-4-hydrogen-high\tGemini Hydrogen (High)\n";
+  const withHelium = fixture(t);
+  withHelium.runCommand = () =>
+    `${hydrogen}gemini-helium-high\tGemini Helium (High)\n`;
+  assert.deepEqual(
+    resolveAgyModelEffort({ family: "helium", effort: "high" }, withHelium),
+    { family: "helium", model: "gemini-helium", effort: "high" },
+  );
+
+  const withoutHelium = fixture(t);
+  withoutHelium.runCommand = () => hydrogen;
+  assert.deepEqual(
+    resolveAgyModelEffort({ family: "helium", effort: "high" }, withoutHelium),
+    {
+      family: "hydrogen",
+      model: "gemini-4-hydrogen",
+      fallbackFrom: "helium",
+      effort: "high",
+    },
+  );
+});
+
+test("agy 로그인 설정이 바뀌면 하루가 안 지나도 모델 목록을 다시 조회한다", (t) => {
+  const opts = fixture(t);
+  opts.adminSettingsPath = join(opts.home, "admin_settings.json");
+  let calls = 0;
+  opts.runCommand = () => {
+    calls++;
+    return "gemini-4-hydrogen-high\tGemini Hydrogen (High)\n";
+  };
+  resolveModelFamilies("agy", opts);
+  resolveModelFamilies("agy", opts);
+  assert.equal(calls, 1);
+
+  writeFileSync(opts.adminSettingsPath, "{}");
+  resolveModelFamilies("agy", opts);
+  assert.equal(calls, 2);
+
+  const agyDir = join(opts.home, ".gemini", "antigravity-cli");
+  mkdirSync(agyDir, { recursive: true });
+  writeFileSync(
+    join(agyDir, "settings.json"),
+    JSON.stringify({ gcp: { project: "other", location: "global" } }),
+  );
+  resolveModelFamilies("agy", opts);
+  assert.equal(calls, 3);
+
+  const listModels = opts.runCommand;
+  opts.runCommand = () => {
+    calls++;
+    throw new Error("timeout");
+  };
+  writeFileSync(opts.adminSettingsPath, "{ }");
+  resolveModelFamilies("agy", opts);
+  opts.runCommand = listModels;
+  resolveModelFamilies("agy", opts);
+  assert.equal(calls, 5, "조회에 실패하면 다음 호출에서 다시 조회한다");
+});
+
 test("목록을 읽지 못하면 Carbon 내장 기본값을 유지하고, 고정한 Carbon은 폴백하지 않는다", (t) => {
   const opts = fixture(t);
   const offline = resolveModelFamilies("agy", opts);

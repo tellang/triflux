@@ -1,6 +1,15 @@
 // 역할군별 3사 모델 우선순위 라우팅 정책 (SSOT, ADR-0054)
 
+import {
+  resolveAgyModel,
+  resolveAgyProfileModelEffort,
+} from "./agy-profiles.mjs";
 import { resolveCliPolicy } from "./machine-profile.mjs";
+import {
+  modelEffortFromProfile,
+  profileFromModelEffort,
+  resolveAgyModelEffort,
+} from "./model-effort.mjs";
 import { evaluateVendorQuota, readQuotaSnapshot } from "./quota-snapshot.mjs";
 
 export const TIER_RANK = Object.freeze({
@@ -26,6 +35,7 @@ export const MODEL_TIERS = Object.freeze({
   antigravity: Object.freeze({
     carbon: "top",
     neon: "top",
+    helium: "high",
     hydrogen: "high",
     argon: "mid",
   }),
@@ -48,7 +58,7 @@ function cand(cli, familyOrModel, effort, profile = null, subcommand = null) {
 const EXPLORATION_CANDIDATES = Object.freeze([
   cand("claude", "haiku", "low", null, null),
   cand("codex", "luna", "low", "luna_low", "exec"),
-  cand("antigravity", "hydrogen", "low", "hydrogen_low", null),
+  cand("antigravity", "helium", "low", "helium_low", null),
 ]);
 
 const JUDGMENT_CANDIDATES = Object.freeze([
@@ -59,38 +69,38 @@ const JUDGMENT_CANDIDATES = Object.freeze([
 
 const EXECUTOR_CANDIDATES = Object.freeze([
   cand("codex", "sol", "high", "sol_high", "exec"),
-  cand("antigravity", "hydrogen", "medium", "hydrogen", null),
+  cand("antigravity", "helium", "medium", "helium", null),
   cand("claude", "sonnet", "medium", null, null),
 ]);
 
 const TEST_ENGINEER_CANDIDATES = Object.freeze([
   cand("codex", "sol", "high", "sol_high", "exec"),
-  cand("antigravity", "hydrogen", "high", "hydrogen_high", null),
+  cand("antigravity", "helium", "high", "helium_high", null),
   cand("claude", "sonnet", "medium", null, null),
 ]);
 
 const VERIFIER_CANDIDATES = Object.freeze([
   cand("codex", "sol", "high", "sol_high", "review"),
-  cand("antigravity", "hydrogen", "high", "hydrogen_high", null),
+  cand("antigravity", "helium", "high", "helium_high", null),
   cand("claude", "sonnet", "high", null, null),
 ]);
 
 const SCIENTIST_CANDIDATES = Object.freeze([
   cand("codex", "sol", "high", "sol_high", "exec"),
-  cand("antigravity", "hydrogen", "high", "hydrogen_high", null),
+  cand("antigravity", "helium", "high", "helium_high", null),
   cand("claude", "sonnet", "high", null, null),
 ]);
 
 const BUILD_FIXER_CANDIDATES = Object.freeze([
   cand("codex", "sol", "medium", "sol_med", "exec"),
-  cand("antigravity", "hydrogen", "low", "hydrogen_low", null),
+  cand("antigravity", "helium", "low", "helium_low", null),
   cand("claude", "sonnet", "low", null, null),
 ]);
 
 const GENERAL_REVIEW_CANDIDATES = Object.freeze([
   cand("codex", "sol", "high", "sol_high", "review"),
   cand("claude", "opus", "high", null, null),
-  cand("antigravity", "hydrogen", "high", "hydrogen_high", null),
+  cand("antigravity", "helium", "high", "helium_high", null),
 ]);
 
 const SECURITY_REVIEW_CANDIDATES = Object.freeze([
@@ -101,18 +111,18 @@ const SECURITY_REVIEW_CANDIDATES = Object.freeze([
 
 const DESIGNER_CANDIDATES = Object.freeze([
   cand("claude", "opus", "high", null, null),
-  cand("antigravity", "hydrogen", "high", "hydrogen_high", null),
+  cand("antigravity", "helium", "high", "helium_high", null),
   cand("codex", "sol", "high", "sol_high", "exec"),
 ]);
 
 const WRITER_CANDIDATES = Object.freeze([
-  cand("antigravity", "hydrogen", "medium", "hydrogen", null),
+  cand("antigravity", "helium", "medium", "helium", null),
   cand("claude", "opus", "medium", null, null),
   cand("codex", "terra", "high", "terra_high", "exec"),
 ]);
 
 const DOCUMENT_SPECIALIST_CANDIDATES = Object.freeze([
-  cand("antigravity", "hydrogen", "medium", "hydrogen", null),
+  cand("antigravity", "helium", "medium", "helium", null),
   cand("claude", "opus", "high", null, null),
   cand("codex", "terra", "high", "terra_high", "exec"),
 ]);
@@ -125,7 +135,7 @@ const LEAD_CANDIDATES = Object.freeze([
 
 const COMMUNICATION_REPORT_CANDIDATES = Object.freeze([
   cand("claude", "opus", "medium", null, null),
-  cand("antigravity", "hydrogen", "medium", "hydrogen", null),
+  cand("antigravity", "helium", "medium", "helium", null),
 ]);
 
 const EXPLICIT_CODEX_COMM_CANDIDATE = cand(
@@ -143,7 +153,7 @@ const COMMUNICATION_CANDIDATES = Object.freeze([
 ]);
 
 const AGY_PSEUDO_CANDIDATES = Object.freeze([
-  cand("antigravity", "hydrogen", "medium", "hydrogen", null),
+  cand("antigravity", "helium", "medium", "helium", null),
   cand("codex", "sol", "high", "sol_high", "exec"),
   cand("claude", "sonnet", "medium", null, null),
 ]);
@@ -151,7 +161,7 @@ const AGY_PSEUDO_CANDIDATES = Object.freeze([
 const CLAUDE_PSEUDO_CANDIDATES = Object.freeze([
   cand("claude", "sonnet", "medium", null, null),
   cand("codex", "sol", "high", "sol_high", "exec"),
-  cand("antigravity", "hydrogen", "medium", "hydrogen", null),
+  cand("antigravity", "helium", "medium", "helium", null),
 ]);
 
 export const ROLE_PRIORITY_TABLE = Object.freeze({
@@ -509,6 +519,43 @@ function resolveDisabledMap(env, cliPolicy, explicitDisabled) {
     }
   }
   return disabled;
+}
+
+// 쿼터는 역할 후보가 아니라 명시 프로필과 가족 폴백까지 반영해 실제로 실행할 모델로 검사한다.
+function resolveAgyQuotaTarget(agent, candidate, env) {
+  const options = { env, allowCommand: false, persist: false };
+  // 리드와 소통 세션은 TFX_GEMINI_PROFILE을 쓰지 않는다(hub/team/lead-launch.mjs).
+  const profile = ["lead", "communication"].includes(agent)
+    ? ""
+    : env?.TFX_GEMINI_PROFILE?.trim();
+  let requested = {
+    family: candidate.familyOrModel,
+    effort: candidate.effort,
+  };
+  if (profile && profile.toLowerCase() !== "auto") {
+    const base = resolveAgyProfileModelEffort(profile, options);
+    if (!base)
+      return {
+        ...candidate,
+        familyOrModel: resolveAgyModel(profile, options),
+        profile: null,
+      };
+    const effort = env.TFX_GEMINI_EFFORT?.trim();
+    requested =
+      (effort && modelEffortFromProfile("agy", base.family, effort)) || base;
+  }
+  let resolved = requested;
+  try {
+    resolved = resolveAgyModelEffort(requested, options);
+  } catch {
+    // 지원하지 않는 effort 오류는 실행 경로가 보고한다.
+  }
+  return {
+    ...candidate,
+    familyOrModel: resolved.family,
+    effort: resolved.effort,
+    profile: profileFromModelEffort("agy", resolved),
+  };
 }
 
 function buildRoleBaseCandidates(
@@ -990,7 +1037,11 @@ export function resolveRoleCandidates({
         },
       };
     }
-    const qEval = evaluateVendorQuota(quota, candidate, { env });
+    const quotaTarget =
+      cli === "antigravity"
+        ? resolveAgyQuotaTarget(normalizedAgent, candidate, env)
+        : candidate;
+    const qEval = evaluateVendorQuota(quota, quotaTarget, { env });
     if (qEval.status === "cooldown") {
       return {
         excluded: {

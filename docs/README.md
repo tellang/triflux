@@ -16,7 +16,7 @@
 | **시스템 구조** | [../ARCHITECTURE.md](../ARCHITECTURE.md): 패키지, 실행 경로, 피어 전송, 미러 관계. 전체 그림은 [../README.ko.md](../README.ko.md) |
 | **Jev MCP 추천** | [요구사항](prd/0050-jev-mcp-recommendations.md), [결정 근거](adr/0050-jev-mcp-recommendations.md), [실행 계획](../.triflux/plans/0050-jev-mcp-recommendations.md) |
 | **Jev iTerm 자동 배치** | [결정 근거](adr/0052-jev-iterm-layout.md), [사용법](../skills/tfx-live/references/window-layout.md) |
-| **3사 모델 우선순위 라우팅** | [결정 근거](adr/0054-multi-vendor-priority-routing.md), [agy Argon 제외와 Neon 추가](adr/0055-agy-drop-argon-add-neon.md), [상세 설계](design/multi-vendor-priority-routing.md), [배분 조사](research/multi-vendor-role-allocation-2026-11.md) |
+| **3사 모델 우선순위 라우팅** | [결정 근거](adr/0054-multi-vendor-priority-routing.md), [agy Argon 제외와 Neon 추가](adr/0055-agy-drop-argon-add-neon.md), [agy 기본 가족 Helium](adr/0059-agy-helium-default-family.md), [상세 설계](design/multi-vendor-priority-routing.md), [배분 조사](research/multi-vendor-role-allocation-2026-11.md) |
 | **개발 / 기여 프로세스** | [process/](process/): 브랜치 정책·PR 리뷰 계약 · 진입점 [../CONTRIBUTING.md](../CONTRIBUTING.md) |
 | **설계 서사 (design)** | [design/](design/): 설계 노트·office-hours·실행 모드 등 서술형 설계 자료 |
 | **조사 / 근거 자료** | [research/](research/): 리서치·감사·분석 리포트 |

@@ -163,6 +163,36 @@ describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증
     assert.equal(exhausted.excluded[0].reason, "quota_exhausted");
   });
 
+  it("명시한 agy 프로필은 역할 후보가 아니라 그 모델의 쿼터로 제외한다", () => {
+    const snapshot = makeSnapshot();
+    snapshot.antigravity = {
+      authKind: "account",
+      buckets: [
+        ["gemini-4-carbon-high", "Gemini 4 Carbon (High)", 0],
+        ["gemini-3.8-flash-high", "Gemini 3.8 Flash (High)", 0],
+        ["gemini-helium-medium", "Gemini Helium (Medium)", 1],
+      ].map(([id, name, remaining_fraction]) => ({
+        id,
+        name,
+        remaining_fraction,
+        resetsAtMs: null,
+      })),
+    };
+    const agyExclusion = (profile, agent = "writer") =>
+      resolveRoleCandidates({
+        agent,
+        env: cleanEnv({ TFX_GEMINI_PROFILE: profile }),
+        available: { codex: true, antigravity: true, claude: true },
+        quotaSnapshot: snapshot,
+      }).excluded.find((entry) => entry.cli === "antigravity")?.reason;
+    assert.equal(agyExclusion(""), undefined);
+    assert.equal(agyExclusion("carbon_high"), "quota_exhausted");
+    assert.equal(agyExclusion("gemini-4-carbon-high"), "quota_exhausted");
+    assert.equal(agyExclusion("gemini-3.8-flash-high"), "quota_exhausted");
+    // 소통 세션은 이 변수를 쓰지 않고 helium medium으로 시작한다.
+    assert.equal(agyExclusion("carbon_high", "communication"), undefined);
+  });
+
   it("Jev 신뢰도 0.84 미적용 대 0.85 최대 1칸 인접 교환, decomposable:false 하향 차단, bridge judge-route 연동을 검증한다", () => {
     const base = resolveRoleCandidates({
       agent: "executor",
@@ -250,7 +280,7 @@ describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증
   });
 
   it("일반 리뷰어는 작성 벤더 제외, top 작성 등급 승격, 타 벤더 전멸 시 동일 벤더 freshSessionRequired 폴백을 수행한다", () => {
-    // codex 작성 코드 -> claude(opus), antigravity(hydrogen_high)
+    // codex 작성 코드 -> claude(opus), antigravity(helium_high)
     const codexAuthored = resolveRoleCandidates({
       agent: "code-reviewer",
       env: cleanEnv({ TFX_REVIEW_AUTHOR: "codex" }),
@@ -302,7 +332,7 @@ describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증
     assert.equal(allDead.candidates.length, 0);
   });
 
-  it("상주 소통 후보는 opus medium, hydrogen medium, terra high 순이고 단발 보고 워커 후보는 그대로다", () => {
+  it("상주 소통 후보는 opus medium, helium medium, terra high 순이고 단발 보고 워커 후보는 그대로다", () => {
     const resolve = (agent, cliMode = "auto") =>
       resolveRoleCandidates({
         agent,
@@ -314,23 +344,23 @@ describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증
 
     assert.deepEqual(resolve("communication"), [
       "claude:opus:medium",
-      "antigravity:hydrogen:medium",
+      "antigravity:helium:medium",
       "codex:terra:high",
     ]);
     assert.deepEqual(resolve("communication-report"), [
       "claude:opus:medium",
-      "antigravity:hydrogen:medium",
+      "antigravity:helium:medium",
     ]);
     // --cli codex 는 두 역할 모두 terra 를 앞세우고 중복으로 넣지 않는다
     assert.deepEqual(resolve("communication", "codex"), [
       "codex:terra:high",
       "claude:opus:medium",
-      "antigravity:hydrogen:medium",
+      "antigravity:helium:medium",
     ]);
     assert.deepEqual(resolve("communication-report", "codex"), [
       "codex:terra:high",
       "claude:opus:medium",
-      "antigravity:hydrogen:medium",
+      "antigravity:helium:medium",
     ]);
   });
 });

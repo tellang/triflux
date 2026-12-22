@@ -23,7 +23,7 @@ compact 뒤에는 스킬마다 앞부분만 다시 붙고, 한 세션에서 여�
 리드와 따로 상주하며 사람과 이야기하는 세션이다. 소통 세션이 없으면 리드가 이 일을 겸한다.
 
 - 띄우기: `tfx lead <역할> --role communication`. 기본값은 `--role lead` 다. tmux 세션 이름은 리드가 `<폴더>-lead`, 소통이 `<폴더>-comm` 이다. Claude 는 triflux mod 가 이 스킬을 따르라고 알리고, Codex 와 agy 는 진입 프롬프트가 이 파일을 읽게 한다. `/tfx-lead` 는 리드에만 쓴다.
-- 후보: Claude `opus` medium, agy `hydrogen` medium, Codex `terra` high 순이다. 리드 후보와 서로 독립으로 고르므로 리드와 소통의 CLI 가 같을 필요가 없다. 순서와 effort 는 실측 전이라 바뀔 수 있다.
+- 후보: Claude `opus` medium, agy `helium` medium, Codex `terra` high 순이다. 리드 후보와 서로 독립으로 고르므로 리드와 소통의 CLI 가 같을 필요가 없다. 순서와 effort 는 실측 전이라 바뀔 수 있다. `--model`이나 `--effort`를 적거나 커스텀 런처를 쓰면 이 기본값을 넘기지 않는다.
 - 워커 소유: 문서와 회의 자료 워커는 소통에게, 코드 워커는 리드에게 보고한다. 워커의 보고 대상은 하나다.
 
 ## 리드와의 통신

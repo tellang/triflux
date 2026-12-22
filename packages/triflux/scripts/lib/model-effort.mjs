@@ -40,6 +40,11 @@ export function normalizeAgyProfileName(name) {
   return raw.replace(/^flash\d*(?:_(?:low|high))?$/, "argon_low");
 }
 
+const AGY_MODEL_NAME = new RegExp(
+  `^gemini(?:-|\\s)(?:\\d+(?:\\.\\d+)*(?:-|\\s))?(${AGY_FAMILIES.join("|")})(?:-([a-z]+)|\\s\\(([a-z]+)\\))?$`,
+  "i",
+);
+
 export function modelEffortFromProfile(cli, profile, effort) {
   const isAgy = cli === "antigravity" || cli === "agy";
   if (effort !== undefined) {
@@ -66,9 +71,23 @@ export function modelEffortFromProfile(cli, profile, effort) {
     const name = normalizeAgyProfileName(profile);
     if (Object.hasOwn(AGY_FAMILY_PROFILES, name))
       definition = AGY_FAMILY_PROFILES[name];
-    // 결합 이름이 없는 가족 이름만 받으면 agy 기본 effort(medium)로 둔다.
-    else if (AGY_FAMILIES.includes(name))
-      definition = { family: name, effort: "medium" };
+    // 모델 ID와 표시 이름의 버전은 버리고 가족의 최신 모델을 쓴다. 버전 고정은 models.json이 맡는다.
+    const modelName = AGY_MODEL_NAME.exec(name);
+    if (modelName)
+      return {
+        family: modelName[1].toLowerCase(),
+        effort: (modelName[2] || modelName[3] || "medium").toLowerCase(),
+      };
+    // 결합 이름표에 없는 가족은 `<가족>_<effort>`로 읽고, effort를 빼면 medium으로 둔다.
+    if (!definition) {
+      const [family, familyEffort = "medium", ...rest] = name.split("_");
+      if (
+        rest.length === 0 &&
+        AGY_FAMILIES.includes(family) &&
+        EFFORT_ORDER.includes(familyEffort)
+      )
+        definition = { family, effort: familyEffort };
+    }
   }
   return definition
     ? { family: definition.family, effort: definition.effort }

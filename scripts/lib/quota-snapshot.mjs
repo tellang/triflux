@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveTrifluxHome } from "./machine-profile.mjs";
 import {
+  AGY_FAMILY_DEFAULT_MODELS,
   AGY_FAMILY_PROFILES,
   resolveModelFamilies,
 } from "./model-family-resolver.mjs";
@@ -576,12 +577,14 @@ function matchAgyBucketForCandidate(buckets, candidate, options = {}) {
     null;
   const familyBaseSlug =
     (family && resolved?.families?.[family]?.model) ||
-    (family ? `gemini-4-${family}` : "");
+    (family ? AGY_FAMILY_DEFAULT_MODELS[family] || `gemini-4-${family}` : "");
   const candidateSlug = familyBaseSlug ? `${familyBaseSlug}-${effort}` : "";
 
   const exactMatches = buckets.filter(
     (b) =>
       (candidateSlug && b.id === candidateSlug) ||
+      // 관리 가족 밖의 모델은 ID나 표시 이름이 그대로 들어온다.
+      (family && [b.id, b.name.toLowerCase()].includes(family)) ||
       (candidateDisplayModel !== null &&
         (b.name === candidateDisplayModel || b.id === candidateDisplayModel)),
   );
@@ -595,7 +598,7 @@ function matchAgyBucketForCandidate(buckets, candidate, options = {}) {
   if (family) {
     const escaped = family.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const slugRegex = new RegExp(
-      `^gemini-\\d+(?:\\.\\d+)*-${escaped}(?:-|$)`,
+      `^gemini-(?:\\d+(?:\\.\\d+)*-)?${escaped}(?:-|$)`,
       "iu",
     );
     const wordRegex = new RegExp(`\\b${escaped}\\b`, "iu");

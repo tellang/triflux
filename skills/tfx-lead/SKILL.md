@@ -137,7 +137,7 @@ Codex 리드는 mod 가 없으므로 `/rename <월>.<일> <역할>`을 직접 �
 | Claude | Codex 또는 Antigravity | Opus 네이티브 서브에이전트 | Haiku 네이티브 |
 | Claude | Claude | Codex Sol `sol` + `high` | Haiku 네이티브 |
 | Codex | 모두 | Codex Sol 네이티브 | Luna low 네이티브 |
-| Antigravity | Codex 또는 Claude | Hydrogen High 네이티브 | Luna low 네이티브 |
+| Antigravity | Codex 또는 Claude | Helium High 네이티브 | Luna low 네이티브 |
 | Antigravity | Antigravity | Codex Sol `sol` + `high` | Luna low 네이티브 |
 
 이 표는 리드의 호출 절차를 정한다. 코드의 verifier 기본값은 Codex Sol, explore 기본값은 Claude 로 유지한다. Codex 리드의 verifier 는 빌드, 테스트, 요구사항 충족 증거만 확인하고 코드 승인은 하지 않는다.
