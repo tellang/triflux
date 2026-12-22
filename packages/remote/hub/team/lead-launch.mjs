@@ -10,12 +10,16 @@ import { promisify } from "node:util";
 import {
   modelEffortFromProfile,
   resolveAgyModelEffort,
+  resolveCodexModelEffort,
 } from "../../scripts/lib/model-effort.mjs";
 import {
   modelFamilyPaths,
   resolveModelFamilies,
 } from "../../scripts/lib/model-family-resolver.mjs";
-import { resolveRoleCandidates } from "../../scripts/lib/vendor-priority-policy.mjs";
+import {
+  ROLE_PRIORITY_TABLE,
+  resolveRoleCandidates,
+} from "../../scripts/lib/vendor-priority-policy.mjs";
 import {
   isJevEnabled,
   judgeTaskRouting,
@@ -208,6 +212,25 @@ export function resolveLeadCli({
   return first === "antigravity" ? "agy" : first;
 }
 
+function logAgyFallback({ fallbackFrom, family, model, effort }) {
+  if (fallbackFrom)
+    console.error(
+      `[tfx-lead] agy 가족 폴백: ${fallbackFrom}에서 ${family}로 전환 (모델 목록에 없음) model=${model} effort=${effort}`,
+    );
+}
+
+function resolveCommunicationModel(cli, modelOptions) {
+  const { familyOrModel, effort } =
+    ROLE_PRIORITY_TABLE.communication.candidates.find(
+      (candidate) => candidate.cli === (cli === "agy" ? "antigravity" : cli),
+    );
+  if (cli === "claude") return { model: familyOrModel, effort };
+  const spec = { family: familyOrModel, effort };
+  return cli === "agy"
+    ? resolveAgyModelEffort(spec, modelOptions)
+    : resolveCodexModelEffort(spec, modelOptions);
+}
+
 export async function launchLead(
   {
     cli = "claude",
@@ -285,6 +308,20 @@ export async function launchLead(
     reason: "jev_disabled",
     appliedTo: null,
   };
+  if (
+    sessionRole === "communication" &&
+    launcher === cli &&
+    !model &&
+    !effort
+  ) {
+    const selected = resolveCommunicationModel(cli, modelOptions);
+    model = selected.model;
+    effort = selected.effort;
+    routing.source = "role_default";
+    routing.reason = "communication_role_default";
+    routing.appliedTo = "start_args";
+    logAgyFallback(selected);
+  }
   if (routing.enabled) {
     routing.attempted = true;
     routing.reason = "no_accepted_recommendation";
@@ -336,7 +373,8 @@ export async function launchLead(
                 effort: recommendation.claudeEffort,
               }
             : agySpec
-              ? resolveAgyModelEffort(agySpec, readOnly)
+              ? // 로그인이 바뀐 뒤 없는 모델로 시작하지 않게 오래된 목록은 다시 조회한다.
+                resolveAgyModelEffort(agySpec, modelOptions)
               : resolveModelFamilies(cli, readOnly).profiles[
                   routing.recommendedProfile
                 ];
@@ -348,12 +386,9 @@ export async function launchLead(
           routing.source = "jev";
           routing.reason = "jev_applied";
           routing.appliedTo = "start_args";
-          if (selected.fallbackFrom) {
+          if (selected.fallbackFrom)
             routing.fallbackFrom = selected.fallbackFrom;
-            console.error(
-              `[tfx-lead] agy 가족 폴백: ${selected.fallbackFrom}에서 ${selected.family}로 전환 (모델 목록에 없음) model=${selected.model} effort=${selected.effort}`,
-            );
-          }
+          logAgyFallback(selected);
         } else routing.reason = "unsupported_profile";
       }
     } catch (error) {

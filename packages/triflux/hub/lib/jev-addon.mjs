@@ -1044,7 +1044,7 @@ const COMPLEXITY_ROUTE_MAP = Object.freeze({
   trivial: Object.freeze({
     tier: "low",
     codexProfile: "luna_low",
-    agyProfile: "hydrogen_low",
+    agyProfile: "helium_low",
     claudeModel: "haiku",
     claudeEffort: "low",
     tierShift: "lower",
@@ -1053,7 +1053,7 @@ const COMPLEXITY_ROUTE_MAP = Object.freeze({
   standard: Object.freeze({
     tier: "high",
     codexProfile: "sol_high",
-    agyProfile: "hydrogen",
+    agyProfile: "helium",
     claudeModel: "sonnet",
     claudeEffort: "medium",
     tierShift: "keep",

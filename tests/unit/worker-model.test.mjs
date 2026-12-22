@@ -112,6 +112,18 @@ test("역할 등급 조정과 명시 입력은 조회와 실행에서 같은 정
   assert.equal(nested.effort, "max");
 });
 
+test("agy 모델 ID는 tfx-route.sh처럼 가족과 effort로 해석한다", async () => {
+  const { resolveWorkerModel } = await import(
+    "../../scripts/lib/agent-route-policy.mjs"
+  );
+  const selected = await resolveWorkerModel(
+    { agent: "writer", cli: "agy", profile: "gemini-3.9-carbon-high" },
+    { env: { ...env, TFX_JEV: "0" }, home },
+  );
+  assert.equal(selected.model, "gemini-4-carbon");
+  assert.equal(selected.effort, "high");
+});
+
 test("Jev 0.85 경계와 오류는 역할 기본값과 폴백 이유를 보존한다", async () => {
   const { resolveWorkerModel } = await import(
     "../../scripts/lib/agent-route-policy.mjs"

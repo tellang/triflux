@@ -375,19 +375,19 @@ Agent(subagent_type="oh-my-claudecode:{agent}", model="{model}", prompt="{prompt
 
 | 입력 | 후보 순서 | MCP |
 |------|-----------|-----|
-| codex / executor / test-engineer / scientist | Codex `sol` high, Antigravity `hydrogen`, Claude `sonnet` | implement (scientist 는 analyze) |
-| build-fixer | Codex `sol` medium, Antigravity `hydrogen` low, Claude `sonnet` low | implement |
+| codex / executor / test-engineer / scientist | Codex `sol` high, Antigravity `helium`, Claude `sonnet` | implement (scientist 는 analyze) |
+| build-fixer | Codex `sol` medium, Antigravity `helium` low, Claude `sonnet` low | implement |
 | architect / planner / critic / analyst / debugger | Claude `opus` high, Codex `astra` xhigh, Antigravity `carbon` high | analyze (debugger 는 implement) |
 | deep-executor / scientist-deep | Claude `opus` high, Codex `astra` ultra(중첩 실행은 max), Antigravity `carbon` high | implement (scientist-deep 는 analyze) |
-| spark | Claude `haiku` low, Codex `luna` low, Antigravity `hydrogen` low | implement |
-| document-specialist / writer | Antigravity `hydrogen` medium, Claude `opus`, Codex `terra` high | analyze / docs |
-| designer | Claude `opus` high, Antigravity `hydrogen` high, Codex `sol` high | docs |
-| code-reviewer / quality-reviewer | 작성 벤더를 제외한 순서. 작성자 Codex 면 Claude `opus`, Antigravity `hydrogen` high | review |
+| spark | Claude `haiku` low, Codex `luna` low, Antigravity `helium` low | implement |
+| document-specialist / writer | Antigravity `helium` medium, Claude `opus`, Codex `terra` high | analyze / docs |
+| designer | Claude `opus` high, Antigravity `helium` high, Codex `sol` high | docs |
+| code-reviewer / quality-reviewer | 작성 벤더를 제외한 순서. 작성자 Codex 면 Claude `opus`, Antigravity `helium` high | review |
 | security-reviewer | Claude `fable` high, Codex `astra` xhigh, Antigravity `carbon` high | review |
 | explore / claude | Claude native | 없음 |
-| qa-tester / verifier | Codex `sol` high review, Antigravity `hydrogen`, Claude `sonnet`. verifier 는 `TFX_VERIFIER_OVERRIDE=claude` 면 Claude native | review |
+| qa-tester / verifier | Codex `sol` high review, Antigravity `helium`, Claude `sonnet`. verifier 는 `TFX_VERIFIER_OVERRIDE=claude` 면 Claude native | review |
 
-`TFX_REVIEW_AUTHOR=codex|claude|antigravity`로 작성 벤더를 지정한다. 미지정이면 Codex로 보고, 잘못된 값은 거부한다. Codex 작성 코드는 Claude Opus가, Claude와 Antigravity 작성 코드는 Codex Sol이 먼저 리뷰한다. Claude의 5시간 또는 주간 사용량(`~/.claude/cache/claude-usage-cache.json`)이 95%를 넘고 Antigravity가 95% 이하이면 Codex 작성 코드는 Hydrogen High가 먼저 리뷰한다. 캐시가 없거나 읽을 수 없으면 한도 미만으로 본다. 명시 CLI 선택이 이 기본 배정보다 우선한다. 리드별 verifier·explore는 `tfx-lead`의 표를 따른다.
+`TFX_REVIEW_AUTHOR=codex|claude|antigravity`로 작성 벤더를 지정한다. 미지정이면 Codex로 보고, 잘못된 값은 거부한다. Codex 작성 코드는 Claude Opus가, Claude와 Antigravity 작성 코드는 Codex Sol이 먼저 리뷰한다. Claude의 5시간 또는 주간 사용량(`~/.claude/cache/claude-usage-cache.json`)이 95%를 넘고 Antigravity가 95% 이하이면 Codex 작성 코드는 Helium High가 먼저 리뷰한다. 캐시가 없거나 읽을 수 없으면 한도 미만으로 본다. 명시 CLI 선택이 이 기본 배정보다 우선한다. 리드별 verifier·explore는 `tfx-lead`의 표를 따른다.
 
 ### MCP 프로필 자동 결정
 

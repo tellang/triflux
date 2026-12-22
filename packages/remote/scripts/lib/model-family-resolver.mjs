@@ -85,10 +85,11 @@ export const AGY_FAMILY_PROFILES = Object.freeze({
 // 목록에 없는 가족(Carbon은 Ultra 구독 전용)은 앞에서부터 목록에 있는 첫 가족으로 폴백한다.
 // Argon은 성능이 낮아 폴백 대상에서 뺐고 명시 입력으로만 받는다.
 export const AGY_FAMILY_FALLBACKS = Object.freeze({
-  carbon: ["neon", "hydrogen"],
-  neon: ["hydrogen"],
-  hydrogen: ["neon"],
-  argon: ["hydrogen", "neon"],
+  carbon: ["neon", "helium", "hydrogen"],
+  neon: ["helium", "hydrogen"],
+  helium: ["hydrogen", "neon"],
+  hydrogen: ["helium", "neon"],
+  argon: ["helium", "hydrogen", "neon"],
 });
 // 가족 ID 기본값. 결합 이름(AGY_FAMILY_PROFILES)은 옛 가족의 호환 입력으로만 남기고
 // 새 가족은 여기에만 올려 `--model <가족 ID> --effort <effort>`로 호출한다(ADR-0049).
@@ -97,6 +98,7 @@ export const AGY_FAMILY_DEFAULT_MODELS = Object.freeze({
   hydrogen: "gemini-4-hydrogen",
   carbon: "gemini-4-carbon",
   neon: "gemini-4-neon",
+  helium: "gemini-helium",
 });
 export const AGY_FAMILIES = Object.freeze(
   Object.keys(AGY_FAMILY_DEFAULT_MODELS),
@@ -104,16 +106,18 @@ export const AGY_FAMILIES = Object.freeze(
 const DAY_MS = 86_400_000;
 // 가족 목록이 바뀌기 전에 저장한 agy 목록에는 새 가족이 빠져 있으므로 이 키가 다르면 다시 조회한다.
 const AGY_CACHE_KEY = AGY_FAMILIES.join(",");
-const agyCacheStale = (cached, now) =>
+const agyCacheStale = (cached, now, login) =>
   !cached.checked_at ||
   cached.families !== AGY_CACHE_KEY ||
+  cached.login !== login ||
   now - Date.parse(cached.checked_at) >= DAY_MS;
 const CODEX_SLUG = /^gpt-(\d+(?:\.\d+)*)-(sol|astra|terra|luna)$/;
 const AGY_SLUG = new RegExp(
-  `^gemini-(\\d+(?:\\.\\d+)*)-(${AGY_FAMILIES.join("|")})-(none|low|medium|high|xhigh|max|ultra)$`,
+  `^gemini-(?:(\\d+(?:\\.\\d+)*)-)?(${AGY_FAMILIES.join("|")})-(none|low|medium|high|xhigh|max|ultra)$`,
 );
 
-function compareVersions(a, b) {
+// Helium처럼 버전 번호가 없는 ID는 번호가 있는 ID보다 뒤에 둔다.
+function compareVersions(a = "0", b = "0") {
   const left = a.split(".").map(Number);
   const right = b.split(".").map(Number);
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
@@ -193,6 +197,9 @@ export function modelFamilyPaths(opts = {}) {
       env.TFX_CODEX_HOME ||
       join(home, ".codex"),
     pinsPath: join(stateDir, "models.json"),
+    adminSettingsPath:
+      opts.adminSettingsPath ||
+      "/Library/Application Support/Antigravity/admin_settings.json",
   };
 }
 
@@ -233,6 +240,14 @@ function saveJson(path, value) {
   } catch {
     // 읽기 전용 상태 디렉터리여도 이번 실행의 해석 결과는 쓸 수 있다.
   }
+}
+
+// agy 모델 목록은 로그인 방식마다 다르다. gateway는 관리자 파일이, GCP 프로젝트는 사용자 설정이 정한다.
+function agyLoginKey({ home, adminSettingsPath }) {
+  const gcp = readJson(
+    join(home, ".gemini", "antigravity-cli", "settings.json"),
+  )?.gcp;
+  return JSON.stringify([signature(adminSettingsPath), gcp ?? null]);
 }
 
 const codexCatalogs = new Map();
@@ -294,8 +309,9 @@ export function resolveModelFamilies(provider, opts = {}) {
     }
   } else {
     const cachePath = join(paths.stateDir, "agy-models.json");
+    const login = agyLoginKey(paths);
     let cached = readJson(cachePath) || {};
-    if (opts.allowCommand !== false && agyCacheStale(cached, now)) {
+    if (opts.allowCommand !== false && agyCacheStale(cached, now, login)) {
       const lock = `${cachePath}.lock`;
       let acquired = false;
       try {
@@ -310,7 +326,7 @@ export function resolveModelFamilies(provider, opts = {}) {
           acquired = true;
           cached = readJson(cachePath) || cached;
         }
-        if (agyCacheStale(cached, now)) {
+        if (agyCacheStale(cached, now, login)) {
           cached.checked_at = fetchedAt;
           cached.families = AGY_CACHE_KEY;
           try {
@@ -323,6 +339,7 @@ export function resolveModelFamilies(provider, opts = {}) {
                 fetched_at: fetchedAt,
                 checked_at: fetchedAt,
                 families: AGY_CACHE_KEY,
+                login,
               };
           } catch {}
           if (opts.persist !== false) saveJson(cachePath, cached);
@@ -398,7 +415,7 @@ export function resolveModelFamilies(provider, opts = {}) {
       selectedProfiles[name] = {
         model:
           catalog?.models?.find((item) => item.slug === slug)?.model ||
-          `Gemini ${version} ${family} (${effort})`,
+          `${["Gemini", version, family].filter(Boolean).join(" ")} (${effort})`,
         effort: definition.effort,
         source: paths.pinsPath,
         fetched_at: null,

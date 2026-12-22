@@ -1017,17 +1017,12 @@ capture_workspace_signature() {
 resolve_agy_profile() {
   "$NODE_BIN" --input-type=module -e '
     import { pathToFileURL } from "node:url";
-    const { ensureAgyProfiles, resolveAgyModel } = await import(pathToFileURL(process.argv[1]).href);
+    const { ensureAgyProfiles, resolveAgyModel, resolveAgyProfileModelEffort } = await import(pathToFileURL(process.argv[1]).href);
     const { modelEffortFromProfile, resolveAgyModelEffort } = await import(new URL("./model-effort.mjs", pathToFileURL(process.argv[1])).href);
-    const { AGY_FAMILIES } = await import(new URL("./model-family-resolver.mjs", pathToFileURL(process.argv[1])).href);
     const opts = { profilesPath: process.argv[3], command: process.argv[4] };
     ensureAgyProfiles(opts);
     const model = resolveAgyModel(process.argv[2], opts);
-    const families = AGY_FAMILIES.join("|");
-    const match = new RegExp(`^gemini-\\d+(?:\\.\\d+)*-(${families})(?:-([a-z]+))?$`, "i").exec(model)
-      || new RegExp(`^Gemini \\d+(?:\\.\\d+)* (${families}) \\(([a-z]+)\\)$`, "i").exec(model);
-    const base = modelEffortFromProfile("agy", process.argv[2])
-      || (match ? { family: match[1].toLowerCase(), effort: (match[2] || "medium").toLowerCase() } : null);
+    const base = resolveAgyProfileModelEffort(process.argv[2], opts);
     // effort는 프로필 이름과 따로 TFX_GEMINI_EFFORT로 받는다(ADR-0049).
     const explicitEffort = process.env.TFX_GEMINI_EFFORT?.trim();
     const requested = base && explicitEffort ? modelEffortFromProfile("agy", base.family, explicitEffort) : base;
@@ -2190,7 +2185,7 @@ run_antigravity_exec() {
   # 모델 ID에 effort를 남기면 별도 --effort와 충돌하므로 해석 결과를 나눠 전달한다.
   if [[ -z "${TFX_GEMINI_NO_MODEL:-}" ]]; then
     local _agy_model _agy_effort _agy_selection
-    _agy_selection="$(resolve_agy_profile "${TFX_GEMINI_PROFILE:-${GEMINI_PROFILE:-hydrogen}}")" || return $?
+    _agy_selection="$(resolve_agy_profile "${TFX_GEMINI_PROFILE:-${GEMINI_PROFILE:-helium}}")" || return $?
     IFS=$'\x1e' read -r _agy_model _agy_effort <<< "$_agy_selection"
     if [[ "${TFX_WORKER_CLI:-antigravity}" == "antigravity" && -n "${TFX_WORKER_MODEL:-}${TFX_WORKER_EFFORT:-}" ]]; then
       _agy_model="${TFX_WORKER_MODEL:-}"
