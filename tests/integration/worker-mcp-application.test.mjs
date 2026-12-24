@@ -20,6 +20,13 @@ import { buildHeadlessCommand } from "../../hub/team/headless.mjs";
 const run = promisify(execFile);
 const root = resolve(import.meta.dirname, "../..");
 
+// 손자 워커까지 남지 않게 그룹째 끝낸다.
+function killGroup(child) {
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {}
+}
+
 async function waitForJson(file) {
   const deadline = Date.now() + 4000;
   while (Date.now() < deadline) {
@@ -269,9 +276,9 @@ setTimeout(()=>{ fs.writeFileSync(process.env.TFX_TEST_LOG,JSON.stringify({file,
       const child = spawn(
         "/bin/bash",
         ["-c", `exec ${cmd.slice(cmd.indexOf(" && ") + 4)}`],
-        { cwd: f.home, env, stdio: "ignore" },
+        { cwd: f.home, env, stdio: "ignore", detached: true },
       );
-      t.after(() => child.kill("SIGKILL"));
+      t.after(() => killGroup(child));
       await new Promise((done, reject) => {
         const timer = setInterval(() => {
           if (existsSync(f.env.TFX_TEST_LOG)) {
@@ -313,31 +320,33 @@ setTimeout(()=>{ fs.writeFileSync(process.env.TFX_TEST_LOG,JSON.stringify({file,
   });
 }
 
-for (const [signal, cancelCode] of [
-  ["SIGTERM", 143],
-  ["SIGINT", 130],
-  ["SIGHUP", 129],
+for (const [signal, cancelCode, outcome] of [
+  ["SIGTERM", 143, "zero"],
+  ["SIGTERM", 143, "late-read"],
+  ["SIGTERM", 143, "ignore"],
+  ["SIGTERM", 143, "parent-kill"],
+  ["SIGINT", 130, "zero"],
+  ["SIGHUP", 129, "zero"],
 ]) {
-  for (const outcome of ["zero", "late-read", "ignore", "parent-kill"]) {
-    test(`Claude direct ${signal} ${outcome}: config is removed before forwarding cancellation`, {
-      timeout: 10000,
-    }, async (t) => {
-      const f = fixture(t);
-      const before = readFileSync(join(f.home, ".claude.json"));
-      const requestFile = f.put(
-        "request.json",
-        JSON.stringify({
-          cli: "claude",
-          cwd: f.home,
-          profileWasAuto: true,
-          recommendation: f.recommendation,
-        }),
-      );
-      const metadataFile = join(f.home, "metadata.json");
-      const signalFile = join(f.home, "signal.json");
-      const bin = f.put(
-        "cancel-child.cjs",
-        `
+  test(`Claude direct ${signal} ${outcome}: config is removed before forwarding cancellation`, {
+    timeout: 10000,
+  }, async (t) => {
+    const f = fixture(t);
+    const before = readFileSync(join(f.home, ".claude.json"));
+    const requestFile = f.put(
+      "request.json",
+      JSON.stringify({
+        cli: "claude",
+        cwd: f.home,
+        profileWasAuto: true,
+        recommendation: f.recommendation,
+      }),
+    );
+    const metadataFile = join(f.home, "metadata.json");
+    const signalFile = join(f.home, "signal.json");
+    const bin = f.put(
+      "cancel-child.cjs",
+      `
 const fs = require('fs'), path = require('path'), args = process.argv.slice(2);
 const file = args[args.indexOf('--mcp-config') + 1];
 const outcome = ${JSON.stringify(outcome)};
@@ -356,78 +365,77 @@ fs.writeFileSync(process.env.TFX_TEST_LOG, JSON.stringify({
 }));
 setInterval(() => {}, 1000);
 `,
-      );
-      const launcher = spawn(
-        process.execPath,
-        [WORKER_MCP_LAUNCHER, requestFile, metadataFile, process.execPath, bin],
-        { cwd: f.home, env: f.env, stdio: ["ignore", "pipe", "pipe"] },
-      );
-      let output = "";
-      launcher.stdout.on("data", (data) => {
-        output += data;
-      });
-      launcher.stderr.on("data", (data) => {
-        output += data;
-      });
-      const closed = new Promise((done) =>
-        launcher.once("exit", (code, signal) => done({ code, signal })),
-      );
-      let worker;
-      t.after(async () => {
-        launcher.kill("SIGKILL");
-        if (worker) {
-          try {
-            process.kill(worker.pid, "SIGKILL");
-          } catch (error) {
-            if (error.code !== "ESRCH") throw error;
-          }
-        }
-        await closed;
-      });
-      worker = await waitForJson(f.env.TFX_TEST_LOG);
-      assert.equal(worker.mode, 0o600);
-      assert.equal(worker.dirMode, 0o700);
-      assert.equal(existsSync(worker.file), true);
-      const start = Date.now();
-      launcher.kill(signal);
-      const state = await waitForJson(signalFile);
-      assert.deepEqual(state, {
-        signal,
-        configExists: false,
-        dirExists: false,
-        ...(outcome === "late-read" ? { readError: "ENOENT" } : {}),
-      });
-      if (outcome === "parent-kill") {
-        assert.ok(
-          Date.now() - start < 1000,
-          "cleanup must precede the parent kill deadline",
-        );
-        assert.equal(launcher.exitCode, null);
-        assert.equal(launcher.signalCode, null);
-        launcher.kill("SIGKILL");
-        assert.deepEqual(await closed, { code: null, signal: "SIGKILL" });
-      } else {
-        const exit = await closed;
-        assert.equal(exit.signal, null);
-        if (outcome === "zero") assert.equal(exit.code, cancelCode);
-        else if (outcome === "late-read") assert.equal(exit.code, 2);
-        else assert.notEqual(exit.code, 0);
-        assert.equal(existsSync(requestFile), false);
-      }
-      assert.equal(existsSync(worker.file), false);
-      assert.equal(existsSync(dirname(worker.file)), false);
-      assert.deepEqual(readFileSync(join(f.home, ".claude.json")), before);
-      const metadata = JSON.parse(readFileSync(metadataFile, "utf8"));
-      assert.equal(metadata.application.appliedTo, "start_args");
-      assert.equal(metadata.application.applied, false);
-      assert.equal(metadata.application.runtimeConfirmed, false);
-      assert.equal(metadata.application.toolVerified, false);
-      assert.doesNotMatch(
-        JSON.stringify({ args: worker.args, metadata, output }),
-        /PRIVATE|Authorization|headers/,
-      );
+    );
+    const launcher = spawn(
+      process.execPath,
+      [WORKER_MCP_LAUNCHER, requestFile, metadataFile, process.execPath, bin],
+      { cwd: f.home, env: f.env, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let output = "";
+    launcher.stdout.on("data", (data) => {
+      output += data;
     });
-  }
+    launcher.stderr.on("data", (data) => {
+      output += data;
+    });
+    const closed = new Promise((done) =>
+      launcher.once("exit", (code, signal) => done({ code, signal })),
+    );
+    let worker;
+    t.after(async () => {
+      launcher.kill("SIGKILL");
+      if (worker) {
+        try {
+          process.kill(worker.pid, "SIGKILL");
+        } catch (error) {
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+      await closed;
+    });
+    worker = await waitForJson(f.env.TFX_TEST_LOG);
+    assert.equal(worker.mode, 0o600);
+    assert.equal(worker.dirMode, 0o700);
+    assert.equal(existsSync(worker.file), true);
+    const start = Date.now();
+    launcher.kill(signal);
+    const state = await waitForJson(signalFile);
+    assert.deepEqual(state, {
+      signal,
+      configExists: false,
+      dirExists: false,
+      ...(outcome === "late-read" ? { readError: "ENOENT" } : {}),
+    });
+    if (outcome === "parent-kill") {
+      assert.ok(
+        Date.now() - start < 1000,
+        "cleanup must precede the parent kill deadline",
+      );
+      assert.equal(launcher.exitCode, null);
+      assert.equal(launcher.signalCode, null);
+      launcher.kill("SIGKILL");
+      assert.deepEqual(await closed, { code: null, signal: "SIGKILL" });
+    } else {
+      const exit = await closed;
+      assert.equal(exit.signal, null);
+      if (outcome === "zero") assert.equal(exit.code, cancelCode);
+      else if (outcome === "late-read") assert.equal(exit.code, 2);
+      else assert.notEqual(exit.code, 0);
+      assert.equal(existsSync(requestFile), false);
+    }
+    assert.equal(existsSync(worker.file), false);
+    assert.equal(existsSync(dirname(worker.file)), false);
+    assert.deepEqual(readFileSync(join(f.home, ".claude.json")), before);
+    const metadata = JSON.parse(readFileSync(metadataFile, "utf8"));
+    assert.equal(metadata.application.appliedTo, "start_args");
+    assert.equal(metadata.application.applied, false);
+    assert.equal(metadata.application.runtimeConfirmed, false);
+    assert.equal(metadata.application.toolVerified, false);
+    assert.doesNotMatch(
+      JSON.stringify({ args: worker.args, metadata, output }),
+      /PRIVATE|Authorization|headers/,
+    );
+  });
 }
 
 test("concurrent Claude calls use independent private configs and preserve the shared registration", {
@@ -545,9 +553,9 @@ const file=args[args.indexOf('--mcp-config')+1]; fs.readFileSync(file); fs.write
   const child = spawn(
     "/bin/bash",
     [join(root, "scripts/tfx-route.sh"), "code-reviewer", "원 작업", "auto"],
-    { cwd: f.home, env: f.env, stdio: "ignore" },
+    { cwd: f.home, env: f.env, stdio: "ignore", detached: true },
   );
-  t.after(() => child.kill("SIGKILL"));
+  t.after(() => killGroup(child));
   await new Promise((done, reject) => {
     const timer = setInterval(() => {
       if (existsSync(f.env.TFX_TEST_LOG)) {

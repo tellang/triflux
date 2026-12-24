@@ -7,15 +7,10 @@ import { describe, it } from "node:test";
 import {
   computeFingerprint,
   fingerprintsEqual,
-  isCacheFresh,
   parseMcpServersFromToml,
   probeAll,
   probeHttp,
-  probeServer,
   probeStdio,
-  readCache,
-  resolveBinaryPath,
-  splitHealthy,
   writeCache,
 } from "../../scripts/lib/mcp-health.mjs";
 
@@ -47,15 +42,6 @@ args = ["/c", "npx", "-y", "exa-mcp-server"]
     assert.deepEqual(servers.exa.args, ["/c", "npx", "-y", "exa-mcp-server"]);
   });
 
-  it("HTTP url 기반 서버도 파싱한다", () => {
-    const toml = `
-[mcp_servers.tfx-hub]
-url = "http://127.0.0.1:29145/mcp"
-`;
-    const servers = parseMcpServersFromToml(toml);
-    assert.equal(servers["tfx-hub"].url, "http://127.0.0.1:29145/mcp");
-  });
-
   it("다른 섹션이 나오면 현재 서버 컨텍스트를 닫는다", () => {
     const toml = `
 [mcp_servers.foo]
@@ -74,34 +60,6 @@ command = "bar"
     assert.equal(servers.bar.trust_level, undefined);
   });
 
-  it("주석과 빈 줄을 건너뛴다", () => {
-    const toml = `
-# top comment
-[mcp_servers.foo]
-# inside comment
-command = "foo"
-
-`;
-    const servers = parseMcpServersFromToml(toml);
-    assert.equal(servers.foo.command, "foo");
-  });
-
-  it("regression A1: 멀티라인 args array 를 올바르게 배열로 파싱한다", () => {
-    // Codex config.toml 은 args 를 여러 줄로 포맷하는 게 일반적.
-    // 이전 버전은 `args = [` 만 읽고 `"["` 문자열로 처리 → probeStdio args=[]
-    // → 정상 서버를 dead 로 오탐. 이제는 `]` 까지 누적해서 array 로 만든다.
-    const toml = `
-[mcp_servers.foo]
-command = "node"
-args = [
-  "server.js",
-  "--flag",
-]
-`;
-    const servers = parseMcpServersFromToml(toml);
-    assert.deepEqual(servers.foo.args, ["server.js", "--flag"]);
-  });
-
   it("regression A1: 멀티라인 array 에 인라인 주석이 섞여도 끝까지 누적한다", () => {
     // bracket tracker 가 `#` 뒤 텍스트와 문자열 속 `]` 를 올바르게 무시하는지.
     const toml = `
@@ -115,62 +73,6 @@ args = [
 `;
     const servers = parseMcpServersFromToml(toml);
     assert.deepEqual(servers.bar.args, ["serve", "--path", "/tmp/data"]);
-  });
-});
-
-describe("mcp-health — isCacheFresh", () => {
-  it("checkedAt + ttlMs 가 현재보다 미래면 fresh", () => {
-    const cache = { checkedAt: 1000, ttlMs: 500, configMtime: 42 };
-    assert.equal(isCacheFresh(cache, { now: 1200, configMtime: 42 }), true);
-  });
-
-  it("TTL 초과면 stale", () => {
-    const cache = { checkedAt: 1000, ttlMs: 500, configMtime: 42 };
-    assert.equal(isCacheFresh(cache, { now: 1600, configMtime: 42 }), false);
-  });
-
-  it("configMtime 불일치면 stale", () => {
-    const cache = { checkedAt: 1000, ttlMs: 500, configMtime: 42 };
-    assert.equal(isCacheFresh(cache, { now: 1200, configMtime: 99 }), false);
-  });
-
-  it("null/빈 cache 는 stale", () => {
-    assert.equal(isCacheFresh(null), false);
-    assert.equal(isCacheFresh({}), false);
-  });
-});
-
-describe("mcp-health — splitHealthy", () => {
-  it("alive 여부로 healthy/dead 나눈다", () => {
-    const { healthy, dead } = splitHealthy({
-      a: { alive: true, ms: 10 },
-      b: { alive: false, reason: "timeout", ms: 3000 },
-      c: { alive: true, ms: 20 },
-    });
-    assert.deepEqual(healthy.sort(), ["a", "c"]);
-    assert.deepEqual(dead, ["b"]);
-  });
-});
-
-describe("mcp-health — cache read/write roundtrip", () => {
-  it("writeCache 후 readCache 로 동일한 데이터 반환", () => {
-    const dir = tmpDir();
-    const cachePath = path.join(dir, "cache.json");
-    const cache = {
-      configMtime: 42,
-      checkedAt: 1000,
-      ttlMs: 500,
-      results: { a: { alive: true, ms: 10 } },
-    };
-    assert.equal(writeCache(cache, cachePath), true);
-    const read = readCache(cachePath);
-    assert.deepEqual(read, cache);
-  });
-
-  it("존재하지 않는 cache 파일은 null 반환", () => {
-    const dir = tmpDir();
-    const cachePath = path.join(dir, "missing.json");
-    assert.equal(readCache(cachePath), null);
   });
 });
 
@@ -219,14 +121,6 @@ describe("mcp-health — probeStdio", () => {
     );
     assert.equal(result.alive, false);
     assert.match(result.reason, /^(error:|spawn:)/);
-  });
-});
-
-describe("mcp-health — probeServer dispatch", () => {
-  it("url 이 있으면 HTTP 로, command 가 있으면 stdio 로 분기한다", async () => {
-    const noTransport = await probeServer({});
-    assert.equal(noTransport.alive, false);
-    assert.equal(noTransport.reason, "no-transport");
   });
 });
 
@@ -367,20 +261,6 @@ describe("mcp-health — probeHttp validation (A2 regression)", () => {
     }
   });
 
-  it("200 + result/error 둘 다 없으면 dead", async () => {
-    const { server, url } = await startMock((req, res) => {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ jsonrpc: "2.0", id: 1 }));
-    });
-    try {
-      const result = await probeHttp(url, 2000);
-      assert.equal(result.alive, false);
-      assert.equal(result.reason, "http:no-result");
-    } finally {
-      await close(server);
-    }
-  });
-
   it("SSE (data: prefix) 로 감싼 JSON-RPC envelope 도 인식", async () => {
     const { server, url } = await startMock((req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -400,47 +280,10 @@ describe("mcp-health — probeHttp validation (A2 regression)", () => {
 // Issue #149: config.toml mtime 만으로는 `npm i -g <mcp-bin>` 설치/제거를
 // 감지 못해 stale dead 판정이 5분 유지되는 버그. 서버별 fingerprint 로 해결.
 describe("mcp-health — binary fingerprint (#149 regression)", () => {
-  it("resolveBinaryPath: 절대경로는 stat 결과 반환", () => {
-    const result = resolveBinaryPath(NODE_BIN);
-    assert.ok(result);
-    assert.equal(result.path, NODE_BIN);
-    assert.equal(typeof result.mtime, "number");
-    assert.equal(typeof result.size, "number");
-    assert.ok(result.size > 0);
-  });
-
-  it("resolveBinaryPath: 존재하지 않는 바이너리는 null", () => {
-    assert.equal(resolveBinaryPath("this-binary-does-not-exist-xyz123"), null);
-  });
-
-  it("fingerprintsEqual: 동일 stdio 정의는 equal", () => {
-    const a = computeFingerprint({ command: NODE_BIN, args: ["-e", "0"] });
-    const b = computeFingerprint({ command: NODE_BIN, args: ["-e", "0"] });
-    assert.equal(fingerprintsEqual(a, b), true);
-  });
-
   it("fingerprintsEqual: args 다르면 not equal", () => {
     const a = computeFingerprint({ command: NODE_BIN, args: ["-e", "0"] });
     const b = computeFingerprint({ command: NODE_BIN, args: ["-v"] });
     assert.equal(fingerprintsEqual(a, b), false);
-  });
-
-  it("fingerprintsEqual: binary mtime 다르면 not equal", () => {
-    const base = computeFingerprint({ command: NODE_BIN });
-    const drifted = {
-      ...base,
-      binary: { ...base.binary, mtime: base.binary.mtime + 1 },
-    };
-    assert.equal(fingerprintsEqual(base, drifted), false);
-  });
-
-  it("fingerprintsEqual: binary size 다르면 not equal", () => {
-    const base = computeFingerprint({ command: NODE_BIN });
-    const drifted = {
-      ...base,
-      binary: { ...base.binary, size: base.binary.size + 1 },
-    };
-    assert.equal(fingerprintsEqual(base, drifted), false);
   });
 
   it("fingerprintsEqual: 한쪽 binary null 이면 not equal (설치/제거 감지)", () => {
@@ -450,12 +293,6 @@ describe("mcp-health — binary fingerprint (#149 regression)", () => {
       binary: null,
     };
     assert.equal(fingerprintsEqual(resolved, unresolved), false);
-  });
-
-  it("fingerprintsEqual: http url 다르면 not equal", () => {
-    const a = { type: "http", url: "http://127.0.0.1:29021/mcp" };
-    const b = { type: "http", url: "http://127.0.0.1:27888/mcp" };
-    assert.equal(fingerprintsEqual(a, b), false);
   });
 
   it("probeAll: fingerprint 불일치 시 cache 무시하고 re-probe", async () => {

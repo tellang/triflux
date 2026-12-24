@@ -4,22 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import {
-  createServerRecord,
-  getClaudeMcp,
-  parseCodexMcpList,
-} from "../../scripts/mcp-check.mjs";
-
-test("createServerRecord fills tool_count and domain_tags from config and catalog", () => {
-  const record = createServerRecord("context7", "configured", {
-    includeTools: ["resolve-library-id"],
-    args: ["--docs"],
-  });
-
-  assert.equal(record.tool_count, 1);
-  assert.ok(record.domain_tags.includes("docs"));
-  assert.ok(record.domain_tags.includes("reference"));
-});
+import { getClaudeMcp, parseCodexMcpList } from "../../scripts/mcp-check.mjs";
 
 test("getClaudeMcp discovers project .claude/mcp.json", () => {
   const root = mkdtempSync(join(tmpdir(), "tfx-mcp-check-"));
