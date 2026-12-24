@@ -15,8 +15,6 @@ import {
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const DEFAULT_MAX_FRAME_SIZE = 16 * 1024 * 1024;
 const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
-// graceful close("closing") 이후 피어가 close/EOF를 안 보내도 소켓이 영구 대기하지 않게 강제 종료 기한을 둔다.
-const CLOSING_DEADLINE_MS = 2_000;
 const MAX_CONTROL_PAYLOAD = 125; // RFC 6455 제어 프레임 페이로드 상한(125B)
 const CLOSED_MESSAGE = "JsonRpcWsUdsClient closed";
 
@@ -78,7 +76,6 @@ export class JsonRpcWsUdsClient extends JsonRpcDispatchBase {
     this._fragmentChunks = [];
     this._fragmentOpcode = null;
     this._fragmentSize = 0;
-    this._closingTimer = null;
   }
 
   connect() {
@@ -234,26 +231,6 @@ export class JsonRpcWsUdsClient extends JsonRpcDispatchBase {
 
   _encodeAndSend(frame) {
     this._sendText(JSON.stringify(frame));
-  }
-
-  _onEnterClosing() {
-    try {
-      this._socket?.write(encodeClientFrame(OP_CLOSE, Buffer.alloc(0)));
-    } catch {}
-    // 피어가 close/EOF를 반환하지 않을 때 소켓과 대기 요청이 영구 고정되지 않게 기한을 둔다.
-    this._closingTimer = setTimeout(() => {
-      if (this._state === "closing") this._closeWith("closed");
-    }, CLOSING_DEADLINE_MS);
-    if (typeof this._closingTimer.unref === "function") {
-      this._closingTimer.unref();
-    }
-  }
-
-  _beforeRejectPending() {
-    if (this._closingTimer) {
-      clearTimeout(this._closingTimer);
-      this._closingTimer = null;
-    }
   }
 
   _teardownTransport() {

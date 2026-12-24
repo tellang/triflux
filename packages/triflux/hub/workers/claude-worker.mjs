@@ -11,7 +11,6 @@ import {
   safeJsonParse,
   terminateChild,
   toStringList,
-  withRetry,
 } from "./worker-utils.mjs";
 
 function findSessionId(event) {
@@ -22,71 +21,6 @@ function findSessionId(event) {
     event?.message?.sessionId ||
     null
   );
-}
-
-function normalizeRetryOptions(retryOptions) {
-  if (!retryOptions || typeof retryOptions !== "object") {
-    return Object.freeze({});
-  }
-  return Object.freeze({ ...retryOptions });
-}
-
-function isClaudeRetryable(error) {
-  return (
-    error?.code === "WORKER_EXIT" ||
-    error?.code === "ETIMEDOUT" ||
-    error?.code === "WORKER_STDIN_CLOSED"
-  );
-}
-
-function detectClaudeCategory(error) {
-  const combined =
-    `${error?.message || ""}\n${error?.stderr || ""}`.toLowerCase();
-
-  if (
-    /(unauthorized|forbidden|auth|login|token|credential|apikey|api key)/.test(
-      combined,
-    )
-  ) {
-    return "auth";
-  }
-  if (
-    /unknown option|invalid option|config|permission-mode|mcp-config/.test(
-      combined,
-    )
-  ) {
-    return "config";
-  }
-  if (
-    /stdin|prompt|input/.test(combined) &&
-    error?.code !== "WORKER_STDIN_CLOSED"
-  ) {
-    return "input";
-  }
-
-  return "transient";
-}
-
-function buildClaudeErrorInfo(error, attempts) {
-  const category = detectClaudeCategory(error);
-  let recovery = "Restart the Claude worker session and retry the turn.";
-
-  if (category === "auth") {
-    recovery = "Refresh the Claude authentication state and retry.";
-  } else if (category === "config") {
-    recovery =
-      "Check the Claude CLI flags, MCP configuration, and permission settings.";
-  } else if (category === "input") {
-    recovery = "Check the Claude request payload before retrying.";
-  }
-
-  return Object.freeze({
-    code: error?.code || "CLAUDE_EXECUTION_ERROR",
-    retryable: isClaudeRetryable(error),
-    attempts,
-    category,
-    recovery,
-  });
 }
 
 function buildClaudeArgs(worker, options) {
@@ -148,7 +82,6 @@ export class ClaudeWorker {
       Number(options.killGraceMs) > 0
         ? Number(options.killGraceMs)
         : DEFAULT_KILL_GRACE_MS;
-    this.retryOptions = normalizeRetryOptions(options.retryOptions);
     this.onEvent =
       typeof options.onEvent === "function" ? options.onEvent : null;
     this.controlRequestHandler =
@@ -395,12 +328,6 @@ export class ClaudeWorker {
     return this.getStatus();
   }
 
-  async restart() {
-    await this.stop();
-    this.state = "idle";
-    return this.start();
-  }
-
   async run(prompt, options = {}) {
     await this.start();
 
@@ -463,47 +390,6 @@ export class ClaudeWorker {
       if (this.child) {
         this.state = "ready";
       }
-    }
-  }
-
-  isReady() {
-    return this.state === "ready" || this.state === "running";
-  }
-
-  async execute(prompt, options = {}) {
-    let attempts = 0;
-
-    try {
-      const result = await withRetry(
-        async () => {
-          attempts += 1;
-          if (attempts > 1) {
-            await this.restart();
-          }
-          return this.run(prompt, options);
-        },
-        {
-          ...this.retryOptions,
-          shouldRetry: (error) => isClaudeRetryable(error),
-        },
-      );
-
-      return {
-        output: result.response,
-        exitCode: 0,
-        threadId: null,
-        sessionKey: options.sessionKey || this.sessionId || null,
-        raw: result,
-      };
-    } catch (error) {
-      return {
-        output: error.stderr || error.message || "Claude worker failed",
-        exitCode: error.code === "ETIMEDOUT" ? 124 : 1,
-        threadId: null,
-        sessionKey: options.sessionKey || this.sessionId || null,
-        error: buildClaudeErrorInfo(error, attempts || 1),
-        raw: null,
-      };
     }
   }
 }
