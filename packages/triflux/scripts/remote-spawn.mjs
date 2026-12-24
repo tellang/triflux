@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -24,6 +25,7 @@ import { fileURLToPath } from "url";
 import { readHost, readHosts } from "../hub/lib/hosts-compat.mjs";
 import { privateTmpDir } from "../hub/lib/private-tmp.mjs";
 import { spawn } from "../hub/lib/spawn-trace.mjs";
+import { isPathWithin } from "../hub/platform.mjs";
 import {
   attachPsmuxSession,
   capturePsmuxPane,
@@ -503,9 +505,8 @@ function validateTransferCandidate(pathLike, label) {
     failFast(`${label} not found: ${localPath}`);
   }
 
-  // 프로젝트 디렉토리 외부 파일 전송 방지
-  const projectRoot = process.cwd();
-  if (!localPath.startsWith(projectRoot)) {
+  // 프로젝트 디렉토리 외부 파일 전송 방지. 심볼릭 링크는 실제 대상으로 판정한다.
+  if (!isPathWithin(realpathSync(localPath), realpathSync(process.cwd()))) {
     failFast(`${label} must be within project directory: ${localPath}`);
   }
 
