@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { PERCENT_CELL_WIDTH, TIME_CELL_INNER_WIDTH } from "./constants.mjs";
@@ -77,17 +76,6 @@ export function parseRetryAfterMs(value, now = Date.now()) {
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 
-export function readJsonMigrate(newPath, legacyPath, fallback) {
-  const data = readJson(newPath, null);
-  if (data != null) return data;
-  const legacy = readJson(legacyPath, null);
-  if (legacy != null) {
-    writeJsonSafe(newPath, legacy);
-    return legacy;
-  }
-  return fallback;
-}
-
 export function stripAnsi(text) {
   return String(text).replace(/\x1b\[[0-9;]*m/g, "");
 }
@@ -96,15 +84,8 @@ function getVisibleLength(text) {
   return stripAnsi(text).length;
 }
 
-function padAnsi(text, width, align = "right") {
-  const len = getVisibleLength(text);
-  if (len >= width) return text;
-  const padding = " ".repeat(width - len);
-  return align === "left" ? padding + text : text + padding;
-}
-
 export function padAnsiRight(text, width) {
-  return padAnsi(text, width, "right");
+  return text + " ".repeat(Math.max(0, width - getVisibleLength(text)));
 }
 
 export function fitText(text, width) {
@@ -134,13 +115,6 @@ export function truncateAnsi(text, maxWidth) {
     i++;
   }
   return str;
-}
-
-export function makeHash(text) {
-  return createHash("sha256")
-    .update(String(text || ""), "utf8")
-    .digest("hex")
-    .slice(0, 16);
 }
 
 export function clampPercent(value) {
@@ -185,18 +159,6 @@ export function formatTimeCellDH(value) {
   const text = normalizeTimeToken(value);
   if (!/\d/.test(text)) return emptyTimeCell("dh");
   return `(${text.padStart(TIME_CELL_INNER_WIDTH, " ")})`;
-}
-
-export function getCliArgValue(flag) {
-  const idx = process.argv.indexOf(flag);
-  if (idx < 0) return null;
-  return process.argv[idx + 1] || null;
-}
-
-export function formatTokenCount(n) {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
-  return String(n);
 }
 
 // elapsed가 cycleMs의 정수배일 때 ceil은 target=now를 반환해 diff=0이 되므로
@@ -261,44 +223,4 @@ export function decodeJwtEmail(idToken) {
   } catch {
     return null;
   }
-}
-
-export function createHttpsPost(https, timeoutMs) {
-  return function httpsPost(url, body, accessToken) {
-    return new Promise((resolve) => {
-      const urlObj = new URL(url);
-      const data = JSON.stringify(body);
-      const req = https.request(
-        {
-          hostname: urlObj.hostname,
-          path: urlObj.pathname + urlObj.search,
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Length": Buffer.byteLength(data),
-          },
-          timeout: timeoutMs,
-        },
-        (res) => {
-          const chunks = [];
-          res.on("data", (c) => chunks.push(c));
-          res.on("end", () => {
-            try {
-              resolve(JSON.parse(Buffer.concat(chunks).toString()));
-            } catch {
-              resolve(null);
-            }
-          });
-        },
-      );
-      req.on("error", () => resolve(null));
-      req.on("timeout", () => {
-        req.destroy();
-        resolve(null);
-      });
-      req.write(data);
-      req.end();
-    });
-  };
 }

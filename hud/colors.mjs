@@ -4,23 +4,16 @@ export const BOLD = "\x1b[1m";
 export const RED = "\x1b[31m";
 export const GREEN = "\x1b[32m";
 export const YELLOW = "\x1b[33m";
-export const CYAN = "\x1b[36m";
 export const CLAUDE_ORANGE = "\x1b[38;2;232;112;64m";
 // SGR 37은 Windows Terminal에서 연회색으로 매핑되어 bright white를 쓴다.
 export const CODEX_WHITE = "\x1b[97m";
 export const GEMINI_BLUE = "\x1b[38;5;39m";
 
-export function green(t) {
-  return `${GREEN}${t}${RESET}`;
-}
 export function yellow(t) {
   return `${YELLOW}${t}${RESET}`;
 }
 export function red(t) {
   return `${RED}${t}${RESET}`;
-}
-export function cyan(t) {
-  return `${CYAN}${t}${RESET}`;
 }
 export function dim(t) {
   return `${DIM}${t}${RESET}`;
@@ -36,13 +29,6 @@ export function codexWhite(t) {
 }
 export function geminiBlue(t) {
   return `${GEMINI_BLUE}${t}${RESET}`;
-}
-
-export function colorByPercent(value, text) {
-  if (value >= 85) return red(text);
-  if (value >= 70) return yellow(text);
-  if (value >= 50) return cyan(text);
-  return green(text);
 }
 
 export const GAUGE_WIDTH = 5;
