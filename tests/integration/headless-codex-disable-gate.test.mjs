@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildHeadlessCommand } from "../../hub/team/headless.mjs";
 import { BASH_EXE } from "../helpers/bash-path.mjs";
+import "../helpers/without-jev-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");

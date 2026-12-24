@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, rmSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import "../helpers/without-jev-key.mjs";
 
 test("Progressive recommendations overlap while pane dispatch order stays stable", async (t) => {
   const key = `__mcpProgressive${process.pid}`;

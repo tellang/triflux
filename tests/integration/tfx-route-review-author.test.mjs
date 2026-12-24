@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { buildHeadlessCommand } from "../../hub/team/headless.mjs";
 import { buildCliCommand } from "../../hub/team/pane.mjs";
 import { BASH_EXE, toBashPath } from "../helpers/bash-path.mjs";
+import "../helpers/without-jev-key.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const route = toBashPath(join(root, "scripts/tfx-route.sh"));

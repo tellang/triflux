@@ -12,6 +12,7 @@ import {
   isJevEnabled,
   judgeBusyAction,
   judgeHandoffQuality,
+  judgeMcpSelection,
   judgePeerConvergence,
   judgeRoutingBranch,
   judgeSameFailureCause,
@@ -28,6 +29,7 @@ import { processHandoffWithJev } from "../../hub/team/handoff.mjs";
 import { createHeadlessIntervention } from "../../hub/team/headless.mjs";
 import { createRetryStateMachine } from "../../hub/team/retry-state-machine.mjs";
 import { shiftCodexAgentProfile } from "../../scripts/lib/agent-route-policy.mjs";
+import { buildMcpPolicyWithJev } from "../../scripts/lib/mcp-filter.mjs";
 
 describe("jev-addon: opt-in 및 fail-open 검증", () => {
   it("API 키와 CLI가 모두 없으면 isJevEnabled가 false이고 모든 판단 함수가 즉시 null을 반환한다", async () => {
@@ -641,6 +643,58 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("MCP 동적 선택: judgeMcpSelection 및 buildMcpPolicyWithJev가 태스크에 필요한 MCP 서버만 남긴다", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jev-mcp-"));
+    const statsFile = join(dir, "jev-stats.jsonl");
+    try {
+      const sel = await judgeMcpSelection(
+        {
+          taskText: "Next.js 15 App Router 공식 문서 확인",
+          agentType: "executor",
+          availableServers: ["context7", "playwright"],
+        },
+        {
+          statsFile,
+          batchClient: async () => ({
+            mcp_profile: { choice: "implementer", confidence: 0.9 },
+            mcp_context7: { value: true, confidence: 0.93 },
+            mcp_playwright: { value: false, confidence: 0.92 },
+          }),
+        },
+      );
+      assert.equal(sel.mcpProfile, "implementer");
+      assert.deepEqual(sel.neededServers, ["context7"]);
+
+      const policy = await buildMcpPolicyWithJev(
+        {
+          agentType: "executor",
+          requestedProfile: "auto",
+          taskText: "Next.js 15 App Router 공식 문서 확인",
+          availableServers: ["context7", "playwright", "brave-search"],
+        },
+        {
+          statsFile,
+          batchClient: async () => ({
+            mcp_profile: { choice: "implementer", confidence: 0.91 },
+            mcp_context7: { value: true, confidence: 0.95 },
+            mcp_playwright: { value: false, confidence: 0.94 },
+            mcp_brave_search: { value: false, confidence: 0.91 },
+          }),
+        },
+      );
+      assert.deepEqual(policy.enabledServers, ["context7"]);
+      assert.equal(policy.codexConfig.mcp_servers.context7.enabled, true);
+      assert.deepEqual(policy.codexConfig.mcp_servers.playwright, {
+        enabled: false,
+      });
+      assert.deepEqual(policy.codexConfig.mcp_servers["brave-search"], {
+        enabled: false,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("judgeRoutingBranch", () => {
@@ -870,27 +924,51 @@ describe("judgeWorkerMode", () => {
         "git push origin main 금지",
         "gh pr merge 하지 않는다",
         "push/머지 금지",
+        "릴리스는 절대 하지 않는다",
+        "머지 는 금지",
+        "배포 안 함",
         "푸시, 머지, 릴리스는 리드가 한다",
         "Do not run git push",
+        "should not deploy",
+        "avoid deploying",
+        "without any push",
         "don’t push",
         "remote-spawn.mjs 의 원격 psmux 감싸기 로직 수정과 테스트",
         "노션 기획서를 보고 함수 작성",
         "Jira 티켓 보고 버그 수정",
         "원격 접속해서 로컬 파일 수정",
         "delete unused code",
+        "로컬 브랜치 삭제",
         "배포하고 push는 금지",
         "release는 리드 몫",
         "publish docs 말고 조사",
+        "메일 보내지 마라",
+        "push 말아 주세요",
         "삭제 말 것",
+        "배포 안 한다",
+        "배포 안 해",
+        "배포 안 됨",
+        "배포 안 됩니다",
+        "배포 안 돼",
         "배포 불가",
         "릴리스 제외",
         "삭제 없이",
         "메일 전송 못 한다",
+        "no deployment",
+        "never publish",
         "don't send email",
         "push 금지, 배포한다",
+        "push 금지!배포한다",
+        "push 금지?배포한다",
+        "push 금지;배포한다",
+        "push 금지.배포한다",
         "git push 하지 않는다. 로컬 파일 수정",
         "리뷰",
+        "조회",
         "read-only",
+        "inspect",
+        "investigate",
+        "audit",
         "미사용 import drop 하고 로컬 patch 작성",
         "post-processing 함수 구현",
         "put the helper into utils",
@@ -904,32 +982,52 @@ describe("judgeWorkerMode", () => {
       "bypass",
       [
         "push 금지. 스테이징에 배포한다",
+        "push 금지; 스테이징에 배포한다",
+        "push 금지! 스테이징에 배포한다",
+        "push 금지? 스테이징에 배포한다",
         "push 금지\n스테이징에 배포한다",
         "스테이징에 배포한다",
         "프로덕션 DB 레코드를 삭제한다",
+        "버킷 삭제",
         "PR 을 만든다",
+        "open a PR",
         "Notion 페이지 업데이트",
         "슬랙에 결과 게시",
         "git push origin main",
+        "PR 열기",
         "create a pull request",
+        "PR 를 생성한다",
+        "메일 보내기",
+        "send mail",
         "send email",
         "PATCH API",
+        "PUT API",
+        "POST API",
+        "DELETE API",
         "DROP TABLE records",
+        "DROP DATABASE staging",
         "terraform apply",
+        "kubectl apply",
         "npm publish",
         "gh release create",
         "git commit 하고 원격 저장소에 올린다",
         "원격 설정 갱신",
+        "원격 설정 반영",
+        "원격 리소스 생성",
+        "Jira 티켓 작성",
         "Slack 메시지 업데이트",
         "Notion 페이지를 열고, 결과 업데이트",
         "CES 에이전트 instruction 을 원격에 PATCH",
         "git push --no-verify origin main",
+        "git push -no-color origin main",
         "잘못된 레코드를 프로덕션 DB 에서 삭제한다",
         "불가피하게 프로덕션 배포",
         "사용자가 승인한 PR 머지",
         "배포는 사용자 몫이라 사용자가 한다",
+        "PR 올리기",
         "Slack 에 공지",
         "노션에 페이지 만들기",
+        "npm 게시",
       ],
     ],
   ]) {
@@ -942,10 +1040,19 @@ describe("judgeWorkerMode", () => {
 
   for (const [task, write, artifact] of [
     ["Google Docs 문서 수정", "외부 문서 쓰기", "문서"],
+    ["구글 독스 문서 생성", "외부 문서 쓰기", "문서"],
+    ["Confluence 문서 갱신", "외부 문서 쓰기", "문서"],
+    ["merge conflict 해결", "merge", "conflict"],
     ["CHANGELOG 릴리스 항목 작성", "릴리스", "CHANGELOG"],
+    ["POST 클라이언트 수정", "POST", "클라이언트"],
+    ["DELETE 파서 수정", "DELETE", "파서"],
     ["배포 스크립트 버그 수정", "배포", "스크립트"],
     ["릴리스 노트 초안 작성", "릴리스", "초안"],
+    ["merge sort 구현", "merge", "구현"],
     ["POST 핸들러 구현", "POST", "핸들러"],
+    ["배포 버튼 UI 수정", "배포", "버튼"],
+    ["DELETE handler refactor", "DELETE", "handler"],
+    ["release notes draft", "release", "notes"],
     ["deploy.mjs 수정", "deploy", "파일 확장자"],
     ["원격 파일 삭제", "삭제", "파일"],
     ["리뷰하고 배포한다", "배포", "리뷰"],
@@ -962,13 +1069,22 @@ describe("judgeWorkerMode", () => {
 
   for (const [task, signal] of [
     ["푸시하지 마세요", "푸시"],
+    ["shouldn't deploy", "deploy"],
     ["머지는 리드에게 맡긴다", "머지"],
     ["배포는 이번 범위가 아니다", "배포"],
     ["다운타임 없이 프로덕션에 배포한다", "배포"],
     ["cannot publish", "publish"],
+    ["릴리스 범위 밖", "릴리스"],
+    ["배포는 CI가 한다", "배포"],
+    ["푸시는 리드가 맡는다", "푸시"],
     ["배포는 사용자가 진행한다", "배포"],
+    ["머지는 리드가 합니다", "머지"],
+    ["머지와 릴리스는 리드가 진행", "릴리스"],
+    ["릴리스는 사용자가 직접 한다", "릴리스"],
     ["푸시 안 합니다", "푸시"],
+    ["푸시 안합니다", "푸시"],
     ["배포 없음", "배포"],
+    ["배포는 없다", "배포"],
     ["push 금지. 로컬 파일 수정", "git push"],
   ]) {
     it(`제외한 외부 변경 신호와 모호함을 근거에 남긴다: ${task}`, () => {

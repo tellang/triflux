@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BASH_EXE, toBashPath } from "../helpers/bash-path.mjs";
+import "../helpers/without-jev-key.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const route = toBashPath(join(root, "scripts/tfx-route.sh"));

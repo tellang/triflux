@@ -12,6 +12,8 @@
 // disable 동작 자체를 검증하는 테스트는 bash 명령 문자열이나 overrides 로
 // 자기 값을 넣으므로 이 기본값보다 우선한다.
 
+import "../helpers/without-jev-key.mjs";
+
 export const ROUTE_CLI_POLICY_DEFAULTS = Object.freeze({
   TFX_DISABLE_ANTIGRAVITY: "0",
   TFX_DISABLE_CLAUDE: "0",
