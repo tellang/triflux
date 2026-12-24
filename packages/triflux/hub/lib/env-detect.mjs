@@ -4,7 +4,6 @@ import { platform as osPlatform } from "node:os";
 let _cached = null;
 let _shellCache = null;
 let _terminalCache = null;
-let _multiplexerCache = null;
 
 const PIPE_OPTS = { encoding: "utf8", timeout: 3000, stdio: "pipe" };
 
@@ -94,34 +93,12 @@ export function detectTerminal() {
   return _terminalCache;
 }
 
-export function detectMultiplexer() {
-  if (_multiplexerCache) return _multiplexerCache;
-
-  try {
-    const cmd = osPlatform() === "win32" ? "where" : "which";
-    const path = execFileSync(cmd, ["tmux"], PIPE_OPTS).trim();
-    _multiplexerCache = { name: "tmux", path };
-  } catch {
-    const hint =
-      osPlatform() === "win32"
-        ? "tmux: install tmux in WSL or MSYS2"
-        : undefined;
-    _multiplexerCache = {
-      name: "none",
-      path: null,
-      ...(hint ? { installHint: hint } : {}),
-    };
-  }
-  return _multiplexerCache;
-}
-
 export function getEnvironment() {
   if (_cached) return _cached;
 
   _cached = Object.freeze({
     shell: detectShell(),
     terminal: detectTerminal(),
-    multiplexer: detectMultiplexer(),
     platform: osPlatform(),
   });
 

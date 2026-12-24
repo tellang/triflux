@@ -1093,7 +1093,6 @@ route_agent() {
     "$sd/lib/agy-profiles.mjs" \
     ${TFX_PKG_ROOT:+"$TFX_PKG_ROOT/scripts/lib/agy-profiles.mjs"} || true)"
   [[ -z "$agy_module" ]] || query+=(--agy-profiles-module "$agy_module")
-  [[ -z "${JEV_TIER_SHIFT:-}" ]] || query+=(--tier-shift "$JEV_TIER_SHIFT")
   is_nested_codex_runtime && query+=(--nested)
   if ! policy_row=$(
     TFX_CODEX_OK="$_rt_codex_ok" \
@@ -1224,7 +1223,6 @@ _SAVED_REROUTE_CANDIDATES_JSON="${TFX_REROUTE_CANDIDATES_JSON:-}"
 _SAVED_SAME_VENDOR_FRESH_SESSION="${TFX_SAME_VENDOR_FRESH_SESSION:-0}"
 unset TFX_REROUTE_CANDIDATES_JSON TFX_SAME_VENDOR_FRESH_SESSION
 JEV_NEEDED_MCP_SERVERS=""
-JEV_TIER_SHIFT=""
 JEV_CLAUDE_MODEL=""
 JEV_CLAUDE_EFFORT=""
 

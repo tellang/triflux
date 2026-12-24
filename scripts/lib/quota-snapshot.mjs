@@ -132,7 +132,6 @@ function buildStatusFields({
       cooldownUntilMs,
       cooldownResetIso,
       exhausted: true,
-      demote: false,
       stale,
       reason: reason || "runtime_cooldown",
     };
@@ -149,7 +148,6 @@ function buildStatusFields({
     cooldownUntilMs: null,
     cooldownResetIso: null,
     exhausted: status === "exhausted",
-    demote: status === "over_95",
     stale,
     reason,
   };
@@ -271,8 +269,6 @@ function parseCodexCache(cacheDir, home, env, nowMs) {
     return {
       fiveHourPercent: null,
       weeklyPercent: null,
-      primaryPercent: null,
-      secondaryPercent: null,
       ...buildStatusFields({ stale: true, reason: "cache_missing" }),
     };
   }
@@ -285,8 +281,6 @@ function parseCodexCache(cacheDir, home, env, nowMs) {
       return {
         fiveHourPercent: null,
         weeklyPercent: null,
-        primaryPercent: null,
-        secondaryPercent: null,
         ...buildStatusFields({ stale: true, reason: "owner_mismatch" }),
       };
     }
@@ -305,9 +299,6 @@ function parseCodexCache(cacheDir, home, env, nowMs) {
       bucketsObj.codex ||
       Object.values(bucketsObj).find((b) => b && typeof b === "object") ||
       null;
-  }
-  if (!targetBucket && cache.probe && typeof cache.probe === "object") {
-    targetBucket = cache.probe;
   }
 
   let primaryWin = null;
@@ -350,8 +341,6 @@ function parseCodexCache(cacheDir, home, env, nowMs) {
     return {
       fiveHourPercent: null,
       weeklyPercent: null,
-      primaryPercent: null,
-      secondaryPercent: null,
       ...buildStatusFields({ stale: true, reason: "stale_expired" }),
     };
   }
@@ -364,8 +353,6 @@ function parseCodexCache(cacheDir, home, env, nowMs) {
   return {
     fiveHourPercent,
     weeklyPercent,
-    primaryPercent: fiveHourPercent,
-    secondaryPercent: weeklyPercent,
     ...buildStatusFields({
       usedPercent,
       resetsAtMs,
@@ -434,9 +421,7 @@ function parseAntigravityCache(cacheDir, home, nowMs) {
       : "global";
   const authKind = gcpProject ? "project" : "account";
 
-  const agyCache =
-    readJsonSafe(join(cacheDir, "antigravity-quota-cache.json")) ??
-    readJsonSafe(join(cacheDir, "gemini-quota-cache.json"));
+  const agyCache = readJsonSafe(join(cacheDir, "antigravity-quota-cache.json"));
 
   if (!agyCache || typeof agyCache !== "object") {
     return {

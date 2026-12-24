@@ -209,11 +209,8 @@ describe("mcp-health — probeAll orchestration", () => {
     );
     // Pre-seed cache with fingerprint matching the current binary state.
     const fingerprint = computeFingerprint({ command: NODE_BIN });
-    const { statSync } = await import("node:fs");
-    const mtime = Math.floor(statSync(configPath).mtimeMs);
     writeCache(
       {
-        configMtime: mtime,
         checkedAt: Date.now(),
         ttlMs: 60_000,
         results: { "alive-one": { alive: true, ms: 5, fingerprint } },
@@ -445,7 +442,6 @@ describe("mcp-health — binary fingerprint (#149 regression)", () => {
     };
     writeCache(
       {
-        configMtime: 0,
         checkedAt: Date.now(),
         ttlMs: 60_000,
         results: {
@@ -476,7 +472,6 @@ describe("mcp-health — binary fingerprint (#149 regression)", () => {
     );
     writeCache(
       {
-        configMtime: 0,
         checkedAt: Date.now(),
         ttlMs: 60_000,
         results: { legacy: { alive: true, ms: 1 } }, // no fingerprint
@@ -508,7 +503,6 @@ describe("mcp-health — binary fingerprint (#149 regression)", () => {
     });
     writeCache(
       {
-        configMtime: 0,
         // 1시간 전에 기록된 것으로 조작 → TTL 초과
         checkedAt: Date.now() - 3_600_000,
         ttlMs: 60_000,
@@ -532,10 +526,7 @@ describe("mcp-health — atomic writeCache (#154 regression)", () => {
   it("writeCache 후 tmp 파일이 cache 디렉토리에 남지 않는다", async () => {
     const dir = tmpDir();
     const cachePath = path.join(dir, "cache.json");
-    writeCache(
-      { configMtime: 0, checkedAt: 1000, ttlMs: 500, results: {} },
-      cachePath,
-    );
+    writeCache({ checkedAt: 1000, ttlMs: 500, results: {} }, cachePath);
     const { readdirSync } = await import("node:fs");
     const files = readdirSync(dir);
     // 최종 cache.json 하나만 있어야 하고 .tmp.* 잔존은 없어야 한다.

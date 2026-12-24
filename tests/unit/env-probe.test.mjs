@@ -50,21 +50,20 @@ function writeChatgptAuth(homeDir, plan = "pro", extra = {}) {
 }
 
 describe("env-probe detectCodexAuthState", () => {
-  it("auth.json이 없으면 no_auth fingerprint를 반환한다", () => {
+  it("auth.json이 없으면 no_auth를 반환한다", () => {
     const homeDir = makeTempHome();
     try {
       const state = detectCodexAuthState({ homeDir });
       assert.deepEqual(state, {
         plan: "unknown",
         source: "no_auth",
-        fingerprint: "no_auth",
       });
     } finally {
       rmSync(homeDir, { recursive: true, force: true });
     }
   });
 
-  it("ChatGPT auth fingerprint는 plan/token 변화에 따라 달라진다", () => {
+  it("ChatGPT auth의 토큰에서 plan을 읽는다", () => {
     const homeDir = makeTempHome();
     try {
       writeChatgptAuth(homeDir, "pro", { sub: "user-1" });
@@ -75,10 +74,7 @@ describe("env-probe detectCodexAuthState", () => {
 
       assert.equal(first.plan, "pro");
       assert.equal(first.source, "jwt");
-      assert.equal(typeof first.fingerprint, "string");
-      assert.notEqual(first.fingerprint, "no_auth");
       assert.equal(second.plan, "plus");
-      assert.notEqual(first.fingerprint, second.fingerprint);
     } finally {
       rmSync(homeDir, { recursive: true, force: true });
     }

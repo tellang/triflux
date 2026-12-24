@@ -42,7 +42,6 @@ function createHarness(options = {}) {
   const environment = options.environment || {
     shell: { name: "pwsh", path: "pwsh.exe", version: null },
     terminal: { name: "windows-terminal", hasWt: true, installHint: null },
-    multiplexer: { name: "none", path: null },
     platform: options.platform || "win32",
   };
 
@@ -193,7 +192,6 @@ describe("wt-manager: createTab", () => {
           hasWt: false,
           installHint: "wt.exe: winget install Microsoft.WindowsTerminal",
         },
-        multiplexer: { name: "none", path: null },
         platform: "win32",
       },
     });

@@ -516,17 +516,6 @@ export function writeCache(cache, cachePath = DEFAULT_CACHE_PATH) {
   }
 }
 
-export function isCacheFresh(
-  cache,
-  { now = Date.now(), configMtime = 0 } = {},
-) {
-  if (!cache || typeof cache !== "object") return false;
-  if (typeof cache.checkedAt !== "number") return false;
-  if (typeof cache.ttlMs !== "number") return false;
-  if (configMtime && cache.configMtime !== configMtime) return false;
-  return now - cache.checkedAt < cache.ttlMs;
-}
-
 export async function probeAll({
   configPath = DEFAULT_CONFIG_PATH,
   cachePath = DEFAULT_CACHE_PATH,
@@ -537,10 +526,6 @@ export async function probeAll({
   writeCacheFile = true,
   now = Date.now(),
 } = {}) {
-  const configMtime = existsSync(configPath)
-    ? Math.floor(statSync(configPath).mtimeMs)
-    : 0;
-
   const servers = readMcpServers(configPath);
   const allNames = Object.keys(servers);
   const targets =
@@ -577,7 +562,7 @@ export async function probeAll({
   }
 
   if (stale.length === 0) {
-    return { results: hits, source: "cache", configMtime };
+    return { results: hits, source: "cache" };
   }
 
   const probes = stale.map(async (name) => {
@@ -594,7 +579,6 @@ export async function probeAll({
     const merged = { ...cachedResults, ...freshResults };
     writeCache(
       {
-        configMtime,
         checkedAt: now,
         ttlMs,
         results: merged,
@@ -603,7 +587,7 @@ export async function probeAll({
     );
   }
 
-  return { results: allResults, source: "probe", configMtime };
+  return { results: allResults, source: "probe" };
 }
 
 export function splitHealthy(results) {

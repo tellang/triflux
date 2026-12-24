@@ -136,7 +136,7 @@ describe("spawn-trace", () => {
 
   it("strips trace-specific options before passing to child_process", async () => {
     const mod = await loadSpawnTraceModule();
-    // reason and dedupe should not cause child_process to error
+    // reason should not cause child_process to error
     const result = mod.execFileSync(
       "node",
       ["-e", 'process.stdout.write("ok")'],
@@ -144,7 +144,6 @@ describe("spawn-trace", () => {
         encoding: "utf8",
         windowsHide: true,
         reason: "test:strip-options",
-        dedupe: "test-key",
       },
     );
     assert.equal(result.trim(), "ok");

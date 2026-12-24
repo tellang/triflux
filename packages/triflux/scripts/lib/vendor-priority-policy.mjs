@@ -468,16 +468,8 @@ function normalizeCliMode(raw) {
   return "auto";
 }
 
-function parseVisitedClis(visitedClis, env) {
-  if (Array.isArray(visitedClis)) {
-    return visitedClis
-      .map((item) => normalizeCliMode(item))
-      .filter((item) => item !== "auto");
-  }
-  const raw =
-    typeof visitedClis === "string"
-      ? visitedClis
-      : String(env?.TFX_REROUTED_FROM ?? "");
+function parseVisitedClis(env) {
+  const raw = String(env?.TFX_REROUTED_FROM ?? "");
   if (!raw.trim()) return [];
   return raw
     .split(",")
@@ -504,21 +496,13 @@ function resolveAvailability(env, explicitAvailable) {
   return avail;
 }
 
-function resolveDisabledMap(env, cliPolicy, explicitDisabled) {
-  const policy = cliPolicy ?? resolveCliPolicy(env);
-  const disabled = {
+function resolveDisabledMap(env) {
+  const policy = resolveCliPolicy(env);
+  return {
     codex: Boolean(policy?.codexDisabled),
     antigravity: Boolean(policy?.antigravityDisabled),
     claude: Boolean(policy?.claudeDisabled),
   };
-  if (explicitDisabled && typeof explicitDisabled === "object") {
-    for (const cli of ["codex", "claude", "antigravity"]) {
-      if (typeof explicitDisabled[cli] === "boolean") {
-        disabled[cli] = explicitDisabled[cli];
-      }
-    }
-  }
-  return disabled;
 }
 
 // 쿼터는 역할 후보가 아니라 명시 프로필과 가족 폴백까지 반영해 실제로 실행할 모델로 검사한다.
@@ -807,56 +791,28 @@ export function resolveRoleCandidates({
   env = process.env,
   quotaSnapshot,
   cliMode,
-  antigravityFallback,
-  verifierOverride,
   reviewAuthor,
-  reviewAuthorTier,
-  authorTier,
-  planReviewGate,
   nested = false,
-  noClaudeNative,
-  visitedClis,
-  disabled,
   available,
-  cliPolicy,
-  jevAdjustment = null,
-  strictAgent = false,
 } = {}) {
   const normalizedAgent = String(agent ?? "").trim();
   if (!/^[A-Za-z0-9_.-]+$/u.test(normalizedAgent)) {
     throw new Error(`invalid agent: ${agent}`);
-  }
-  if (strictAgent && !Object.hasOwn(ROLE_PRIORITY_TABLE, normalizedAgent)) {
-    throw new Error(
-      `알 수 없는 에이전트 타입: ${normalizedAgent}; available: ${Object.keys(ROLE_PRIORITY_TABLE).join(", ")}`,
-    );
   }
 
   const entry =
     ROLE_PRIORITY_TABLE[normalizedAgent] || ROLE_PRIORITY_TABLE.executor;
   const resolvedCliMode = normalizeCliMode(cliMode ?? env?.TFX_CLI_MODE);
   const resolvedNested = Boolean(nested);
-  const resolvedPlanGate =
-    planReviewGate !== undefined
-      ? Boolean(planReviewGate)
-      : env?.TFX_PLAN_REVIEW_GATE === "1";
-  const resolvedAuthorTier =
-    reviewAuthorTier ?? authorTier ?? env?.TFX_REVIEW_AUTHOR_TIER ?? "high";
-  const resolvedNoClaudeNative =
-    noClaudeNative !== undefined
-      ? Boolean(noClaudeNative)
-      : env?.TFX_NO_CLAUDE_NATIVE === "1";
-  const resolvedVerifierOverride = String(
-    verifierOverride ?? env?.TFX_VERIFIER_OVERRIDE ?? "auto",
-  )
+  const resolvedPlanGate = env?.TFX_PLAN_REVIEW_GATE === "1";
+  const resolvedAuthorTier = env?.TFX_REVIEW_AUTHOR_TIER ?? "high";
+  const resolvedNoClaudeNative = env?.TFX_NO_CLAUDE_NATIVE === "1";
+  const resolvedVerifierOverride = String(env?.TFX_VERIFIER_OVERRIDE ?? "auto")
     .trim()
     .toLowerCase();
-  const visitedSet = new Set(parseVisitedClis(visitedClis, env));
+  const visitedSet = new Set(parseVisitedClis(env));
 
-  const rawFallback =
-    antigravityFallback !== undefined
-      ? antigravityFallback
-      : (env?.TFX_ANTIGRAVITY_FALLBACK ?? "");
+  const rawFallback = env?.TFX_ANTIGRAVITY_FALLBACK ?? "";
   if (
     rawFallback !== "" &&
     rawFallback !== "codex" &&
@@ -1000,7 +956,7 @@ export function resolveRoleCandidates({
     }
   }
 
-  const disabledMap = resolveDisabledMap(env, cliPolicy, disabled);
+  const disabledMap = resolveDisabledMap(env);
   const availMap = resolveAvailability(env, available);
   const quota = quotaSnapshot ?? readQuotaSnapshot({ env });
   const excluded = [];
@@ -1078,7 +1034,7 @@ export function resolveRoleCandidates({
     };
   };
 
-  let active = [];
+  const active = [];
   for (const candidate of ordered) {
     const res = evaluateCandidateGate(candidate);
     if (res.excluded) {
@@ -1119,13 +1075,6 @@ export function resolveRoleCandidates({
   }
 
   const preDemoteFirstCli = active[0]?.cli || null;
-
-  if (resolvedCliMode === "auto" && jevAdjustment && active.length > 1) {
-    const reconciled = reconcileCandidatesWithJev(active, jevAdjustment, {
-      explicitCliMode: false,
-    });
-    active = reconciled.candidates;
-  }
 
   let usageSwitch = false;
   if (resolvedCliMode === "auto" && active.length > 1) {

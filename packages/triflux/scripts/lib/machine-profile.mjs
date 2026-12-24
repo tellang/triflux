@@ -30,15 +30,6 @@ const CLI_DISABLE_KEYS = Object.freeze({
   claude: "TFX_DISABLE_CLAUDE",
 });
 
-// agy 와 gemini 는 antigravity 레인의 별칭이므로 같은 정책을 적용한다.
-const CLI_ALIASES = Object.freeze({
-  codex: "codex",
-  antigravity: "antigravity",
-  agy: "antigravity",
-  gemini: "antigravity",
-  claude: "claude",
-});
-
 // Windows os.homedir() 는 process.env.HOME swap 을 무시하므로 env 를 우선한다 (#193 회귀).
 export function resolveTrifluxHome({
   env = process.env,
@@ -188,35 +179,4 @@ export function resolveCliPolicy(env = process.env, opts = {}) {
     profilePath: profile?.exists ? profile.path : null,
     warnings,
   };
-}
-
-export function normalizeCliName(cli) {
-  const key = String(cli ?? "")
-    .trim()
-    .toLowerCase();
-  return CLI_ALIASES[key] || null;
-}
-
-// tfx-route.sh exit 78 정책과 같게 조용한 강등을 금지하고 원인과 해제 방법을 함께 담는다.
-export function buildDisabledCliError(cli, policy) {
-  const name = normalizeCliName(cli);
-  if (!name) return null;
-  const isDisabled =
-    name === "codex"
-      ? policy?.codexDisabled
-      : name === "claude"
-        ? policy?.claudeDisabled
-        : policy?.antigravityDisabled;
-  if (!isDisabled) return null;
-
-  const key = CLI_DISABLE_KEYS[name];
-  const source = policy?.source?.[name] || "profile";
-  const error = new Error(
-    `${key}=1 (source: ${source}): ${name} 실행이 machine profile 정책으로 차단됨. ` +
-      `이번 실행만 허용하려면 ${key}=0, 영구 변경은 node scripts/setup.mjs --machine-profile-only 로 프로파일을 다시 캡처한다. ` +
-      "Claude native 로 조용히 강등하지 않는다.",
-  );
-  error.code = "TFX_CLI_DISABLED";
-  error.cli = name;
-  return error;
 }

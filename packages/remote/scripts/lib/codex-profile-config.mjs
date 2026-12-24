@@ -98,34 +98,6 @@ export function resolveCodexProfileConfigValues(profileName, opts = {}) {
   return { model, effort };
 }
 
-export function codexProfileConfigOverrides(profileName, opts = {}) {
-  const normalizedProfileName = normalizeCodexProfileName(profileName);
-  let { model, effort } = resolveCodexProfileConfigValues(
-    normalizedProfileName,
-    opts,
-  );
-  if (opts.enforceCanonicalProfile === true) {
-    if (Object.hasOwn(CODEX_FAMILY_PROFILES, normalizedProfileName)) {
-      ({ model, effort } = resolveModelFamilies("codex", {
-        ...opts,
-        allowCommand: false,
-        persist: false,
-      }).profiles[normalizedProfileName]);
-    }
-  }
-  if (opts.disallowUltra === true && effort?.toLowerCase() === "ultra") {
-    ({ model, effort } = resolveModelFamilies("codex", {
-      ...opts,
-      allowCommand: false,
-      persist: false,
-    }).profiles.astra_max);
-  }
-  const overrides = [];
-  if (model) overrides.push(`model="${model}"`);
-  if (effort) overrides.push(`model_reasoning_effort="${effort}"`);
-  return overrides;
-}
-
 const PROFILE_SECTION_PREFIX = "profiles.";
 const SAFE_PROFILE_FILE_RE = /^[A-Za-z0-9_.-]+$/;
 
@@ -152,15 +124,6 @@ function isTopLevelProfileSelector(line) {
 function normalizeProfileBody(lines) {
   const body = lines.join("").replace(/^\s+/, "").replace(/\s+$/, "");
   return body ? `${body}\n` : "";
-}
-
-export function listLegacyCodexProfileSections(source = "") {
-  const names = [];
-  for (const line of lineChunks(source)) {
-    const name = profileNameFromSection(parseSectionHeader(line));
-    if (name && !names.includes(name)) names.push(name);
-  }
-  return names;
 }
 
 export function sanitizeCodexProfileConfig(

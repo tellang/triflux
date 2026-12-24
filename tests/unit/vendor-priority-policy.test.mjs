@@ -48,7 +48,6 @@ function makeSnapshot({
     percent: pct,
     cooldownActive: cooldown,
     exhausted: pct >= 100,
-    demote: pct > 95 && pct < 100,
     stale: false,
     reason: cooldown ? "runtime_cooldown" : null,
   });
