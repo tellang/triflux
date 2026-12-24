@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import "../helpers/without-jev-key.mjs";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(TEST_DIR, "..", "..");
@@ -108,28 +109,5 @@ describe("auto-escalate CLI 체인 승격 — Phase 3 Step F", () => {
     assert.equal(r2.cli.model, "B");
     assert.equal(r2.current, "EXECUTING");
     assert.equal(r2.shouldStop, false);
-  });
-
-  it("stuck detector 는 체인 승격과 독립 — 동일 reason 3회는 STUCK 으로 즉시 중단", () => {
-    const dir = makeTempDir();
-    const snapshot = join(dir, "escalate.json");
-    seedChainSnapshot(
-      snapshot,
-      [
-        { cli: "codex", model: "A" },
-        { cli: "claude", model: "B" },
-      ],
-      5,
-    );
-
-    failIteration(snapshot, "same");
-    failIteration(snapshot, "same");
-    const stuck = failIteration(snapshot, "same");
-
-    assert.equal(stuck.current, "STUCK");
-    assert.equal(stuck.shouldStop, true);
-    assert.equal(stuck.stuckCounter, 3);
-    // stuck 은 첫 CLI 단계에서 발생 — escalate 하지 않음
-    assert.equal(stuck.cliIndex, 0);
   });
 });

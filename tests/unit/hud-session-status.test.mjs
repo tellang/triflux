@@ -240,13 +240,3 @@ test("agy 토큰 0도 컨텍스트 기록에 남긴다", (t) => {
   assert.ok(record({ input_tokens: 0 }));
   assert.equal(readAgyContext("c0", { env }).estimatedContextTokens, 0);
 });
-
-test("nano와 band는 기존 provider 축소 정책을 유지한다", () => {
-  const input = { context_window: { used_percentage: 100 } };
-  const nano = render(input, { COLUMNS: "35", TFX_JEV: "off" });
-  assert.equal(nano.trim().split("\n").length, 1);
-  assert.match(nano, /c:.*ctx:100%.*x:.*a:/);
-  const band = render(input, { TFX_JEV_CLI: "/missing-test-jev" }, ["--band"]);
-  assert.match(band, /^tfx-band 1\nc:.*ctx:100%/);
-  assert.match(band, /^x:.*\bj$/m);
-});

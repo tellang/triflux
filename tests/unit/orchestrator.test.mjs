@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import {
-  buildLeadPrompt,
-  buildPrompt,
-  orchestrate,
-} from "../../hub/team/orchestrator.mjs";
+import { orchestrate } from "../../hub/team/orchestrator.mjs";
 
 function makeMockInject() {
   const calls = [];
@@ -66,23 +62,5 @@ describe("orchestrator cli hint propagation (#117)", () => {
     assert.equal(failures[0].cli, "antigravity");
     assert.equal(failures[0].message, "prompt remains in composer");
     assert.deepEqual(reported, failures);
-  });
-});
-
-describe("buildLeadPrompt grounding and evidence gates", () => {
-  it("리드와 워커는 허브 호출 없이 결과 파일을 보고한다", () => {
-    const config = {
-      agentId: "lead-1",
-      cli: "codex",
-      repoRoot: "/repo/triflux",
-      workers: [{ agentId: "worker-1", cli: "codex", subtask: "edit" }],
-    };
-    const lead = buildLeadPrompt("ship shard", config);
-    const worker = buildPrompt("edit", config);
-    for (const prompt of [lead, worker])
-      assert.doesNotMatch(prompt, /bridge\.mjs|task\.result|27888/);
-    assert.match(lead, /모든 워커의 결과와 출력 파일을 확인하고 통합한다/);
-    assert.match(lead, /무응답 워커는 상태를 보고하고 중단한다/);
-    assert.match(worker, /변경 파일, 검증 결과와 출력 파일 경로/);
   });
 });

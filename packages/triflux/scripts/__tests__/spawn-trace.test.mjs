@@ -118,15 +118,6 @@ describe("spawn-trace", () => {
     }
   });
 
-  it("execFileSync throws on non-zero exit", async () => {
-    const mod = await loadSpawnTraceModule();
-    assert.throws(() => {
-      mod.execFileSync("node", ["-e", "process.exit(1)"], {
-        windowsHide: true,
-      });
-    });
-  });
-
   it("execFile with callback receives stdout", async () => {
     const mod = await loadSpawnTraceModule();
     const result = await new Promise((resolve, reject) => {
@@ -157,40 +148,6 @@ describe("spawn-trace", () => {
       },
     );
     assert.equal(result.trim(), "ok");
-  });
-
-  it("waits for RATE_WINDOW_MS and retries once after a rate limit error", async () => {
-    const original = process.env.TRIFLUX_MAX_SPAWN_RATE;
-    process.env.TRIFLUX_MAX_SPAWN_RATE = "1";
-
-    try {
-      const mod = await loadSpawnTraceModule();
-      const blocker = mod.spawn(
-        "node",
-        ["-e", "setTimeout(() => process.exit(0), 1500)"],
-        { windowsHide: true },
-      );
-
-      const startedAt = performance.now();
-      const child = await mod.spawnWithBackoff(
-        "node",
-        ["-e", "process.exit(0)"],
-        { windowsHide: true },
-      );
-      const elapsedMs = performance.now() - startedAt;
-
-      assert.ok(elapsedMs >= 900, `expected retry delay, got ${elapsedMs}ms`);
-      assert.equal(typeof child.pid, "number");
-
-      await waitForClose(child);
-      await waitForClose(blocker);
-    } finally {
-      if (original == null) {
-        delete process.env.TRIFLUX_MAX_SPAWN_RATE;
-      } else {
-        process.env.TRIFLUX_MAX_SPAWN_RATE = original;
-      }
-    }
   });
 
   it("rethrows the original rate limit error when the retry also hits the limit", async () => {

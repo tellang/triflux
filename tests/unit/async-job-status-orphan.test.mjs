@@ -14,7 +14,7 @@ import { describe, it } from "node:test";
 const SCRIPT = "scripts/tfx-route.sh";
 
 describe("--job-status orphan-running classification", () => {
-  it("reports orphan-running when wrapper pid is dead but child_pids file lists a live process", () => {
+  it("reports orphan-running when wrapper pid is dead but child_pids file lists a live process", (t) => {
     const jobsDir = mkdtempSync(join(tmpdir(), "tfx-async-orphan-"));
     const jobId = "test-orphan-1";
     const jobDir = join(jobsDir, jobId);
@@ -39,6 +39,15 @@ describe("--job-status orphan-running classification", () => {
     //      bash session — when the parent bash exits, the sleep child is reaped.
     //      `nohup` with stdio redirected to /dev/null does survive parent exit.
     const childPidsPath = join(jobDir, "child_pids");
+    t.after(() => {
+      try {
+        const pid = Number(readFileSync(childPidsPath, "utf-8").trim());
+        if (pid > 0) process.kill(pid);
+      } catch {
+        // child may have already exited or PID file unreadable: ignore
+      }
+      rmSync(jobsDir, { recursive: true, force: true });
+    });
     const spawnScriptPath = join(jobDir, "_spawn_child.sh");
     writeFileSync(
       spawnScriptPath,
@@ -69,14 +78,5 @@ describe("--job-status orphan-running classification", () => {
       /^orphan-running pid=\d+/,
       `expected 'orphan-running pid=...', got ${JSON.stringify(out)}`,
     );
-
-    // Cleanup: kill the recorded child PID directly (cross-platform).
-    try {
-      const pid = Number(readFileSync(childPidsPath, "utf-8").trim());
-      if (pid > 0) process.kill(pid);
-    } catch {
-      // child may have already exited or PID file unreadable — ignore
-    }
-    rmSync(jobsDir, { recursive: true, force: true });
   });
 });

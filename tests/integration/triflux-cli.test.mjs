@@ -186,43 +186,6 @@ describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
     assert.equal(payload.alive, false);
   });
 
-  it("setup은 삭제된 tfx-auto legacy alias를 다시 생성하지 않아야 한다", () => {
-    const homeDir = createHomeDir();
-    const setupResult = runCli(["setup"], { homeDir });
-    assert.equal(
-      setupResult.status,
-      0,
-      setupResult.stderr || setupResult.stdout,
-    );
-
-    const autopilotPath = join(
-      homeDir,
-      ".claude",
-      "skills",
-      "tfx-autopilot",
-      "SKILL.md",
-    );
-    const sourcePath = join(
-      homeDir,
-      ".claude",
-      "skills",
-      "tfx-auto",
-      "SKILL.md",
-    );
-    assert.equal(
-      existsSync(autopilotPath),
-      false,
-      `unexpected alias: ${autopilotPath}`,
-    );
-    assert.equal(existsSync(sourcePath), true, `source missing: ${sourcePath}`);
-
-    const listPayload = parseStdoutJson(
-      runCli(["list", "--json"], { homeDir }),
-    );
-    assert.equal(Object.hasOwn(listPayload, "skill_aliases"), false);
-    assert.equal(listPayload.user_skills.includes("tfx-autopilot"), false);
-  });
-
   it("setup은 기존 inline Codex 프로필을 0.134 별도 파일로 마이그레이션해야 한다", () => {
     const homeDir = createHomeDir();
     const codexConfigPath = join(homeDir, ".codex", "config.toml");

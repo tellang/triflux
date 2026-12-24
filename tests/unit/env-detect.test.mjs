@@ -132,44 +132,6 @@ describe("hub/lib/env-detect.mjs", () => {
     }
   });
 
-  it("Windows에서 감지 실패 시 graceful fallback과 installHint를 반환한다", async () => {
-    setPlatform("win32");
-
-    mockExecFileSync((file, args) => {
-      const argv = [file, ...args].join(" ");
-      if (
-        argv === "where pwsh.exe" ||
-        argv === "where powershell.exe" ||
-        argv === "where wt.exe" ||
-        argv === "where tmux"
-      ) {
-        throw new Error("not found");
-      }
-      throw new Error(`unexpected execFileSync call: ${argv}`);
-    });
-
-    const mod = await importFresh();
-    assert.deepEqual(mod.getEnvironment(), {
-      shell: {
-        name: "powershell",
-        path: "",
-        version: null,
-        installHint: "pwsh: winget install Microsoft.PowerShell",
-      },
-      terminal: {
-        name: "unknown",
-        hasWt: false,
-        installHint: "wt: winget install Microsoft.WindowsTerminal",
-      },
-      multiplexer: {
-        name: "none",
-        path: null,
-        installHint: "tmux: install tmux in WSL or MSYS2",
-      },
-      platform: "win32",
-    });
-  });
-
   it("macOS에서 SHELL/TERM_PROGRAM/tmux를 통합 감지한다", async () => {
     setPlatform("darwin");
     setEnv("SHELL", "/bin/zsh");

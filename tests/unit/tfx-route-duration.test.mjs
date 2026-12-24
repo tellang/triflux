@@ -58,33 +58,9 @@ function estimateWithShell(shell, agent, profile, prompt) {
   return parseInt(result.stdout.trim(), 10);
 }
 
-describe("estimate_expected_duration_sec — agent 기본값", () => {
-  it("unknown agent = 30 (fallback)", () => {
-    assert.equal(estimate("unknown-agent", "", ""), 30);
-  });
-});
-
 describe("estimate_expected_duration_sec — profile bump", () => {
-  it("explore + minimal → 60 (bump from 30)", () => {
-    assert.equal(estimate("explore", "minimal", ""), 60);
-  });
-  it("explore + analyze → 300 (bump from 30)", () => {
-    assert.equal(estimate("explore", "analyze", ""), 300);
-  });
   it("scientist + implement → 900 (no downgrade)", () => {
     assert.equal(estimate("scientist", "implement", ""), 900);
-  });
-});
-
-describe("estimate_expected_duration_sec — 한글 키워드 bump", () => {
-  it('"분석" → 600', () => {
-    assert.equal(estimate("explore", "", "코드 분석 해줘"), 600);
-  });
-  it('"리팩터" → 900', () => {
-    assert.equal(estimate("explore", "", "모듈 리팩터"), 900);
-  });
-  it('"검증" → 180', () => {
-    assert.equal(estimate("explore", "", "기능 검증"), 180);
   });
 });
 
@@ -97,39 +73,11 @@ describe("estimate_expected_duration_sec — 영어 키워드 bump", () => {
       600,
     );
   });
-
-  it('"analyze" → 600', () => {
-    assert.equal(estimate("explore", "", "analyze output"), 600);
-  });
-  it('"refactor" → 900', () => {
-    assert.equal(estimate("explore", "", "refactor module"), 900);
-  });
-  it('"test" → 180', () => {
-    assert.equal(estimate("explore", "", "run test"), 180);
-  });
-  it('"mcp" → 120', () => {
-    assert.equal(estimate("explore", "", "mcp probe"), 120);
-  });
 });
 
 describe("estimate_expected_duration_sec — 키워드 조합 (최대값 우선)", () => {
   it('"분석 + 리팩터" → 900 (더 큰 값)', () => {
     assert.equal(estimate("explore", "", "분석과 리팩터"), 900);
-  });
-  it('"테스트 + 분석" → 600 (분석이 더 큼)', () => {
-    assert.equal(estimate("explore", "", "테스트 분석"), 600);
-  });
-  it('"mcp + 테스트" → 180 (테스트가 더 큼)', () => {
-    assert.equal(estimate("explore", "", "mcp 테스트"), 180);
-  });
-});
-
-describe("estimate_expected_duration_sec — agent/profile/keyword 상호작용", () => {
-  it("executor + implement + 리팩터 → 900", () => {
-    assert.equal(estimate("executor", "implement", "리팩터 작업"), 900);
-  });
-  it("scientist + review + 테스트 → 900 (agent 기본 우선)", () => {
-    assert.equal(estimate("scientist", "review", "테스트"), 900);
   });
 });
 

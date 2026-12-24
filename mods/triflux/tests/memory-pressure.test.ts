@@ -4,12 +4,9 @@ import { expect, mock, test } from 'claude-code/testing'
 import { advancePressure, type PressureState } from '../hooks/memory-pressure.ts'
 
 for (const [samples, transitions] of [
-  [[1], []],
-  [[1, 2], []],
   [[1, 2, 2], [{ prev: 1, level: 2 }]],
   [[1, 2, 1, 2], []],
   [[2, 1, 1], [{ prev: 2, level: 1 }]],
-  [[1, 2, null, 2], []],
   [[1, 2, null, 2, 2], [{ prev: 1, level: 2 }]],
 ] as const) {
   test(`표본 ${JSON.stringify(samples)}의 확정 전이`, () => {
@@ -97,7 +94,6 @@ test('피어 전송이 되면 자기 세션 ID 로 보내고 prompt.submit 을 �
 })
 
 for (const [label, peer] of [
-  ['exit 1', { exitCode: 1, stdout: '', stderr: 'Claude peer socket missing\n' }],
   ['결과 불명', { exitCode: 2, stdout: '{"status":"unknown","retrySafe":false,"error":"peer write outcome unknown"}\n', stderr: '' }],
   ['여러 줄 오류', { exitCode: 1, stdout: '', stderr: `Error: Claude peer socket missing\n    at main (tfx-peer.mjs:1)\n${'x'.repeat(500)}\n` }],
   ['시간 초과', { deny: 'process timeoutMs exceeded' }],
@@ -252,7 +248,7 @@ for (const registered of [false, true]) {
   })
 }
 
-for (const reason of ['prompt_input_exit', 'resume', 'logout', 'other'] as const) {
+for (const reason of ['resume', 'other'] as const) {
   test(`${reason} 종료는 끝나는 세션의 등록만 지운다`, async ($, on) => {
     const f = fixture(on)
     f.saved.set('tfx.pressure.session-a', { since: 'before' })

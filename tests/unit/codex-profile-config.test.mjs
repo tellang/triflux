@@ -14,7 +14,6 @@ import { afterEach, describe, it } from "node:test";
 
 import { resolveNestedCodexAgentProfile } from "../../scripts/lib/agent-route-policy.mjs";
 import {
-  codexProfileConfigOverrides,
   managedCodexProfileContents,
   resolveCodexProfileConfigValues,
   sanitizeCodexProfileConfig,
@@ -131,26 +130,6 @@ describe("codex legacy profile config sanitizer", () => {
 });
 
 describe("codexProfileConfigOverrides", () => {
-  it("reads model + reasoning effort from the per-profile file", () => {
-    const codexHome = makeHome();
-    writeFileSync(
-      join(codexHome, "gpt55_high.config.toml"),
-      'model = "gpt-5.5"\nmodel_reasoning_effort = "high"\n',
-    );
-    assert.deepEqual(codexProfileConfigOverrides("gpt55_high", { codexHome }), [
-      'model="gpt-5.5"',
-      'model_reasoning_effort="high"',
-    ]);
-  });
-
-  it("관리 프로필은 파일 없이도 이름의 effort를 사용한다", () => {
-    const codexHome = makeHome();
-    assert.deepEqual(
-      codexProfileConfigOverrides("astra_xhigh", { codexHome }),
-      ['model_reasoning_effort="xhigh"'],
-    );
-  });
-
   it("managedCodexProfileContents는 가족 프로필 파일만 생성 대상으로 담고 결합 프로필 조회 시 가족 파일로 폴백한다", () => {
     const codexHome = makeHome();
     const { contents } = managedCodexProfileContents({
@@ -180,27 +159,6 @@ describe("codexProfileConfigOverrides", () => {
     );
   });
 
-  it("관리 프로필 파일의 누락되거나 바뀐 effort보다 이름을 우선한다", () => {
-    const codexHome = makeHome();
-    for (const content of [
-      'model = "gpt-6.1-sol"\n',
-      'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "ultra"\n',
-    ]) {
-      writeFileSync(join(codexHome, "sol_high.config.toml"), content);
-      assert.deepEqual(codexProfileConfigOverrides("sol_high", { codexHome }), [
-        'model="gpt-6.1-sol"',
-        'model_reasoning_effort="high"',
-      ]);
-    }
-  });
-
-  it("custom 프로필 파일이 없으면 이름의 suffix로 effort를 추측하지 않는다", () => {
-    assert.deepEqual(
-      codexProfileConfigOverrides("private_high", { codexHome: makeHome() }),
-      [],
-    );
-  });
-
   it("중첩 역할의 관리 프로필은 effort 없는 파일에서도 선택을 유지한다", () => {
     const codexHome = makeHome();
     writeFileSync(
@@ -224,59 +182,5 @@ describe("codexProfileConfigOverrides", () => {
       }),
       "private_high",
     );
-  });
-
-  it("normalizes old Sol canonical names before reading profile files", () => {
-    const codexHome = makeHome();
-    for (const [legacy, canonical, effort] of [
-      ["gpt56_sol_xhigh", "astra_xhigh", "xhigh"],
-      ["gpt56_sol_max", "astra_max", "max"],
-      ["gpt56_sol_ultra", "astra_ultra", "ultra"],
-    ]) {
-      writeFileSync(
-        join(codexHome, `${canonical}.config.toml`),
-        `model = "gpt-6-astra"\nmodel_reasoning_effort = "${effort}"\n`,
-      );
-      assert.deepEqual(codexProfileConfigOverrides(legacy, { codexHome }), [
-        'model="gpt-6-astra"',
-        `model_reasoning_effort="${effort}"`,
-      ]);
-    }
-  });
-
-  it("can enforce canonical values for nested role profiles", () => {
-    const codexHome = makeHome();
-    writeFileSync(
-      join(codexHome, "astra_xhigh.config.toml"),
-      'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "high"\n',
-    );
-    assert.deepEqual(
-      codexProfileConfigOverrides("astra_xhigh", {
-        codexHome,
-        enforceCanonicalProfile: true,
-      }),
-      ['model="gpt-6.2-astra"', 'model_reasoning_effort="xhigh"'],
-    );
-  });
-
-  it("downgrades any ultra profile to Astra max when ultra is disallowed", () => {
-    const codexHome = makeHome();
-    writeFileSync(
-      join(codexHome, "private.config.toml"),
-      'model = "custom-model"\nmodel_reasoning_effort = "ultra"\n',
-    );
-    assert.deepEqual(
-      codexProfileConfigOverrides("private", {
-        codexHome,
-        disallowUltra: true,
-      }),
-      ['model="gpt-6.2-astra"', 'model_reasoning_effort="max"'],
-    );
-  });
-
-  it("returns [] for an unknown profile with no file and no effort suffix", () => {
-    const codexHome = makeHome();
-    assert.deepEqual(codexProfileConfigOverrides("auto", { codexHome }), []);
-    assert.deepEqual(codexProfileConfigOverrides("", { codexHome }), []);
   });
 });

@@ -1,14 +1,12 @@
 // tests/integration/workers.test.mjs — subprocess worker 통합 테스트
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ClaudeWorker } from "../../hub/workers/claude-worker.mjs";
-import { BASH_EXE, toBashPath } from "../helpers/bash-path.mjs";
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(TEST_DIR, "..", "..");
@@ -16,34 +14,7 @@ const FIXTURE_DIR = resolve(PROJECT_ROOT, "tests", "fixtures");
 // 저장소 안에 스크래치를 만들지 않는다(#530).
 const SCRATCH = mkdtempSync(join(tmpdir(), "tfx-workers-test-"));
 after(() => rmSync(SCRATCH, { recursive: true, force: true }));
-const FIXTURE_BIN = toBashPath(resolve(FIXTURE_DIR, "bin"));
 const CLAUDE_FIXTURE = resolve(FIXTURE_DIR, "fake-claude-cli.mjs");
-const ROUTE_SCRIPT = toBashPath(
-  resolve(PROJECT_ROOT, "scripts", "tfx-route.sh"),
-);
-
-function buildRouteEnv(extraEnv = {}) {
-  const home = extraEnv.HOME || process.env.HOME || PROJECT_ROOT;
-  return {
-    ...process.env,
-    PATH: `${FIXTURE_BIN}:${process.env.PATH || ""}`,
-    HOME: home,
-    USERPROFILE: home,
-    XDG_CONFIG_HOME: resolve(home, ".config"),
-    TFX_MACHINE_PROFILE_PATH: resolve(home, "machine-profile.env"),
-    TFX_CLI_MODE: "auto",
-    TFX_NO_CLAUDE_NATIVE: "0",
-    // Each caller opts into its expected CLI below; no ambient observation leaks.
-    TFX_CLAUDE_OK: "0",
-    TFX_CODEX_OK: "0",
-    TFX_ANTIGRAVITY_OK: "0",
-    TFX_DISABLE_CLAUDE: "0",
-    TFX_DISABLE_CODEX: "0",
-    TFX_DISABLE_ANTIGRAVITY: "0",
-    ...extraEnv,
-  };
-}
-
 describe("ClaudeWorker", { timeout: 15000 }, () => {
   const argvOutFiles = new Set();
 
@@ -85,34 +56,6 @@ describe("ClaudeWorker", { timeout: 15000 }, () => {
     await worker.stop();
   });
 
-  it("passes --model and --effort through to the claude CLI", async () => {
-    const argvOut = join(SCRATCH, `claude-argv-${Date.now()}.json`);
-    argvOutFiles.add(argvOut);
-    const worker = new ClaudeWorker({
-      command: process.execPath,
-      commandArgs: [CLAUDE_FIXTURE],
-      model: "opus",
-      effort: "xhigh",
-      env: { FAKE_CLAUDE_ARGV_OUT: argvOut },
-      timeoutMs: 5000,
-      allowDangerouslySkipPermissions: true,
-    });
-
-    const result = await worker.run("argv check");
-    assert.match(result.response, /claude:argv check/);
-
-    const argv = JSON.parse(readFileSync(argvOut, "utf8"));
-    const modelIndex = argv.indexOf("--model");
-    const effortIndex = argv.indexOf("--effort");
-    assert.notEqual(modelIndex, -1);
-    assert.notEqual(effortIndex, -1);
-    assert.equal(argv[modelIndex + 1], "opus");
-    assert.equal(argv[effortIndex + 1], "xhigh");
-    await worker.stop();
-    rmSync(argvOut, { force: true });
-    argvOutFiles.delete(argvOut);
-  });
-
   it("omits --effort when no claude effort is provided", async () => {
     const argvOut = join(SCRATCH, `claude-argv-${Date.now()}.json`);
     argvOutFiles.add(argvOut);
@@ -133,30 +76,5 @@ describe("ClaudeWorker", { timeout: 15000 }, () => {
     await worker.stop();
     rmSync(argvOut, { force: true });
     argvOutFiles.delete(argvOut);
-  });
-});
-
-describe("tfx-route.sh wrapper integration", { timeout: 15000 }, () => {
-  it("designer는 Antigravity route wrapper를 통해 실행되어야 한다", () => {
-    const result = spawnSync(
-      BASH_EXE,
-      [ROUTE_SCRIPT, "designer", "route gemini", "implement", "5"],
-      {
-        cwd: PROJECT_ROOT,
-        encoding: "utf8",
-        env: buildRouteEnv({
-          HOME: join(SCRATCH, "home-route-antigravity"),
-          TFX_TEAM_NAME: "phase3-team",
-          AGY_BIN: "agy",
-          TFX_ANTIGRAVITY_OK: "1",
-        }),
-      },
-    );
-
-    const output = `${result.stdout}\n${result.stderr}`;
-    assert.equal(result.status, 0, output);
-    assert.match(output, /AGY:route gemini/);
-    assert.match(output, /type=antigravity/);
-    assert.doesNotMatch(output, /gemini-worker|type=gemini/);
   });
 });

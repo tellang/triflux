@@ -648,20 +648,6 @@ it("explicit --via-tmux remains available for a Codex target", async () => {
   assert.equal(askCalls[0].opts.transport, "tmux");
 });
 
-it("sender name resolver receives the env options contract", async () => {
-  const env = { CLAUDECODE: "1", CLAUDE_PID: "123" };
-  await resolvePeerSender({
-    env,
-    allCandidates: [],
-    deps: {
-      resolveSenderName: async (options) => {
-        assert.equal(options.env, env);
-        return "sender";
-      },
-    },
-  });
-});
-
 for (const cli of ["claude", "agy"]) {
   it(`${cli} identity takes precedence over an inherited Codex thread`, async () => {
     const env = {

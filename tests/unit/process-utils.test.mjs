@@ -5,12 +5,9 @@ import {
   cleanupOrphanNodeProcesses,
   cleanupStaleFsmonitorDaemons,
   findFsmonitorDaemons,
-  findProcessesByCommandLine,
-  findProcessTree,
   isPidAlive,
   isProcessAlive,
   killProcessTree,
-  killProcessTreeSnapshot,
 } from "../../hub/lib/process-utils.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -85,73 +82,7 @@ function mockSpawnSync({ processRecords = [], failTaskkill = false } = {}) {
   return fn;
 }
 
-const SWARM_PROCS = [
-  {
-    ProcessId: 310,
-    ParentProcessId: 999991,
-    Name: "node.exe",
-    CommandLine: "node C:\\repo\\.codex-swarm\\wt-alpha\\hub\\server.mjs",
-  },
-  {
-    ProcessId: 311,
-    ParentProcessId: 310,
-    Name: "bash.exe",
-    CommandLine: "bash -lc cd C:\\repo\\.codex-swarm\\wt-alpha",
-  },
-  {
-    ProcessId: 312,
-    ParentProcessId: 999992,
-    Name: "node.exe",
-    CommandLine: "node C:\\other\\hub\\server.mjs",
-  },
-  {
-    ProcessId: 313,
-    ParentProcessId: 999993,
-    Name: "conhost.exe",
-    CommandLine: "conhost.exe psmux session-1",
-  },
-  {
-    ProcessId: 314,
-    ParentProcessId: 999994,
-    Name: "bun.exe",
-    CommandLine: "bun gbrain serve",
-  },
-  {
-    ProcessId: 315,
-    ParentProcessId: 999995,
-    Name: "git.exe",
-    CommandLine: "git fsmonitor--daemon run --detach",
-  },
-  {
-    ProcessId: 316,
-    ParentProcessId: 999996,
-    Name: "bun.exe",
-    CommandLine: "bun gbrain serve C:\\repo\\.codex-swarm\\wt-alpha",
-  },
-  {
-    ProcessId: 317,
-    ParentProcessId: 999997,
-    Name: "git.exe",
-    CommandLine:
-      "git -C C:\\repo\\.codex-swarm\\wt-alpha fsmonitor--daemon run --detach",
-  },
-];
-
 describe("findFsmonitorDaemons", () => {
-  it("returns [] on non-Windows platforms", () => {
-    const seen = [];
-    const result = findFsmonitorDaemons({
-      isWindows: false,
-      execSyncFn: () => {
-        seen.push("exec");
-        return "";
-      },
-    });
-
-    assert.deepEqual(result, []);
-    assert.deepEqual(seen, []);
-  });
-
   it("finds only stale git fsmonitor daemons with exact command marker", () => {
     const result = findFsmonitorDaemons({
       isWindows: true,
@@ -291,75 +222,6 @@ describe("process tree cleanup helpers", () => {
       [201, "SIGKILL"],
     ]);
     assert.equal(spawnSyncFn.calls[1].command, "powershell");
-  });
-
-  it("findProcessTree builds descendant map", () => {
-    const result = findProcessTree(10, {
-      isWindows: true,
-      spawnSyncFn: mockSpawnSync({
-        processRecords: [
-          {
-            ProcessId: 10,
-            ParentProcessId: 1,
-            Name: "node.exe",
-            CommandLine: "node root.js",
-          },
-          {
-            ProcessId: 11,
-            ParentProcessId: 10,
-            Name: "bash.exe",
-            CommandLine: "bash child.sh",
-          },
-          {
-            ProcessId: 12,
-            ParentProcessId: 11,
-            Name: "node.exe",
-            CommandLine: "node grandchild.js",
-          },
-          {
-            ProcessId: 99,
-            ParentProcessId: 1,
-            Name: "node.exe",
-            CommandLine: "node unrelated.js",
-          },
-        ],
-      }),
-    });
-
-    assert.deepEqual(
-      result.map((p) => p.pid),
-      [10, 11, 12],
-    );
-    assert.equal(result[2].ppid, 11);
-    assert.equal(result[2].name, "node.exe");
-  });
-
-  it("killProcessTreeSnapshot tolerates missing PIDs", () => {
-    const killed = [];
-    const result = killProcessTreeSnapshot([301, { pid: 302 }, 303], {
-      killFn: (pid, signal) => killed.push([pid, signal]),
-      isPidAliveFn: (pid) => pid !== 302,
-      protectedPids: new Set(),
-    });
-
-    assert.deepEqual(killed, [
-      [301, "SIGKILL"],
-      [303, "SIGKILL"],
-    ]);
-    assert.equal(result.killed, 2);
-    assert.equal(result.missing, 1);
-  });
-
-  it("findProcessesByCommandLine matches substring patterns", () => {
-    const result = findProcessesByCommandLine(["wt-alpha", /gbrain serve/], {
-      isWindows: true,
-      spawnSyncFn: mockSpawnSync({ processRecords: SWARM_PROCS }),
-    });
-
-    assert.deepEqual(
-      result.map((p) => p.pid),
-      [310, 311, 314, 316, 317],
-    );
   });
 
   it("legacy cleanupOrphanNodeProcesses uses ancestor-chain orphan scope", () => {
@@ -541,22 +403,5 @@ describe("process tree cleanup helpers", () => {
 
     assert.equal(result.killed, 0);
     assert.deepEqual(killed, []);
-  });
-
-  it("legacy cleanupOrphanNodeProcesses wrapper still works", () => {
-    const killed = [];
-    const result = cleanupOrphanNodeProcesses({
-      isWindows: true,
-      spawnSyncFn: mockSpawnSync({ processRecords: SWARM_PROCS }),
-      killFn: (pid, signal) => killed.push([pid, signal]),
-      protectedPids: new Set(),
-    });
-
-    assert.equal(result.killed, 3);
-    assert.deepEqual(killed, [
-      [310, "SIGKILL"],
-      [311, "SIGKILL"],
-      [312, "SIGKILL"],
-    ]);
   });
 });

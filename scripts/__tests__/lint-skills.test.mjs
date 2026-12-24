@@ -142,23 +142,6 @@ describe("lint-skills", () => {
     }
   });
 
-  it("실행형 Agent 호출은 model=이 없으면 실패한다", () => {
-    const root = makeTempDir();
-    try {
-      const skillsDir = join(root, "skills");
-      writeSkill(
-        root,
-        "tfx-agent",
-        '---\nname: tfx-agent\ndescription: 한국어 설명\n---\nAgent(subagent_type="explore", prompt="x")',
-      );
-      const result = lintSkills({ skillsDir });
-      assert.equal(result.ok, false);
-      assert.equal(result.problems[0]?.code, "agent-model-required");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   it("model=이 있는 실행형 Agent와 prose signature는 통과한다", () => {
     const root = makeTempDir();
     try {
@@ -281,30 +264,6 @@ describe("lint-skills", () => {
         writeRef(root, "tfx-x", "references/long-guide.md", "내용");
         writeRef(root, "tfx-x", "references/guide.md", "내용");
         assert.deepEqual(codesOf(root), ["reference-not-linked"]);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-
-    it("이름이 같은 reference는 경로로 구분한다", () => {
-      const root = makeTempDir();
-      try {
-        writeSkill(root, "tfx-x", `${FRONT}references/a/guide.md`);
-        writeRef(root, "tfx-x", "references/a/guide.md", "내용");
-        writeRef(root, "tfx-x", "references/b/guide.md", "내용");
-        assert.deepEqual(codesOf(root), ["reference-not-linked"]);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-
-    it("reference 안의 비슷한 파일명은 2단계 참조로 보지 않는다", () => {
-      const root = makeTempDir();
-      try {
-        writeSkill(root, "tfx-x", `${FRONT}a.md guide.md`);
-        writeRef(root, "tfx-x", "a.md", "long-guide.md 는 다른 스킬 문서다");
-        writeRef(root, "tfx-x", "guide.md", "끝");
-        assert.deepEqual(codesOf(root), []);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { makeIsolatedCodexConfig } from "../helpers/codex-config-fixture.mjs";
+import "../helpers/without-jev-key.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 

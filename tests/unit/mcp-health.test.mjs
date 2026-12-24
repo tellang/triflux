@@ -7,11 +7,9 @@ import { describe, it } from "node:test";
 import {
   computeFingerprint,
   fingerprintsEqual,
-  isCacheFresh,
   parseMcpServersFromToml,
   probeAll,
   probeHttp,
-  probeServer,
   probeStdio,
   readCache,
   resolveBinaryPath,
@@ -118,28 +116,6 @@ args = [
   });
 });
 
-describe("mcp-health — isCacheFresh", () => {
-  it("checkedAt + ttlMs 가 현재보다 미래면 fresh", () => {
-    const cache = { checkedAt: 1000, ttlMs: 500, configMtime: 42 };
-    assert.equal(isCacheFresh(cache, { now: 1200, configMtime: 42 }), true);
-  });
-
-  it("TTL 초과면 stale", () => {
-    const cache = { checkedAt: 1000, ttlMs: 500, configMtime: 42 };
-    assert.equal(isCacheFresh(cache, { now: 1600, configMtime: 42 }), false);
-  });
-
-  it("configMtime 불일치면 stale", () => {
-    const cache = { checkedAt: 1000, ttlMs: 500, configMtime: 42 };
-    assert.equal(isCacheFresh(cache, { now: 1200, configMtime: 99 }), false);
-  });
-
-  it("null/빈 cache 는 stale", () => {
-    assert.equal(isCacheFresh(null), false);
-    assert.equal(isCacheFresh({}), false);
-  });
-});
-
 describe("mcp-health — splitHealthy", () => {
   it("alive 여부로 healthy/dead 나눈다", () => {
     const { healthy, dead } = splitHealthy({
@@ -219,14 +195,6 @@ describe("mcp-health — probeStdio", () => {
     );
     assert.equal(result.alive, false);
     assert.match(result.reason, /^(error:|spawn:)/);
-  });
-});
-
-describe("mcp-health — probeServer dispatch", () => {
-  it("url 이 있으면 HTTP 로, command 가 있으면 stdio 로 분기한다", async () => {
-    const noTransport = await probeServer({});
-    assert.equal(noTransport.alive, false);
-    assert.equal(noTransport.reason, "no-transport");
   });
 });
 

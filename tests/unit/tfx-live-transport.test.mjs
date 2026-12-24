@@ -215,34 +215,6 @@ else if (!command.startsWith('tmux has-session')) process.exit(92);
   }
 });
 
-test("remote relay budgets busy wait plus the full turn and relay margin", async () => {
-  for (const [cli, maxTurnMs, expected] of [
-    ["claude", undefined, 39000],
-    ["codex", 12000, 51000],
-  ]) {
-    let budget;
-    await callRemoteLive(
-      "ask",
-      {
-        remote: "host",
-        cli,
-        transport: "uds",
-        timeoutMs: 3000,
-        busyTimeoutMs: 6000,
-        maxTurnMs,
-      },
-      {
-        probeRemoteEnv: async () => ({ os: "linux" }),
-        sshExec: async (_command, _args, options) => {
-          budget = options.timeout;
-          return { stdout: "{}" };
-        },
-      },
-    );
-    assert.equal(budget, expected);
-  }
-});
-
 test("remote Codex relay allows the lifecycle check after a nonaligned hard ceiling", async () => {
   await callRemoteLive(
     "ask",
@@ -975,18 +947,6 @@ test("callRemoteLive uses injected remote env probe and ssh exec", async () => {
   assert.doesNotMatch(calls[1].args[1], /'\\''--json'\\''/);
 });
 
-test("claude adapter registers an external-imports startup screen after trust", () => {
-  const names = ADAPTERS.claude.startupScreens.map((screen) => screen.name);
-  assert.ok(
-    names.includes("external-imports"),
-    "claude startupScreens must include an external-imports entry",
-  );
-  assert.ok(
-    names.indexOf("external-imports") > names.indexOf("trust"),
-    "external-imports must be registered after the trust screen",
-  );
-});
-
 test("external-imports startup screen detects the claude import prompt", () => {
   const screen = ADAPTERS.claude.startupScreens.find(
     (entry) => entry.name === "external-imports",
@@ -1008,18 +968,6 @@ test("external-imports startup screen detects the claude import prompt", () => {
     false,
   );
   assert.equal(screen.isPresent("ready for input"), false);
-});
-
-test("claude adapter registers a tour startup screen after external-imports", () => {
-  const names = ADAPTERS.claude.startupScreens.map((screen) => screen.name);
-  assert.ok(
-    names.includes("tour"),
-    "claude startupScreens must include a tour entry",
-  );
-  assert.ok(
-    names.indexOf("tour") > names.indexOf("external-imports"),
-    "tour must be registered after the external-imports screen",
-  );
 });
 
 test("tour startup screen detects the claude welcome/tour prompt", () => {

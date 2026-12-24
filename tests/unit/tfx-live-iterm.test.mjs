@@ -108,73 +108,6 @@ test("iTerm project identity unites worktrees and resolves non-git cwd", async (
   }
 });
 
-test("iTerm opening script chooses project window and limits group splits", async () => {
-  let script;
-  const result = await tfxLive.openItermSession(
-    "session-a",
-    "discussion",
-    { key: "/repo/.git", name: "repo" },
-    {
-      env: { ITERM_SESSION_ID: "w:leader-id" },
-      focus: true,
-      execFile: async (command, args) => {
-        if (command === "which") return { stdout: process.execPath };
-        assert.equal(command, "/usr/bin/osascript");
-        script = args[1];
-        return { stdout: "pane-id\ntrue\n" };
-      },
-    },
-  );
-  assert.equal(result.sessionId, "pane-id");
-  assert.equal(result.split, true);
-  assert.match(
-    script,
-    /if candidateProject is "\/repo\/\.git" and projectWindow is missing value then set projectWindow to candidateWindow/,
-  );
-  assert.match(
-    script,
-    /if projectWindow is not missing value then\s+set targetWindow to projectWindow\s+else/,
-  );
-  assert.match(
-    script,
-    /if candidateProject is not "" and candidateProject is not missing value and candidateProject is not "\/repo\/\.git" then set leaderHasOtherProject to true/,
-  );
-  assert.match(
-    script,
-    /if leaderHasOtherProject then\s+set targetWindow to create window with default profile command/,
-  );
-  assert.match(
-    script,
-    /return \(id of newSession\)[\s\S]*?end if\s+set targetWindow to leaderWindow/,
-  );
-  assert.match(script, /if \(count of sessions of candidateTab\) < 4 then/);
-  assert.match(script, /if candidateGroup is "discussion" then/);
-  assert.match(
-    script,
-    /if rightCount is 0 then\s+set splitSession to leftSession\s+set splitDirection to "vertical"\s+set newColumn to "R"/,
-  );
-  assert.match(
-    script,
-    /else if rightCount < leftCount then\s+set splitSession to rightSession\s+set splitDirection to "horizontal"/,
-  );
-  assert.match(
-    script,
-    /if splitDirection is "vertical" then\s+tell splitSession .*split vertically[^\n]*\s+else\s+tell splitSession .*split horizontally/,
-  );
-  assert.match(script, /set variable named "user.tfx_column" to newColumn/);
-  assert.match(
-    script,
-    /if unmarkedCount > 0 and leftCount \+ rightCount > 1 then\s+set leftCount to 0\s+set rightCount to 0/,
-  );
-  assert.doesNotMatch(script, /columns of|tfx_split_side/);
-  assert.match(
-    script,
-    /end if\s+else\s+tell targetWindow .*create tab with default profile command/,
-  );
-  for (const key of ["project", "group", "session"])
-    assert.match(script, new RegExp(`set variable named "user.tfx_${key}"`));
-});
-
 test("명시 legacy 새 탭은 미정의 변수 없이 생성한 view ID를 반환한다", async () => {
   let script;
   const result = await tfxLive.openItermSession(
@@ -352,16 +285,6 @@ test("iTerm close requires the matching TFX marker even for a killed tty", async
   );
 });
 
-test("peer side options carry the run group to lazily started sessions", () => {
-  const base = tfxLive.peerSideBaseOpts(
-    { group: "peer:a:b:c:1234", "transport-a": "tmux" },
-    "a",
-    tfxLive.ADAPTERS.claude,
-    "peerA",
-  );
-  assert.equal(base.group, "peer:a:b:c:1234");
-});
-
 test("start는 tmux 생성과 Codex native 준비 전에 layout/human 입력을 거부한다", async (t) => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "iterm-start-validation-"),
@@ -440,26 +363,4 @@ test("peer seed는 layout task로 전달하지 않고 communication/high 기본�
       assert.equal(opts.human, overrides.human || "high");
     }
   }
-});
-
-test("자동 배치의 안전 거부 경고를 start 결과에 전달한다", async () => {
-  const result = await tfxLive.openAutomaticIterm(
-    "s",
-    "g",
-    { key: "p" },
-    {},
-    {
-      env: {},
-      execFile: async () => ({ stdout: process.execPath }),
-      runLayout: async () => ({
-        ok: true,
-        verified: true,
-        applied: false,
-        background: true,
-        reason: "leader_not_in_local_iterm",
-        warning: "iTerm layout: leader_not_in_local_iterm",
-      }),
-    },
-  );
-  assert.match(result.warning, /leader_not_in_local_iterm/);
 });

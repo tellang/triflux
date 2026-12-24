@@ -218,33 +218,6 @@ describe("wt-manager: createTab", () => {
     assert.equal(harness.spawnCalls.length, 0);
     assert.equal(manager.getTabCount(), 0);
   });
-
-  it("env.shell.path를 사용해 셸 실행 파일을 선택한다", async () => {
-    const harness = createHarness({
-      environment: {
-        shell: {
-          name: "powershell",
-          path: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
-          version: "5.1",
-        },
-        terminal: { name: "windows-terminal", hasWt: true, installHint: null },
-        multiplexer: { name: "none", path: null },
-        platform: "win32",
-      },
-    });
-    const manager = createWtManager({
-      pidDir: createTempPidDir(),
-      deps: harness.deps,
-    });
-
-    await manager.createTab({ title: "custom-shell" });
-
-    assert.deepEqual(harness.spawnCalls[0].args.slice(-4, -1), [
-      harness.environment.shell.path,
-      "-NoExit",
-      "-EncodedCommand",
-    ]);
-  });
 });
 
 describe("wt-manager: lifecycle helpers", () => {

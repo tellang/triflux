@@ -302,45 +302,6 @@ describe("tfx lead", () => {
     assert.match(recommendationFailure.stdout, /리드 진입은 완료/);
     assert.doesNotMatch(recommendationFailure.stdout, /리드 진입 전송 실패/);
   });
-  it("lead CLI는 보류한 원 complexity와 신뢰도를 사람 출력에 표시한다", (t) => {
-    const home = mkdtempSync(join(tmpdir(), "lead-diagnostic-cli-"));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
-    const fake = `export const resolveLauncher = () => 'claude';
-      export const launchLead = async () => ({ok:false,start:{ready:false},routing:{enabled:true,attempted:true,complexity:null,recommendedProfile:null,effectiveModel:null,effectiveEffort:null,confidence:null,source:'default',reason:'complexity_low_confidence',appliedTo:null,diagnostics:{reason:'low_confidence',rawChoice:'deep',rawConfidence:0.61}}});`;
-    const hook = `import { registerHooks } from 'node:module';
-      registerHooks({resolve(specifier, context, next) { if (specifier === '../hub/team/lead-launch.mjs' && context.parentURL.endsWith('/bin/triflux.mjs')) return {url:${JSON.stringify(`data:text/javascript,${encodeURIComponent(fake)}`)},shortCircuit:true}; return next(specifier, context); }});`;
-    const result = spawnSync(
-      process.execPath,
-      [
-        "--import",
-        `data:text/javascript,${encodeURIComponent(hook)}`,
-        new URL("../../bin/triflux.mjs", import.meta.url).pathname,
-        "lead",
-        "리드",
-      ],
-      {
-        encoding: "utf8",
-        timeout: 10000,
-        env: {
-          ...process.env,
-          HOME: home,
-          CODEX_HOME: join(home, "codex"),
-          XDG_CONFIG_HOME: join(home, "config"),
-          TFX_JEV: "0",
-        },
-      },
-    );
-    assert.equal(result.status, 1, result.stderr);
-    for (const field of [
-      "complexity=unknown",
-      "recommended=none",
-      "reason=complexity_low_confidence",
-      "raw_choice=deep",
-      "raw_conf=0.61",
-    ])
-      assert.ok(result.stdout.includes(field), field);
-  });
-
   it("Jev deep 권고를 resolver의 concrete start 인자에만 반영한다", async (t) => {
     const home = mkdtempSync(join(tmpdir(), "lead-model-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));

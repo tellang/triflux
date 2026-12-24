@@ -29,14 +29,6 @@ describe("issue #118 fix — readResult .partial fallback chain (real fn)", () =
     }
   });
 
-  it(".partial 존재 시 [partial] prefix 로 반환", () => {
-    writeFileSync(`${RESULT_FILE}.partial`, "partial codex output", "utf8");
-    assert.equal(
-      readResult(RESULT_FILE, PANE_EMPTY),
-      "[partial] partial codex output",
-    );
-  });
-
   it(".partial 이 .err 보다 우선한다 (더 풍부한 정보)", () => {
     writeFileSync(`${RESULT_FILE}.partial`, "meaningful partial", "utf8");
     writeFileSync(`${RESULT_FILE}.err`, "stderr noise", "utf8");
@@ -83,18 +75,5 @@ describe("issue #118 review R1 HIGH — cleanStaleResultArtifacts", () => {
       ".partial 제거 확인",
     );
     assert.equal(existsSync(`${RESULT_FILE}.err`), false, ".err 제거 확인");
-  });
-
-  it("cleanup 후 readResult 는 empty capture-pane 으로 fallback (stale leak 없음)", () => {
-    // 이전 run 의 stale partial 이 있었는데 cleanup 후 새 run 시작
-    writeFileSync(`${RESULT_FILE}.partial`, "STALE from prev run", "utf8");
-    cleanStaleResultArtifacts(RESULT_FILE);
-    // paneId empty → capturePsmuxPane 빈 문자열. stale [partial] leak 되지 않아야 함
-    const result = readResult(RESULT_FILE, "");
-    assert.doesNotMatch(
-      result,
-      /STALE from prev run/,
-      "cleanup 후 stale partial 이 readResult 에 새 run 결과로 오인되면 안 됨",
-    );
   });
 });

@@ -37,12 +37,13 @@ function waitForExit(child) {
   return new Promise((resolveExit) => child.once("exit", resolveExit));
 }
 
-it("intervene-run은 hermetic child process를 종료하고 JSON 한 줄을 출력한다", async () => {
+it("intervene-run은 hermetic child process를 종료하고 JSON 한 줄을 출력한다", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "triflux-bridge-intervene-"));
   tempDirs.push(dir);
   const log = join(dir, "stdout.log");
   writeFileSync(log, "quiet");
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+  t.after(() => child.kill("SIGKILL"));
   const payload = JSON.stringify({
     channel: "process",
     pid: child.pid,
@@ -51,13 +52,15 @@ it("intervene-run은 hermetic child process를 종료하고 JSON 한 줄을 출�
     reinstructWaitSec: 1,
     resumeWaitSec: 1,
     sigtermGraceSec: 1,
+    // Jev 키가 있는 기기에서 실제 판정이 recovered 를 반환하면 자식이 죽지 않는다.
+    skipJevHealthCheck: true,
   });
   const result = await runBridge(["intervene-run", "--payload", payload]);
+  assert.equal(result.ok, true);
+  assert.ok(["terminated", "killed"].includes(result.outcome), result.outcome);
   if (child.exitCode === null && child.signalCode === null)
     await waitForExit(child);
 
-  assert.equal(result.ok, true);
-  assert.ok(["terminated", "killed"].includes(result.outcome));
   assert.ok(Array.isArray(result.attempts));
 });
 

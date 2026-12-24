@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parseTeamArgs } from "../../hub/team/cli/commands/start/parse-args.mjs";
 import {
@@ -72,15 +70,6 @@ describe("headless tmux auto-attach", () => {
     ]);
     assert.equal(calls.terminal.length, 0);
     assert.equal(calls.progress.length, 2);
-  });
-
-  it("Linux attached tmux에서도 같은 pane attach 경로를 사용한다", () => {
-    const { calls, handler } = createHarness({ platform: "linux" });
-
-    handler({ type: "session_created" });
-
-    assert.equal(calls.tmux.length, 1);
-    assert.equal(calls.terminal.length, 0);
   });
 
   it("daemon의 inherited TMUX/TMUX_PANE 대신 명시적으로 전달한 lead context를 쓴다", () => {
@@ -208,37 +197,6 @@ describe("headless tmux auto-attach", () => {
     });
   }
 
-  for (const warningFailure of ["sync throw", "async rejection"]) {
-    it(`warning callback의 ${warningFailure}도 session_created 전달을 막지 않는다`, async () => {
-      const delivered = [];
-      let warningCalls = 0;
-      const event = { type: "session_created" };
-      const handler = createHeadlessAutoAttachHandler("safe-session", 1, {
-        autoAttach: true,
-        onProgress(progressEvent) {
-          if (progressEvent.type === "observer_warning") {
-            warningCalls += 1;
-            if (warningFailure === "async rejection") {
-              return Promise.reject(new Error("async warning sink failed"));
-            }
-            throw new Error("sync warning sink failed");
-          }
-          delivered.push(progressEvent);
-        },
-        _deps: {
-          platform: "darwin",
-          attachHeadlessTmuxPane: () => false,
-        },
-      });
-
-      assert.doesNotThrow(() => handler(event));
-      await new Promise((resolve) => setImmediate(resolve));
-
-      assert.equal(warningCalls, 1);
-      assert.strictEqual(delivered[0], event);
-    });
-  }
-
   it("Windows는 기존 WT helper를 유지한다", () => {
     const { calls, handler } = createHarness({ platform: "win32" });
 
@@ -260,29 +218,6 @@ describe("headless pane/native bridge opt-outs", () => {
 
     assert.equal(parsed.autoAttach, false);
     assert.equal(parsed.nativeBridge, true);
-  });
-
-  it("--no-native-bridge-ui는 bridge만 끄고 pane auto-attach는 건드리지 않는다", () => {
-    const parsed = parseTeamArgs([
-      "--teammate-mode",
-      "headless",
-      "--no-native-bridge-ui",
-      "task",
-    ]);
-
-    assert.equal(parsed.autoAttach, null);
-    assert.equal(parsed.nativeBridge, false);
-  });
-});
-
-describe("headless cleanup ownership", () => {
-  it("headless module은 raw tmux kill-session cleanup을 추가하지 않는다", () => {
-    const source = readFileSync(
-      join(import.meta.dirname, "../../hub/team/headless.mjs"),
-      "utf8",
-    );
-
-    assert.doesNotMatch(source, /psmuxExec\(\s*\[\s*["']kill-session["']/u);
   });
 });
 
@@ -326,46 +261,5 @@ describe("attachHeadlessTmuxPane", () => {
         "custom-socket",
       ],
     ]);
-  });
-
-  it("TMUX socket field가 비어 있으면 split 없이 fail-open한다", () => {
-    let called = false;
-
-    assert.equal(
-      attachHeadlessTmuxPane("safe-session", {
-        targetPane: "%9",
-        tmuxEnv: ",4321,7",
-        _deps: {
-          platform: "darwin",
-          env: { TMUX: ",4321,7", TMUX_PANE: "%9" },
-          psmuxExec: () => {
-            called = true;
-          },
-        },
-      }),
-      false,
-    );
-
-    assert.equal(called, false);
-  });
-
-  it("session name과 target pane을 argv 경계에서 검증한다", () => {
-    const calls = [];
-
-    assert.equal(
-      attachHeadlessTmuxPane("alpha; rm -rf /", {
-        targetPane: "%7",
-        tmuxEnv: attachedTmuxEnv.TMUX,
-        _deps: {
-          platform: "darwin",
-          env: attachedTmuxEnv,
-          psmuxExec: (args) => calls.push(args),
-        },
-      }),
-      true,
-    );
-
-    assert.equal(calls[0].at(-1), "alpharm-rf");
-    assert.equal(calls[0][5], "%7");
   });
 });

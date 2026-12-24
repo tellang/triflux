@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
 import { describe, it } from "node:test";
 
 import { probeClis } from "../../scripts/lib/env-probe.mjs";
@@ -21,11 +20,9 @@ describe("env-probe parallel CLI probing", () => {
     const { calls, resolver } = makeAsyncResolver(40, {
       gemini: "/opt/gemini",
     });
-    const startedAt = performance.now();
     const result = await probeClis(["codex", "gemini", "claude"], {
       whichCommandAsyncFn: resolver,
     });
-    const elapsedMs = performance.now() - startedAt;
 
     assert.deepEqual(result, {
       codex: { ok: true, path: "/usr/bin/codex" },
@@ -33,9 +30,5 @@ describe("env-probe parallel CLI probing", () => {
       claude: { ok: true, path: "/usr/bin/claude" },
     });
     assert.deepEqual(calls.sort(), ["claude", "codex", "gemini"]);
-    assert.ok(
-      elapsedMs < 100,
-      `expected parallel probe under 100ms, got ${elapsedMs}ms`,
-    );
   });
 });

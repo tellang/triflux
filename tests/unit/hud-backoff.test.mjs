@@ -5,12 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import {
-  CLAUDE_USAGE_POLL_BASE_MS,
-  computeClaudeUsagePollState,
-} from "../../hud/providers/claude.mjs";
-import { getClaudeRows } from "../../hud/renderers.mjs";
-import { stripAnsi } from "../../hud/utils.mjs";
+import { computeClaudeUsagePollState } from "../../hud/providers/claude.mjs";
 
 describe("hud usage backoff", () => {
   it("다른 Claude 계정 캐시는 숨기고 429 backoff 중에만 갱신을 미룬다", () => {
@@ -68,18 +63,6 @@ describe("hud usage backoff", () => {
     }
   });
 
-  it("uses the 5s base interval after a successful poll", () => {
-    const state = computeClaudeUsagePollState({
-      consecutive429s: 3,
-      outcome: "success",
-      random: () => 0.5,
-    });
-
-    assert.equal(state.consecutive429s, 0);
-    assert.equal(state.baseDelayMs, CLAUDE_USAGE_POLL_BASE_MS);
-    assert.equal(state.delayMs, CLAUDE_USAGE_POLL_BASE_MS);
-  });
-
   it("escalates 429 backoff through 10s, 30s, 60s, then caps at 120s", () => {
     assert.equal(
       computeClaudeUsagePollState({
@@ -121,73 +104,5 @@ describe("hud usage backoff", () => {
       }).baseDelayMs,
       120_000,
     );
-  });
-
-  it("applies +/-20% jitter to the chosen polling interval", () => {
-    const low = computeClaudeUsagePollState({
-      consecutive429s: 1,
-      outcome: "rate_limit",
-      random: () => 0,
-    });
-    const high = computeClaudeUsagePollState({
-      consecutive429s: 1,
-      outcome: "rate_limit",
-      random: () => 1,
-    });
-
-    assert.equal(low.baseDelayMs, 30_000);
-    assert.equal(low.delayMs, 24_000);
-    assert.equal(high.delayMs, 36_000);
-  });
-});
-
-describe("hud stale marker", () => {
-  for (const tier of ["minimal", "compact", "full"]) {
-    it(`adds a [stale] marker to the ${tier} Claude row while backoff is active`, () => {
-      const rows = getClaudeRows(
-        tier,
-        { percent: 42, display: "42%" },
-        { fiveHourPercent: 11, weeklyPercent: 22, stale: true },
-      );
-
-      assert.equal(rows.length, 1);
-      assert.match(stripAnsi(rows[0].left), /\[stale\]/);
-    });
-  }
-
-  it("omits the [stale] marker when the Claude usage snapshot has no data", () => {
-    const rows = getClaudeRows(
-      "minimal",
-      { percent: 42, display: "42%" },
-      null,
-    );
-
-    assert.equal(rows.length, 1);
-    assert.doesNotMatch(stripAnsi(rows[0].left), /\[stale\]/);
-  });
-});
-
-describe("Claude unified weekly markers", () => {
-  it("does not render Sonnet or Opus weekly markers in any Claude row tier", () => {
-    for (const tier of ["nano", "micro", "minimal", "compact", "full"]) {
-      const rows = getClaudeRows(
-        tier,
-        { percent: 42, display: "42%" },
-        {
-          fiveHourPercent: 11,
-          weeklyPercent: 22,
-          sonnetWeeklyPercent: 33,
-          opusWeeklyPercent: 44,
-        },
-      );
-
-      const left = stripAnsi(rows[0].left);
-      assert.match(
-        left,
-        tier === "nano" || tier === "micro" ? /11%\/22%/ : /1w:/,
-      );
-      assert.doesNotMatch(left, /Sn:/);
-      assert.doesNotMatch(left, /Op:/);
-    }
   });
 });

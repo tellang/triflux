@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import "../helpers/without-jev-key.mjs";
 
 const originalPsmuxBin = process.env.PSMUX_BIN;
 process.env.PSMUX_BIN = "/usr/bin/false";

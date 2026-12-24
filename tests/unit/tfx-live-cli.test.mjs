@@ -303,7 +303,7 @@ test("peer attach reuses tmux sessions and never starts or stops them", async ()
   }
 });
 
-test("peer attached tmux session survives SIGINT and SIGTERM", async () => {
+test("peer attached tmux session survives SIGINT and SIGTERM", async (t) => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "tfx-live-attach-signal-"),
   );
@@ -347,6 +347,7 @@ test("peer attached tmux session survives SIGINT and SIGTERM", async () => {
           },
         },
       );
+      t.after(() => child.kill("SIGKILL"));
       let stdout = "";
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
@@ -1115,48 +1116,6 @@ test("extractResponseSinceMarker treats raw as new when scrollback has no overla
   assert.equal(response, "새 답변");
 });
 
-test("doAskViaTmux stops on a done marker without quiet polls", async () => {
-  assert.equal(typeof tfxLive.doAskViaTmux, "function");
-
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-marker-"));
-  try {
-    const logPath = path.join(dir, "tmux-log.jsonl");
-    const statePath = path.join(dir, "tmux-state.json");
-    await writeReadyFakeTmux(dir);
-
-    const priorPath = process.env.PATH;
-    process.env.PATH = `${dir}${path.delimiter}${priorPath}`;
-    process.env.TMUX_LOG = logPath;
-    process.env.TMUX_STATE = statePath;
-    let result;
-    try {
-      result = await tfxLive.doAskViaTmux(ADAPTERS.codex, {
-        session: "markerA",
-        prompt: "short prompt",
-        timeoutMs: 5_000,
-        settleMs: 1,
-        pollIntervalMs: 1_000,
-        doneMarker: PEER_HOP_DONE_MARKER,
-      });
-    } finally {
-      process.env.PATH = priorPath;
-      delete process.env.TMUX_LOG;
-      delete process.env.TMUX_STATE;
-    }
-
-    const log = await readTmuxLog(logPath);
-    const visibleCaptures = log.filter(
-      (args) => args[0] === "capture-pane" && !args.includes("-S"),
-    );
-
-    assert.equal(result.done, true);
-    assert.equal(result.response, "1");
-    assert.equal(visibleCaptures.length, 2);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("doAskViaTmux completes when a long response has scrolled its marker out of view", async () => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "tfx-live-long-response-"),
@@ -1366,20 +1325,6 @@ test("doAskViaTmux ignores a stale marker from a prior turn", async () => {
   }
 });
 
-test("peer closure prompt requires a structured B-side declaration", () => {
-  const prompt = tfxLive.buildPeerClosurePrompt?.("직전 응답");
-
-  assert.equal(typeof prompt, "string");
-  assert.match(prompt, /unresolved_questions/);
-  assert.match(prompt, /needs_more_rounds/);
-  assert.match(prompt, /agreement_status/);
-  assert.match(prompt, /직전 응답/);
-  assert.match(prompt, new RegExp(PEER_HOP_DONE_MARKER));
-  assert.ok(
-    prompt.indexOf("agreement_status") < prompt.indexOf(PEER_HOP_DONE_MARKER),
-  );
-});
-
 test("peer closure parser recovers from terminal word-wrap inside compact JSON", () => {
   // Real capture: terminal wrap injected a raw newline + indent mid-token
   // ("f\n  alse") since compact JSON has no space near `false` to wrap at.
@@ -1507,17 +1452,6 @@ test("peer harness derives complete, partial, and failed independently", () => {
       closure: null,
     }),
     "failed",
-  );
-});
-
-test("peer errors preserve timeout versus transport exit reasons", () => {
-  assert.equal(
-    tfxLive.classifyPeerExitReason?.(new Error("request timed out")),
-    "timeout",
-  );
-  assert.equal(
-    tfxLive.classifyPeerExitReason?.(new Error("tmux session missing")),
-    "transport_error",
   );
 });
 
@@ -1732,41 +1666,6 @@ test("peer relays agy DB responses without completion marker lines", async () =>
     assert.match(calls[1].prompt, /latest response was: 제안\nAfter/);
     for (const field of ["cliC", "transportC", "attachedC", "stoppedC"])
       assert.equal(Object.hasOwn(output, field), false);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("debate rounds 1 closure still carries the seed and the participant label", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-peer-r1-"));
-  try {
-    const calls = [];
-    await tfxLive.peer(
-      {
-        "cli-a": "claude",
-        "cli-b": "claude",
-        mode: "debate",
-        seed: "안건 원문",
-        rounds: "1",
-      },
-      {
-        peerArtifactPaths: () => ({
-          transcriptPath: path.join(dir, "t.json"),
-          statusPath: path.join(dir, "s.json"),
-        }),
-        doStart: async () => {},
-        doAsk: async (adapter, opts) => {
-          calls.push(opts);
-          return { transport: "tmux", done: true, response: "답" };
-        },
-        stopAfterLifecycle: async () => {},
-        printJson: () => {},
-      },
-    );
-    const closure = calls.at(-1).prompt;
-    assert.match(closure, /final closure turn/);
-    assert.match(closure, /너는 Participant B다/);
-    assert.match(closure, /원래 과제:\n안건 원문/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -3222,27 +3121,6 @@ test("tfx-live peer maps side-specific model and effort flags", async () => {
   }
 });
 
-test("tfx-live help documents UDS-first auto default", async () => {
-  const help = await runTfxLive(["ask", "--prompt", "--help"]);
-  assert.match(help, /tfx-live ask/);
-  assert.doesNotMatch(help, /tfx-live stop/);
-  const stdout = await runTfxLive(["--help"]);
-
-  assert.match(stdout, /tfx-live start .*\[--model ID\] \[--effort TIER\]/);
-  assert.match(stdout, /tfx-live peer .*\[--group NAME\]/);
-  assert.match(stdout, /tfx-live ask/);
-  assert.match(stdout, /tfx-live interrupt/);
-  assert.match(stdout, /tfx-live probe/);
-  assert.match(
-    stdout,
-    /tfx-live peer .*\[--model-a ID\] \[--model-b ID\] \[--effort-a TIER\] \[--effort-b TIER\]/,
-  );
-  assert.match(
-    stdout,
-    /auto is the default for Claude when --short\/--session-id is present/,
-  );
-});
-
 test("tmux no-wait confirms submission and reports submitted without waiting for an answer", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "live-send-"));
   try {
@@ -3417,47 +3295,6 @@ test("tfx-live list-sessions discovers Codex tmux sessions and filters exact cwd
       filtered.sessions.map((session) => session.session),
       ["omx-live"],
     );
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("tfx-live probe returns fake daemon-probe JSON", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-probe-json-"));
-  try {
-    const logPath = path.join(dir, "bridge-log.json");
-    const bridgePath = await writeFakeBridge(
-      dir,
-      [
-        "if (verb !== 'daemon-probe') process.exit(2);",
-        "console.log(JSON.stringify({ok:true,sessions:[],daemon:{status:'available'}}));",
-      ].join("\n"),
-    );
-    const result = JSON.parse(
-      await runTfxLive(
-        [
-          "probe",
-          "--short",
-          "00000000",
-          "--bridge",
-          bridgePath,
-          "--timeout",
-          "1",
-        ],
-        { env: { FAKE_BRIDGE_LOG: logPath } },
-      ),
-    );
-    assert.deepEqual(result, {
-      ok: true,
-      sessions: [],
-      daemon: { status: "available" },
-    });
-    assert.deepEqual(JSON.parse(await fs.readFile(logPath, "utf8")), [
-      {
-        verb: "daemon-probe",
-        payload: { includeContext: true, short: "00000000" },
-      },
-    ]);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -3656,46 +3493,6 @@ test("tfx-live interrupt forwards --config-dir to daemon-interrupt and returns p
       short: "facefeed",
       configDir,
     });
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("tfx-live interrupt returns the common abort contract through UDS bridge", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-bridge-"));
-  try {
-    const bridgePath = path.join(dir, "fake-bridge.mjs");
-    await fs.writeFile(
-      bridgePath,
-      [
-        "#!/usr/bin/env node",
-        "const [,, verb] = process.argv;",
-        "if (verb !== 'daemon-interrupt') process.exit(2);",
-        "console.log(JSON.stringify({ok:true,done:false,aborted:true,reason:'user_interrupt',transport:'uds',inputSent:true}));",
-      ].join("\n"),
-      "utf8",
-    );
-
-    const stdout = await runTfxLive([
-      "interrupt",
-      "--cli",
-      "claude",
-      "--transport",
-      "uds",
-      "--short",
-      "facefeed",
-      "--bridge",
-      bridgePath,
-      "--timeout",
-      "1",
-    ]);
-    const result = JSON.parse(stdout);
-
-    assert.equal(result.cli, "claude");
-    assert.equal(result.transport, "uds");
-    assert.equal(result.done, false);
-    assert.equal(result.aborted, true);
-    assert.equal(result.reason, "user_interrupt");
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

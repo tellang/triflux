@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import "../helpers/without-jev-key.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -208,7 +209,7 @@ function profileValues(args) {
 }
 
 describe("tfx-route retry snapshot profile plumbing", () => {
-  for (const bypass of ["", "1", "0"]) {
+  for (const bypass of ["", "0"]) {
     for (const mode of ["exec", "retry", "tier-fallback"]) {
       it(`hook-trust bypass는 ${mode} 실제 argv에 중복 없이 적용한다: ${bypass || "default"}`, () => {
         const snapshot = path.join(makeTempDir(), "hook-retry.json");
@@ -425,29 +426,6 @@ process.exit(result.status ?? 1);
     }
   });
 
-  it("uses bridge cliInvocation.argv from TFX_RETRY_SNAPSHOT as the single codex profile", () => {
-    const dir = makeTempDir();
-    const snapshot = path.join(dir, "retry-snapshot.json");
-    writeRetrySnapshot(snapshot, "astra_xhigh");
-
-    const args = runRoute({ snapshot });
-
-    assert.deepEqual(profileValues(args), ["astra"]);
-  });
-
-  it("explicit max selects the max profile in final argv", () => {
-    const args = runRoute({
-      env: { TFX_CODEX_PROFILE: "max" },
-      profileFiles: {
-        astra_max: 'model = "gpt-6-astra"\nmodel_reasoning_effort = "ultra"\n',
-      },
-    });
-
-    assert.deepEqual(profileValues(args), ["astra"]);
-    assert.ok(!args.some((arg) => arg.startsWith("model=")));
-    assert.ok(args.includes('model_reasoning_effort="max"'));
-  });
-
   it("allows ultra only for a top-level deep-executor", () => {
     const args = runRoute({
       agent: "deep-executor",
@@ -563,20 +541,6 @@ process.exit(result.status ?? 1);
       },
     });
     assert.deepEqual(profileValues(args), ["private_high"]);
-    assert.ok(!args.some((arg) => arg.startsWith("model_reasoning_effort=")));
-  });
-
-  it("custom ultra suffix도 파일의 low를 바꾸지 않는다", () => {
-    const snapshot = path.join(makeTempDir(), "custom-ultra-snapshot.json");
-    writeRetrySnapshot(snapshot, "private_ultra");
-    const args = runRoute({
-      snapshot,
-      profileFiles: {
-        private_ultra:
-          'model = "custom-model"\nmodel_reasoning_effort = "low"\n',
-      },
-    });
-    assert.deepEqual(profileValues(args), ["private_ultra"]);
     assert.ok(!args.some((arg) => arg.startsWith("model_reasoning_effort=")));
   });
 

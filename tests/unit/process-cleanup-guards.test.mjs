@@ -100,20 +100,25 @@ async function runCleanup(mode) {
     stdio: "ignore",
     env: { ...process.env, CLEANUP_FNS, DIR: dir, MODE: mode },
   });
-  await new Promise((resolve) => child.on("exit", resolve));
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  const read = (name) => Number(readFileSync(path.join(dir, name), "utf8"));
-  const sibling = read("sibling");
-  const result = {
-    reached: existsSync(path.join(dir, "after")),
-    siblingAlive: isAlive(sibling),
-    workerAlive: mode === "foreign" ? null : await staysAlive(read("worker")),
-  };
-  for (const pid of [sibling, mode === "foreign" ? 0 : read("worker")]) {
-    if (pid && isAlive(pid)) process.kill(pid, "SIGKILL");
+  try {
+    await new Promise((resolve) => child.on("exit", resolve));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const read = (name) => Number(readFileSync(path.join(dir, name), "utf8"));
+    const sibling = read("sibling");
+    const result = {
+      reached: existsSync(path.join(dir, "after")),
+      siblingAlive: isAlive(sibling),
+      workerAlive: mode === "foreign" ? null : await staysAlive(read("worker")),
+    };
+    return result;
+  } finally {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // 그룹에 남은 프로세스가 없으면 kill 이 실패한다.
+    }
+    rmSync(dir, { recursive: true, force: true });
   }
-  rmSync(dir, { recursive: true, force: true });
-  return result;
 }
 
 describe("#548 cleanup_workers", { skip: process.platform === "win32" }, () => {

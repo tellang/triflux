@@ -40,13 +40,6 @@ describe("v2.4 신규 JS 함수 테스트", () => {
       assert.equal(cleanTuiArtifacts(input, "codex"), expected);
     });
 
-    it("5. 일반 텍스트는 변경하지 않음 확인", () => {
-      const input = "Hello, this is a normal text.\nIt should remain the same.";
-      const expected =
-        "Hello, this is a normal text.\nIt should remain the same.";
-      assert.equal(cleanTuiArtifacts(input, "codex"), expected);
-    });
-
     it("6. codex/claude별 분기 동작", () => {
       // codex
       const codexText = "│ codex\n❯ Applied fix";

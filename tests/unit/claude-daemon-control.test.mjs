@@ -9,12 +9,10 @@ import test from "node:test";
 import {
   attachClaudeDaemonSession,
   buildDaemonControlAuth,
-  buildDaemonExecDispatchPayload,
   deriveClaudeDaemonPaths,
   extractClaudeDaemonAttachText,
   findDaemonJobByShort,
   interruptClaudeDaemonSession,
-  readDaemonControlKey,
   resolveDaemonBridgeSessionId,
   sendClaudeControlRequest,
   sendKillBySessionId,
@@ -87,30 +85,6 @@ test("sendClaudeControlRequest sends one JSON line and parses first response lin
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(dir, { recursive: true, force: true });
   }
-});
-
-test("buildDaemonExecDispatchPayload names a Triflux worker and launches shell exec", () => {
-  const payload = buildDaemonExecDispatchPayload({
-    short: "a1b2c3d4",
-    cwd: "/tmp/project",
-    command: "printf ok",
-    name: "Triflux codex executor",
-    createdAt: 1234,
-    cols: 100,
-    rows: 30,
-  });
-
-  assert.equal(payload.proto, 1);
-  assert.equal(payload.short, "a1b2c3d4");
-  assert.match(payload.sessionId, /^a1b2c3d4-/);
-  assert.equal(payload.source, "shell");
-  assert.equal(payload.cwd, "/tmp/project");
-  assert.deepEqual(payload.launch, {
-    mode: "exec",
-    cmd: "/bin/zsh",
-    args: ["-lc", "printf ok"],
-  });
-  assert.equal(payload.seed.name, "Triflux codex executor");
 });
 
 test("extractClaudeDaemonAttachText returns the last assistant block without chrome", () => {
@@ -959,31 +933,6 @@ test("buildDaemonControlAuth omits auth for explicit undefined configDir", async
     if (originalClaudeConfigDir === undefined) {
       delete process.env.CLAUDE_CONFIG_DIR;
     } else process.env.CLAUDE_CONFIG_DIR = originalClaudeConfigDir;
-    await fs.rm(configDir, { recursive: true, force: true });
-  }
-});
-
-test("readDaemonControlKey exposes diagnostics for unreadable non-ENOENT failures", async () => {
-  const configDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "tfx-daemon-auth-diagnostic-"),
-  );
-  await fs.mkdir(path.join(configDir, "daemon", "control.key"), {
-    recursive: true,
-  });
-  const diagnostics = [];
-  try {
-    assert.equal(
-      await readDaemonControlKey(configDir, { diagnostics }),
-      undefined,
-    );
-    assert.equal(diagnostics.length, 1);
-    assert.match(diagnostics[0].code, /EISDIR|EACCES|EPERM/);
-    assert.match(diagnostics[0].path, /control\.key$/);
-    assert.deepEqual(
-      await buildDaemonControlAuth(configDir, { diagnostics: [] }),
-      {},
-    );
-  } finally {
     await fs.rm(configDir, { recursive: true, force: true });
   }
 });

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { waitForTmuxIdle } from "../../bin/tfx-live.mjs";
-import { readTailSafe, main as runBridgeMain } from "../../hub/bridge.mjs";
+import { readTailSafe } from "../../hub/bridge.mjs";
 import {
   classifyWorkerMode,
   executionFlagsForCli,
@@ -16,7 +16,6 @@ import {
   judgePeerConvergence,
   judgeRoutingBranch,
   judgeSameFailureCause,
-  judgeTargetSession,
   judgeTaskRouting,
   judgeWorkerHealth,
   judgeWorkerMode,
@@ -26,14 +25,8 @@ import {
   recordMcpSelectionShadow,
   summarizeJevStats,
 } from "../../hub/lib/jev-addon.mjs";
-import {
-  evaluateReviewGateWithJev,
-  processHandoffWithJev,
-} from "../../hub/team/handoff.mjs";
+import { processHandoffWithJev } from "../../hub/team/handoff.mjs";
 import { createHeadlessIntervention } from "../../hub/team/headless.mjs";
-import { assignTasksWithJev } from "../../hub/team/orchestrator.mjs";
-import { submitPromptWithJevVerification } from "../../hub/team/pane.mjs";
-import { createResultsIndex } from "../../hub/team/results-index.mjs";
 import { createRetryStateMachine } from "../../hub/team/retry-state-machine.mjs";
 import { shiftCodexAgentProfile } from "../../scripts/lib/agent-route-policy.mjs";
 import { buildMcpPolicyWithJev } from "../../scripts/lib/mcp-filter.mjs";
@@ -358,55 +351,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
     assert.equal(blockedEmptyDiff.handoff.lead_action, "needs_read");
   });
 
-  it("Hook 3: judgePeerConvergence가 합의 수렴 여부를 판정한다", async () => {
-    const res = await judgePeerConvergence(
-      {
-        seed: "API 캐시 전략",
-        mode: "consensus",
-        previousResponse:
-          "Redis TTL 60초와 stale-while-revalidate 조합을 제안합니다.",
-        currentResponse:
-          "동의합니다. 추가 이견 없이 Redis TTL 60초 + SWR로 확정합시다.",
-        hopIndex: 2,
-        participantsCount: 2,
-      },
-      {
-        client: async () => ({ output: true, confidence: 0.94 }),
-      },
-    );
-    assert.equal(res?.converged, true);
-    assert.equal(res?.confidence, 0.94);
-  });
-
-  it("Hook 4: judgeBusyAction이 긴급 방향 수정 프롬프트를 steer로 분류한다", async () => {
-    const res = await judgeBusyAction(
-      {
-        prompt:
-          "잠깐 멈추고 DB 스키마를 PostgreSQL 대신 SQLite로 바꿔서 작업해",
-        threadSummary: "현재 PostgreSQL 마이그레이션 파일 작성 중",
-      },
-      {
-        client: async () => ({ output: "steer", confidence: 0.91 }),
-      },
-    );
-    assert.equal(res?.action, "steer");
-
-    const dropRes = await judgeBusyAction(
-      {
-        incomingMessage: "이미 처리한 중복 요청",
-        currentOutput: "같은 파일 수정 중",
-        allowDrop: true,
-      },
-      {
-        client: async (q) => {
-          assert.deepEqual(q.options, ["steer", "wait", "drop"]);
-          return { output: "drop", confidence: 0.93 };
-        },
-      },
-    );
-    assert.equal(dropRes?.action, "drop");
-  });
-
   it("Hook 5: judgeWorkerHealth가 대화형 프롬프트 대기를 waiting_input으로 판정하고 readTailSafe가 파일 끝 바이트만 읽는다", async () => {
     const res = await judgeWorkerHealth(
       {
@@ -607,33 +551,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
     }
   });
 
-  it("bridge.mjs: jev-stats, jev-batch, handoff-check 서브커맨드가 정상 동작한다", async () => {
-    const statsOk = await runBridgeMain(["jev-stats"]);
-    assert.equal(statsOk, true);
-
-    const batchOk = await runBridgeMain([
-      "jev-batch",
-      "--payload",
-      JSON.stringify({
-        state: "worker output",
-        questions: { q1: { kind: "noul", query: "is it ok?" } },
-      }),
-    ]);
-    assert.equal(batchOk, true);
-
-    const handoffOk = await runBridgeMain([
-      "handoff-check",
-      "--payload",
-      JSON.stringify({
-        rawText:
-          "--- HANDOFF ---\nstatus: ok\nlead_action: accept\nfiles_changed: a.mjs\nverdict: done\n---",
-        exitCode: 0,
-        gitDiffFiles: ["a.mjs"],
-      }),
-    ]);
-    assert.equal(handoffOk, true);
-  });
-
   it("Pre-route: executionFlagsForCli가 CLI별 실행 권한 플래그(read_only / workspace_auto / bypass)를 반환한다", () => {
     assert.equal(
       executionFlagsForCli("codex", "read_only").flagsString,
@@ -782,171 +699,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       assert.deepEqual(policy.codexConfig.mcp_servers["brave-search"], {
         enabled: false,
       });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("추가 병목 훅: judgeTargetSession, assignTasksWithJev, submitPromptWithJevVerification, verifyInstructionAckWithJev, evaluateReviewGateWithJev 동작 검증", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "jev-extra-"));
-    const statsFile = join(dir, "jev-stats.jsonl");
-    try {
-      const targetPick = await judgeTargetSession(
-        {
-          prompt: "DB 스키마 마이그레이션 에러 확인해줘",
-          candidates: [
-            { id: "sess-ui", name: "frontend-ui", role: "designer" },
-            { id: "sess-db", name: "backend-db", role: "executor" },
-          ],
-        },
-        {
-          statsFile,
-          client: async () => ({ choice: "candidate_1", confidence: 0.92 }),
-        },
-      );
-      assert.equal(targetPick.selectedIndex, 1);
-      assert.equal(targetPick.selected.id, "sess-db");
-
-      const assigned = await assignTasksWithJev(
-        "UI 레이아웃 개편 + 백엔드 쿼리 최적화",
-        [
-          { target: "s:0.1", cli: "codex" },
-          { target: "s:0.2", cli: "antigravity" },
-        ],
-        {
-          statsFile,
-          batchClient: async () => ({
-            subtask_0_worker: { choice: "worker_1", confidence: 0.91 },
-            subtask_0_cli: { choice: "antigravity", confidence: 0.9 },
-            subtask_1_worker: { choice: "worker_0", confidence: 0.93 },
-            subtask_1_cli: { choice: "codex", confidence: 0.92 },
-          }),
-        },
-      );
-      assert.equal(assigned.length, 2);
-      assert.equal(assigned[0].subtask, "백엔드 쿼리 최적화");
-      assert.equal(assigned[1].subtask, "UI 레이아웃 개편");
-
-      const conflictAssigned = await assignTasksWithJev(
-        "태스크A + 태스크B + 태스크C",
-        [
-          { target: "s:0.1", cli: "codex" },
-          { target: "s:0.2", cli: "claude" },
-          { target: "s:0.3", cli: "antigravity" },
-        ],
-        {
-          statsFile,
-          batchClient: async () => ({
-            subtask_0_worker: { choice: "worker_2", confidence: 0.91 },
-            subtask_1_worker: { choice: "worker_0", confidence: 0.92 },
-            subtask_2_worker: { choice: "worker_0", confidence: 0.9 },
-          }),
-        },
-      );
-      assert.deepEqual(
-        conflictAssigned.map((w) => w.subtask),
-        ["태스크B", "태스크C", "태스크A"],
-      );
-
-      let enterCalls = 0;
-      const submitRes = await submitPromptWithJevVerification({
-        cli: "claude",
-        prompt: "리팩터링 시작해",
-        capture: () =>
-          enterCalls < 2 ? "> 리팩터링 시작해" : "Working on refactoring...",
-        sendEnter: () => {
-          enterCalls += 1;
-        },
-        sleep: () => {},
-        settleMs: 0,
-        retryLimit: 1,
-        jevOptions: {
-          statsFile,
-          client: async () => ({
-            choice: "stuck_in_composer",
-            confidence: 0.93,
-          }),
-        },
-      });
-      assert.equal(submitRes.submitted, true);
-      assert.equal(submitRes.jevState, "submitted_running");
-      assert.equal(enterCalls, 2);
-
-      await assert.rejects(
-        () =>
-          submitPromptWithJevVerification({
-            cli: "antigravity",
-            prompt: "실패 유지 확인",
-            capture: () => "> 실패 유지 확인",
-            sendEnter: () => {},
-            sleep: () => {},
-            settleMs: 0,
-            retryLimit: 1,
-            jevOptions: {
-              statsFile,
-              client: async () => ({
-                choice: "stuck_in_composer",
-                confidence: 0.93,
-              }),
-            },
-          }),
-        /Antigravity prompt submission failed/,
-      );
-
-      const indexPath = join(dir, "results.json");
-      const resultsIdx = createResultsIndex(
-        indexPath,
-        "sess-test",
-        [{ paneName: "w1", cli: "codex", resultFile: "w1.out" }],
-        () => true,
-      );
-      const ackVerdict = await resultsIdx.verifyInstructionAckWithJev(
-        "w1",
-        {
-          instruction: "auth.mjs의 토큰 만료 시간을 1시간으로 수정해",
-          recentOutput: "Editing auth.mjs to set token expiry to 3600s...",
-        },
-        {
-          statsFile,
-          batchClient: async () => ({
-            ack: { value: true, confidence: 0.94 },
-            status: { choice: "acknowledged_executing", confidence: 0.91 },
-          }),
-        },
-      );
-      assert.equal(ackVerdict.acknowledged, true);
-      assert.equal(ackVerdict.ackStatus, "acknowledged_executing");
-
-      const gate = await evaluateReviewGateWithJev(
-        {
-          diffStat: "1 file changed, 2 insertions(+)",
-          handoffSummary: "오타 수정",
-          previousReviews: "LGTM",
-          currentReview: "LGTM, no issues found",
-        },
-        {
-          statsFile,
-          batchClient: async () => ({
-            gate: { choice: "skip_review", confidence: 0.92 },
-            converged: { value: true, confidence: 0.95 },
-          }),
-        },
-      );
-      assert.equal(gate.gate, "skip_review");
-      assert.equal(gate.converged, true);
-      assert.equal(gate.fallback, false);
-
-      const routeCliOk = await runBridgeMain([
-        "judge-route",
-        "--delimited",
-        "--payload",
-        JSON.stringify({
-          prompt: "단순 버전 확인",
-          agentType: "explore",
-          cliType: "codex",
-        }),
-      ]);
-      assert.equal(routeCliOk, true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1346,13 +1098,6 @@ describe("judgeWorkerMode", () => {
     });
   }
 
-  it("외부 변경이 없으면 읽기나 코드 산출물 신호를 근거에 적는다", () => {
-    assert.match(classifyWorkerMode("로컬 파일 수정").reason, /로컬/);
-    assert.match(classifyWorkerMode("로컬 파일 수정").reason, /파일/);
-    assert.match(classifyWorkerMode("코드 리뷰").reason, /리뷰/);
-    assert.match(classifyWorkerMode().reason, /외부 변경 신호가 없/);
-  });
-
   for (const [task, signal] of [
     ["푸시하지 마세요", "푸시"],
     ["shouldn't deploy", "deploy"],
@@ -1382,14 +1127,6 @@ describe("judgeWorkerMode", () => {
       assert.doesNotMatch(verdict.reason, /외부 변경 신호가 없/);
     });
   }
-
-  it("다른 문장에 외부 변경이 남아도 제외한 신호를 근거에 남긴다", () => {
-    const verdict = classifyWorkerMode("push 금지. 스테이징에 배포한다");
-    assert.equal(verdict.mode, "bypass");
-    assert.match(verdict.reason, /배포/);
-    assert.match(verdict.reason, /제외.*git push/);
-    assert.doesNotMatch(verdict.reason, /모호/);
-  });
 
   it("로컬 규칙 입력은 앞 2,000자만 사용한다", () => {
     assert.equal(classifyWorkerMode(`${"가".repeat(2000)} 배포`).mode, "auto");

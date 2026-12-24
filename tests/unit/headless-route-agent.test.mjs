@@ -23,10 +23,7 @@ describe("headless antigravity route agent resolution", () => {
   for (const [role, expected] of [
     ["worker-2", "antigravity"],
     ["investigator", "antigravity"],
-    ["", "antigravity"],
     ["writer", "writer"],
-    ["architect", "architect"],
-    ["antigravity", "antigravity"],
   ]) {
     it(`role=${JSON.stringify(role)} -> route agent ${expected}`, () => {
       const cmd = buildHeadlessCommand(

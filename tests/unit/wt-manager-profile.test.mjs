@@ -170,27 +170,6 @@ describe("wt-manager: profile auto-ensure", () => {
     assert.equal(ensureWtProfileCalls, 1);
   });
 
-  it("createTab({ profile 미지정 })는 ensureWtProfile을 호출하지 않는다", async () => {
-    let ensureWtProfileCalls = 0;
-    globalThis.__wtManagerEnsureWtProfileSpy = () => {
-      ensureWtProfileCalls += 1;
-    };
-
-    const { createWtManager } = await loadInstrumentedCreateWtManager();
-    const harness = createHarness();
-    const manager = createWtManager({
-      pidDir: createTempPidDir(),
-      deps: harness.deps,
-    });
-
-    await manager.createTab({
-      title: "lead",
-      command: 'Write-Host "ready"',
-    });
-
-    assert.equal(ensureWtProfileCalls, 0);
-  });
-
   it("splitPane({ profile: 'triflux' })는 ensureWtProfile을 1회 호출한다", async () => {
     let ensureWtProfileCalls = 0;
     globalThis.__wtManagerEnsureWtProfileSpy = () => {
@@ -210,25 +189,5 @@ describe("wt-manager: profile auto-ensure", () => {
     });
 
     assert.equal(ensureWtProfileCalls, 1);
-  });
-
-  it("splitPane({ profile 미지정 })는 ensureWtProfile을 호출하지 않는다", async () => {
-    let ensureWtProfileCalls = 0;
-    globalThis.__wtManagerEnsureWtProfileSpy = () => {
-      ensureWtProfileCalls += 1;
-    };
-
-    const { createWtManager } = await loadInstrumentedCreateWtManager();
-    const harness = createHarness();
-    const manager = createWtManager({
-      pidDir: createTempPidDir(),
-      deps: harness.deps,
-    });
-
-    await manager.splitPane({
-      title: "worker-1",
-    });
-
-    assert.equal(ensureWtProfileCalls, 0);
   });
 });

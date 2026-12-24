@@ -298,9 +298,14 @@ describe("release governance scripts", () => {
       new URL("../../.github/workflows/npm-publish.yml", import.meta.url),
       "utf8",
     );
-    assert.match(npmPublishWorkflow, /npm view "\$name@\$version" version/);
+    assert.equal(
+      (npmPublishWorkflow.match(/npm view "\$name@\$version" version/g) || [])
+        .length,
+      3,
+    );
     assert.doesNotMatch(npmPublishWorkflow, /NPM_TOKEN|NODE_AUTH_TOKEN/);
-    assert.match(npmPublishWorkflow, /id-token:\s*write/);
+    // 주석에도 같은 문구가 있어 permissions 의 키만 본다.
+    assert.match(npmPublishWorkflow, /^ {2}id-token:\s*write/m);
     assert.match(npmPublishWorkflow, /workflow_dispatch:\s+inputs:\s+npm_tag:/);
     assert.equal(
       (

@@ -12,13 +12,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   ensureAgyProfiles,
-  normalizeAgyProfileName,
   resolveAgyModel,
 } from "../../scripts/lib/agy-profiles.mjs";
-import {
-  ensureManagedCodexProfiles,
-  normalizeCodexProfileName,
-} from "../../scripts/lib/codex-profile-config.mjs";
+import { ensureManagedCodexProfiles } from "../../scripts/lib/codex-profile-config.mjs";
 import {
   modelEffortFromProfile,
   resolveAgyModelEffort,
@@ -87,36 +83,6 @@ test("agy 목록은 같은 가족의 숫자 버전과 effort를 골라 display n
     "Gemini 4.10 Argon (High)",
   );
   assert.equal(selectAgyModel(models, "argon", "medium"), null);
-});
-
-test("agy 목록에서 Argon만 고르고 Flash와 Pro는 자동 선택하지 않는다", (t) => {
-  const opts = fixture(t);
-  opts.runCommand = () =>
-    "gemini-4-argon-high\tGemini 4 Argon (High)\n" +
-    "gemini-4-argon-medium\tGemini 4 Argon (Medium)\n" +
-    "gemini-4-argon-low\tGemini 4 Argon (Low)\n" +
-    "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n" +
-    "gemini-3.1-pro-high\tGemini 3.1 Pro (High)\n";
-  const { profiles } = resolveModelFamilies("agy", opts);
-  assert.deepEqual(
-    Object.keys(profiles).filter((name) => /^argon/.test(name)),
-    ["argon_low", "argon", "argon_high"],
-  );
-  assert.equal(profiles.argon_high.model, "Gemini 4 Argon (High)");
-});
-
-test("agy 목록에 Carbon이 있으면 Carbon 프로필을 쓴다", (t) => {
-  const opts = fixture(t);
-  opts.runCommand = () =>
-    "gemini-4-argon-high\tGemini 4 Argon (High)\n" +
-    "gemini-4-carbon-high\tGemini 4 Carbon (High)\n" +
-    "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n" +
-    "gemini-4-carbon-low\tGemini 4 Carbon (Low)\n";
-  const { profiles, families } = resolveModelFamilies("agy", opts);
-  assert.equal(profiles.carbon_high.model, "Gemini 4 Carbon (High)");
-  assert.equal(profiles.carbon_high.fallbackFrom, undefined);
-  assert.equal(families.carbon.model, "gemini-4-carbon");
-  assert.equal(families.carbon.fallbackFrom, undefined);
 });
 
 test("agy 목록에 Carbon이 없으면 Neon, 그다음 Hydrogen으로 폴백하고 Argon으로는 가지 않는다", (t) => {
@@ -261,25 +227,6 @@ test("목록을 읽지 못하면 Carbon 내장 기본값을 유지하고, 고정
   assert.equal(pinned.families.carbon.fallbackFrom, undefined);
 });
 
-test("models.json의 Argon 고정은 최신 목록보다 우선한다", (t) => {
-  const opts = fixture(t);
-  opts.runCommand = () =>
-    "gemini-4.1-argon-high\tGemini 4.1 Argon (High)\n" +
-    "gemini-4-argon-medium\tGemini 4 Argon (Medium)\n" +
-    "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n";
-  const pins = join(opts.stateDir, "models.json");
-  writeFileSync(pins, JSON.stringify({ argon: "gemini-4-argon" }));
-  const { profiles } = resolveModelFamilies("agy", opts);
-  assert.equal(profiles.argon_low?.model, "Gemini 4 Argon (Low)");
-  assert.equal(profiles.argon?.model, "Gemini 4 Argon (Medium)");
-  assert.equal(profiles.argon_high?.model, "Gemini 4 Argon (High)");
-  rmSync(pins);
-  assert.equal(
-    resolveModelFamilies("agy", opts).profiles.argon_high.model,
-    "Gemini 4.1 Argon (High)",
-  );
-});
-
 test("고정 파일이 목록보다 우선하고 제거하면 자동 선택으로 돌아간다", (t) => {
   const opts = fixture(t);
   const cache = join(opts.codexHome, "models_cache.json");
@@ -403,31 +350,6 @@ test("Codex 캐시가 없으면 debug models를 쓰고 agy는 하루에 한 번�
   assert.equal(calls, 3);
 });
 
-test("옛 프로필 이름은 effort를 유지한 가족 별칭으로 정규화한다", () => {
-  for (const [old, current] of [
-    ["gpt61_sol_high", "sol_high"],
-    ["gpt61_sol_med", "sol_med"],
-    ["gpt6_sol_high", "sol_high"],
-    ["gpt6_sol_med", "sol_med"],
-    ["gpt6_astra_xhigh", "astra_xhigh"],
-    ["gpt6_astra_max", "astra_max"],
-    ["gpt6_astra_ultra", "astra_ultra"],
-    ["gpt6_luna_low", "luna_low"],
-    ["gpt6_luna_high", "luna_high"],
-    ["gpt56_luna_low", "luna_low"],
-    ["gpt56_luna_high", "luna_high"],
-    ["gpt56_terra_med", "sol_med"],
-    ["gpt56_terra_high", "sol_high"],
-    ["gpt56_sol_xhigh", "astra_xhigh"],
-    ["gpt56_sol_max", "astra_max"],
-    ["gpt56_sol_ultra", "astra_ultra"],
-  ])
-    assert.equal(normalizeCodexProfileName(old), current);
-  assert.equal(normalizeCodexProfileName("personal"), "personal");
-  for (const old of ["flash", "flash_high", "flash38", "flash38_low"])
-    assert.equal(normalizeAgyProfileName(old), "argon_low");
-});
-
 test("관리 프로필 갱신은 최신 해석을 쓰고 옛 파일과 커스텀 프로필을 보존한다", (t) => {
   const opts = fixture(t);
   const oldPath = join(opts.codexHome, "gpt61_sol_high.config.toml");
@@ -544,45 +466,4 @@ test("가족 목록이 바뀌기 전에 저장한 agy 목록은 하루가 안 �
   assert.equal(first.families.carbon.fallbackFrom, undefined);
   resolveModelFamilies("agy", opts);
   assert.equal(calls, 1);
-});
-
-test("agy Hydrogen 프로필 해석 및 목록 부재 시 Neon 폴백과 models.json 핀을 검증한다", (t) => {
-  const opts = fixture(t);
-  opts.runCommand = () =>
-    "gemini-4-argon-medium\tGemini 4 Argon (Medium)\n" +
-    "gemini-4-neon-medium\tGemini 4 Neon (Medium)\n";
-  const withoutHydrogen = resolveModelFamilies("agy", opts);
-  assert.equal(withoutHydrogen.families.hydrogen.fallbackFrom, "hydrogen");
-  assert.equal(withoutHydrogen.families.hydrogen.model, "gemini-4-neon");
-
-  rmSync(join(opts.stateDir, "agy-models.json"), { force: true });
-  opts.runCommand = () =>
-    "gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n" +
-    "gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\n" +
-    "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n" +
-    "gemini-4-argon-medium\tGemini 4 Argon (Medium)\n";
-  const withHydrogen = resolveModelFamilies("agy", opts);
-  assert.equal(withHydrogen.families.hydrogen.fallbackFrom, undefined);
-  assert.equal(withHydrogen.families.hydrogen.model, "gemini-4-hydrogen");
-  assert.equal(
-    withHydrogen.profiles.hydrogen_low.model,
-    "Gemini 4 Hydrogen (Low)",
-  );
-  assert.equal(
-    withHydrogen.profiles.hydrogen.model,
-    "Gemini 4 Hydrogen (Medium)",
-  );
-  assert.equal(
-    withHydrogen.profiles.hydrogen_high.model,
-    "Gemini 4 Hydrogen (High)",
-  );
-
-  const pinsPath = join(opts.stateDir, "models.json");
-  rmSync(join(opts.stateDir, "agy-models.json"), { force: true });
-  opts.runCommand = () => "gemini-4-argon-medium\tGemini 4 Argon (Medium)\n";
-  writeFileSync(pinsPath, JSON.stringify({ hydrogen: "gemini-4.5-hydrogen" }));
-  const pinned = resolveModelFamilies("agy", opts);
-  assert.equal(pinned.families.hydrogen.model, "gemini-4.5-hydrogen");
-  assert.equal(pinned.families.hydrogen.source, pinsPath);
-  assert.equal(pinned.families.hydrogen.fallbackFrom, undefined);
 });

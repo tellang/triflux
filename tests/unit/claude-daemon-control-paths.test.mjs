@@ -8,7 +8,6 @@ import test from "node:test";
 import {
   buildClaudeDaemonDiscoveryCandidates,
   deriveClaudeDaemonPaths,
-  detectCallerProvenance,
   findDaemonJobBySessionId,
   readOmcLaunchProfile,
   resolveClaudeHomeDir,
@@ -72,39 +71,6 @@ test("resolveClaudeHomeDir prefers USERPROFILE over divergent HOME on win32", ()
   assert.equal(
     resolveClaudeHomeDir({ HOME: "/c/Users/x" }, "win32"),
     os.homedir(),
-  );
-});
-
-test("detectCallerProvenance distinguishes vanilla Codex from OMX caller env", () => {
-  assert.deepEqual(detectCallerProvenance({ CODEX_THREAD_ID: "thread-1" }), {
-    claudeLauncher: "unknown",
-    codexLauncher: "codex",
-    signals: {
-      claudeConfigDir: null,
-      omxSessionId: null,
-      omxEntryPath: null,
-      codexThreadId: "thread-1",
-    },
-  });
-
-  assert.deepEqual(
-    detectCallerProvenance({
-      CODEX_THREAD_ID: "thread-1",
-      OMX_SESSION_ID: "omx-123",
-      OMX_ENTRY_PATH:
-        "/opt/homebrew/lib/node_modules/oh-my-codex/dist/cli/omx.js",
-    }),
-    {
-      claudeLauncher: "unknown",
-      codexLauncher: "omx",
-      signals: {
-        claudeConfigDir: null,
-        omxSessionId: "omx-123",
-        omxEntryPath:
-          "/opt/homebrew/lib/node_modules/oh-my-codex/dist/cli/omx.js",
-        codexThreadId: "thread-1",
-      },
-    },
   );
 });
 

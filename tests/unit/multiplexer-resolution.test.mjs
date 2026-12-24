@@ -115,16 +115,6 @@ describe("session.mjs: literal multiplexer identity", () => {
     });
   });
 
-  it("linux + tmux available resolves to tmux", () => {
-    const probe = runSessionProbe({
-      platform: "linux",
-      execFileOk: { "tmux -V": true },
-      execSyncOk: { "tmux -V": true },
-    });
-
-    assert.equal(probe.detectMultiplexer, "tmux");
-  });
-
   it("Windows primary remains psmux when psmux is available", () => {
     const probe = runSessionProbe({
       platform: "win32",

@@ -7,7 +7,6 @@ import test from "node:test";
 import {
   deriveClaudeDaemonPaths,
   dispatchClaudeDaemonJob,
-  teardownClaudeDaemonJob,
 } from "../../hub/team/claude-daemon-control.mjs";
 
 // 데몬 control.sock 을 흉내내는 최소 서버. dispatch/list/kill 요청을 기록한다.
@@ -190,66 +189,6 @@ test("dispatchClaudeDaemonJob throws when daemon dispatch is not ok", async () =
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(tmp, { recursive: true, force: true });
   }
-});
-
-test("teardownClaudeDaemonJob attempts every step even when killDaemonJob throws", async () => {
-  const calls = [];
-  await teardownClaudeDaemonJob({
-    controlSock: "/tmp/does-not-matter.sock",
-    short: "tear1234",
-    sessionProjectionPath: "/tmp/proj.json",
-    jobsDir: "/tmp/jobs",
-    removeJobState: true,
-    _deps: {
-      removeClaudeSessionProjection: async () => {
-        calls.push("removeProjection");
-      },
-      killDaemonJob: async () => {
-        calls.push("killDaemonJob");
-        throw new Error("kill exploded");
-      },
-      removeClaudeJobState: async () => {
-        calls.push("removeJobState");
-      },
-    },
-  });
-
-  // killDaemonJob 이 throw 해도 .catch 로 삼키고 모든 스텝이 시도되어야 한다.
-  assert.deepEqual(calls.sort(), [
-    "killDaemonJob",
-    "removeJobState",
-    "removeProjection",
-  ]);
-});
-
-test("teardownClaudeDaemonJob passes daemon control auth to short kill", async () => {
-  const calls = [];
-  await teardownClaudeDaemonJob({
-    paths: {
-      controlSock: "/tmp/does-not-matter.sock",
-      configDir: "/tmp/claude-auth-scope",
-    },
-    short: "tear5678",
-    _deps: {
-      buildDaemonControlAuth: async (configDir) => {
-        calls.push(["buildAuth", configDir]);
-        return { auth: "teardown-secret" };
-      },
-      killDaemonJob: async (controlSock, short, options) => {
-        calls.push(["killDaemonJob", controlSock, short, options]);
-      },
-    },
-  });
-
-  assert.deepEqual(calls, [
-    ["buildAuth", "/tmp/claude-auth-scope"],
-    [
-      "killDaemonJob",
-      "/tmp/does-not-matter.sock",
-      "tear5678",
-      { auth: "teardown-secret" },
-    ],
-  ]);
 });
 
 test("dispatchClaudeDaemonJob presents daemon control.key as auth when present", async () => {

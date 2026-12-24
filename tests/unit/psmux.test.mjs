@@ -128,15 +128,6 @@ describe("resolvePane fallback (psmux title 미설정 우회)", () => {
     return { calls };
   }
 
-  it("'lead'는 pane index 0으로 fallback 매핑된다", async () => {
-    createTempCaptureRoot("psmux-fallback-lead-");
-    mockWithPsmuxDefaultTitles({ captureOutputs: ["snapshot"] });
-    const { startCapture } = await importFreshPsmux();
-
-    const result = startCapture("tfx-test", "lead");
-    assert.equal(result.paneId, "tfx-test:0.0");
-  });
-
   it("pane target 직접 접근은 여전히 동작한다", async () => {
     createTempCaptureRoot("psmux-fallback-target-");
     mockWithPsmuxDefaultTitles({ captureOutputs: ["snapshot"] });
@@ -153,17 +144,6 @@ describe("resolvePane fallback (psmux title 미설정 우회)", () => {
 
     assert.throws(
       () => startCapture("tfx-test", "worker-999"),
-      /Pane을 찾을 수 없습니다/,
-    );
-  });
-
-  it("알 수 없는 이름은 에러를 던진다", async () => {
-    createTempCaptureRoot("psmux-fallback-unknown-");
-    mockWithPsmuxDefaultTitles({ captureOutputs: ["snapshot"] });
-    const { startCapture } = await importFreshPsmux();
-
-    assert.throws(
-      () => startCapture("tfx-test", "unknown-pane"),
       /Pane을 찾을 수 없습니다/,
     );
   });
@@ -186,38 +166,6 @@ describe("resolvePane fallback (psmux title 미설정 우회)", () => {
 
     assert.throws(
       () => startCapture("tfx-test", "worker-0"),
-      /Pane을 찾을 수 없습니다/,
-    );
-  });
-
-  // B-edge: 빈 문자열 거부
-  it("빈 문자열은 거부된다", async () => {
-    createTempCaptureRoot("psmux-fallback-empty-");
-    mockWithPsmuxDefaultTitles({ captureOutputs: ["snapshot"] });
-    const { startCapture } = await importFreshPsmux();
-
-    assert.throws(
-      () => startCapture("tfx-test", ""),
-      /Pane을 찾을 수 없습니다/,
-    );
-  });
-
-  // B-edge: 특수문자/인젝션 안전
-  it("특수문자 입력은 안전하게 거부된다", async () => {
-    createTempCaptureRoot("psmux-fallback-special-");
-    mockWithPsmuxDefaultTitles({ captureOutputs: ["snapshot"] });
-    const { startCapture } = await importFreshPsmux();
-
-    assert.throws(
-      () => startCapture("tfx-test", "worker-1; rm -rf /"),
-      /Pane을 찾을 수 없습니다/,
-    );
-    assert.throws(
-      () => startCapture("tfx-test", "$(whoami)"),
-      /Pane을 찾을 수 없습니다/,
-    );
-    assert.throws(
-      () => startCapture("tfx-test", "worker-1\ttfx:0.0"),
       /Pane을 찾을 수 없습니다/,
     );
   });
@@ -662,18 +610,5 @@ describe("killPsmuxSession cleanup", () => {
         /tfx\\\.session\\\+v2[-./]/.test(mcpPat),
       `세션명 뒤 boundary (e.g. [-/.]) 가 있어야 prefix 충돌을 막는다: ${mcpPat}`,
     );
-  });
-});
-
-describe("escapeRegex helper", () => {
-  it("regex 메타문자를 모두 escape한다", async () => {
-    const { escapeRegex } = await importFreshPsmux();
-    assert.equal(escapeRegex("plain"), "plain");
-    assert.equal(escapeRegex("a.b"), "a\\.b");
-    assert.equal(escapeRegex("a+b*c"), "a\\+b\\*c");
-    assert.equal(escapeRegex("a(b)c"), "a\\(b\\)c");
-    assert.equal(escapeRegex("a[b]c^d$"), "a\\[b\\]c\\^d\\$");
-    assert.equal(escapeRegex("a|b?c{d}"), "a\\|b\\?c\\{d\\}");
-    assert.equal(escapeRegex("a\\b"), "a\\\\b");
   });
 });

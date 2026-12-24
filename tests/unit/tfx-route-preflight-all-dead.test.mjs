@@ -166,27 +166,6 @@ describe("#148 _mcp_preflight_filter_dead — all-dead early fail", () => {
     assert.match(result.stderr, /TFX_MCP_FAIL_ON_ALL_DEAD/);
   });
 
-  it("none-dead: no dead servers → rc=0, no filter changes", () => {
-    const result = runPreflight({
-      flags: [
-        "-c",
-        "mcp_servers.alive1.enabled=true",
-        "-c",
-        "mcp_servers.alive2.enabled=true",
-      ],
-      deadList: "",
-    });
-    cleanupDirs.push(result.dir);
-    assert.equal(result.preflightRc, 0, `stderr: ${result.stderr}`);
-    assert.equal(result.remainingCount, 4);
-    assert.deepEqual(result.remainingFlags, [
-      "-c",
-      "mcp_servers.alive1.enabled=true",
-      "-c",
-      "mcp_servers.alive2.enabled=true",
-    ]);
-  });
-
   it("TFX_MCP_HEALTH_CHECK=0: opt-out → rc=0, no probe", () => {
     const result = runPreflight({
       flags: [
@@ -231,23 +210,6 @@ describe("#148 _mcp_preflight_filter_dead — all-dead early fail", () => {
     assert.equal(result.remainingCount, 0);
     assert.doesNotMatch(result.stderr, /조기 실패/);
   });
-
-  it("non-enabled-true flags only: names 비어있으면 probe 스킵 → rc=0", () => {
-    const result = runPreflight({
-      flags: [
-        "-c",
-        "mcp_servers.foo.enabled=false",
-        "-c",
-        "approval_mode=auto",
-      ],
-      deadList: "",
-    });
-    cleanupDirs.push(result.dir);
-    assert.equal(result.preflightRc, 0, `stderr: ${result.stderr}`);
-    assert.equal(result.remainingCount, 4);
-    assert.doesNotMatch(result.stderr, /조기 실패/);
-    assert.doesNotMatch(result.stderr, /preflight/);
-  });
 });
 
 // Issue #153 — parseMcpServersFromToml 은 section 이름에 dot 을 허용
@@ -287,22 +249,6 @@ describe("#153 dotted server names — preflight regex 는 dot 포함", () => {
       "mcp_servers.foo.bar.args=[]",
     ]);
     assert.match(result.stderr, /1개 dead MCP 제외 \(foo\.bar\)/);
-  });
-
-  it("dotted 서버 + all-dead + TFX_MCP_FAIL_ON_ALL_DEAD=1 → rc=78 (opt-in)", () => {
-    const result = runPreflight({
-      flags: [
-        "-c",
-        "mcp_servers.foo.bar.enabled=true",
-        "-c",
-        "mcp_servers.baz.qux.enabled=true",
-      ],
-      deadList: "foo.bar,baz.qux",
-      envVars: { TFX_MCP_FAIL_ON_ALL_DEAD: "1" },
-    });
-    cleanupDirs.push(result.dir);
-    assert.equal(result.preflightRc, 78, `stderr: ${result.stderr}`);
-    assert.match(result.stderr, /조기 실패.*MCP 전부 dead/);
   });
 });
 

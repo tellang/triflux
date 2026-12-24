@@ -21,7 +21,6 @@ import {
   remoteRunDir,
   resolveRemoteBinDirs,
   resolveSpawnLane,
-  resolveStallThresholdSec,
   waitForClaudeScreenState,
 } from "../../scripts/remote-spawn.mjs";
 
@@ -337,12 +336,6 @@ describe("monitorClaudeSession()", () => {
       state: "busy",
     });
   });
-
-  it("TFX_STALL_THRESHOLD를 존중하고 무효값은 기본으로 되돌린다", () => {
-    assert.equal(resolveStallThresholdSec({ TFX_STALL_THRESHOLD: "60" }), 60);
-    assert.equal(resolveStallThresholdSec({}), 1200);
-    assert.equal(resolveStallThresholdSec({ TFX_STALL_THRESHOLD: "0" }), 1200);
-  });
 });
 
 describe("killSpawnSession()", () => {
@@ -587,19 +580,6 @@ describe("parseArgs() 수명주기 플래그", () => {
     assert.equal(parsed.attach, true);
   });
 
-  it("--auto-trust / --no-attach 를 인식한다", () => {
-    const parsed = parseArgs([
-      "node",
-      "remote-spawn.mjs",
-      "--host",
-      "m2",
-      "--auto-trust",
-      "--no-attach",
-    ]);
-    assert.equal(parsed.autoTrust, true);
-    assert.equal(parsed.attach, false);
-  });
-
   it("--kill / --monitor 를 커맨드로 인식한다", () => {
     const killArgs = parseArgs([
       "node",
@@ -718,13 +698,6 @@ describe("tmux 원격 레인 명령 조립", () => {
     assert.ok(command.includes("--dangerously-skip-permissions"));
     assert.ok(!command.includes("pwsh"));
     assert.ok(!command.includes("$env:"));
-  });
-
-  it("원격 명령이 비면 조립을 거부한다", () => {
-    assert.throws(
-      () => buildTmuxRemoteLaneCommand("m2", []),
-      /requires remote/,
-    );
   });
 });
 

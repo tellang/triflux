@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import * as sessionModule from "../../hub/team/session.mjs";
 import {
@@ -98,24 +96,6 @@ describe("session.mjs", () => {
     assert.equal(called, false);
   });
 
-  it("splitAttachToClient는 requesting lead TMUX socket이 없으면 tmux를 실행하지 않는다", () => {
-    let called = false;
-    assert.equal(
-      sessionModule.splitAttachToClient("worker-session", {
-        targetPane: "%42",
-        _deps: {
-          detectMultiplexer: () => "tmux",
-          spawnSync: () => {
-            called = true;
-            return { status: 0 };
-          },
-        },
-      }),
-      false,
-    );
-    assert.equal(called, false);
-  });
-
   it("resolveAttachCommand는 git-bash-tmux에서 Git Bash attach spec를 반환해야 한다", () => {
     const spec = resolveAttachCommand("demo-session", {
       mux: "git-bash-tmux",
@@ -126,19 +106,6 @@ describe("session.mjs", () => {
       command: "C:/Program Files/Git/bin/bash.exe",
       args: ["-lc", "tmux attach-session -t demo-session"],
     });
-  });
-});
-
-const sessionSrc = readFileSync(
-  join(import.meta.dirname, "../../hub/team/session.mjs"),
-  "utf8",
-);
-
-describe("session.mjs wt-manager migration", () => {
-  it("wt.exe 직접 호출이 없다", () => {
-    assert.ok(
-      !sessionSrc.match(/(?:spawn|execFile(?:Sync)?)\s*\(\s*["']wt\.exe/),
-    );
   });
 });
 

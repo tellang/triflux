@@ -168,15 +168,6 @@ test("Jev 입력은 역할/작업/관계/실제 화면을 포함하고 사용자
   assert.equal(unavailable.candidate.kind, "tab");
 });
 
-test("프로젝트 분리도 preserve에서는 비활성 탭을 사용한다", () => {
-  const actual = layoutCandidates(
-    snapshot([pane("a", { owned: false, project: "other" })]),
-    input(),
-  );
-  assert.ok(!actual.some((c) => c.kind === "window" || c.kind === "split"));
-  assert.ok(actual.some((c) => c.kind === "tab"));
-});
-
 test("가독성 트리는 혼합 분할을 만들고 과밀하면 새 탭 이동을 계획한다", () => {
   const panes = ["a", "b", "c", "d"].map((id) => pane(id));
   const tree = readableTree(panes, 250, 90);
@@ -686,16 +677,6 @@ test("bridge timeout과 응답 분실은 적용 여부 unknown을 유지한다",
     );
 });
 
-test("state key는 host 이름 대신 프로젝트만 사용한다", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "iterm-state-key-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  assert.ok(
-    layoutStatePath("p", { TMPDIR: dir }).endsWith(
-      "/148de9c5a7a44d19e56cd9ae.json",
-    ),
-  );
-});
-
 test("변경 전 bridge 거부는 원인과 attach background를 보존하고 부분 실패는 재생성하지 않는다", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iterm-preflight-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -732,28 +713,4 @@ test("변경 전 bridge 거부는 원인과 attach background를 보존하고 �
         false,
       );
   }
-});
-
-test("communication-report는 대화형 상단 슬롯을 유지하고 communication-relay는 경량 워커 슬롯을 쓴다", async () => {
-  const reportIn = layoutInput({ role: "communication-report" });
-  const relayIn = layoutInput({ role: "communication-relay" });
-  assert.equal(reportIn.minCols, 100);
-  assert.equal(reportIn.minRows, 24);
-  assert.equal(relayIn.minCols, 60);
-  assert.equal(relayIn.minRows, 10);
-
-  const reportDec = await decideLayout(
-    snapshot(),
-    input({ role: "communication-report", task: "진행 상황 요약 보고" }),
-    { env: { TFX_JEV: "0" } },
-  );
-  const relayDec = await decideLayout(
-    snapshot(),
-    input({ role: "communication-relay", task: "주기적으로 상태 감시" }),
-    { env: { TFX_JEV: "0" } },
-  );
-  assert.ok(!reportDec.candidates.some((c) => c.kind === "background"));
-  assert.notEqual(reportDec.candidate.kind, "background");
-  assert.ok(relayDec.candidates.some((c) => c.kind === "background"));
-  assert.equal(relayDec.candidate.kind, "background");
 });

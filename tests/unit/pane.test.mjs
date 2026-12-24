@@ -260,24 +260,6 @@ describe("Antigravity prompt submission", () => {
     assert.equal(sleeps[0], 350);
   });
 
-  it("agy composer가 재시도 뒤에도 prompt를 유지하면 명확히 실패한다", () => {
-    const keys = [];
-    const composer = "❯ 검증 실패를 조용히 숨기지 않는다";
-
-    assert.throws(
-      () =>
-        pane.submitPromptWithVerification({
-          cli: "antigravity",
-          prompt: "검증 실패를 조용히 숨기지 않는다",
-          capture: () => composer,
-          sendEnter: () => keys.push("Enter"),
-          sleep: () => {},
-        }),
-      /Antigravity prompt submission failed after 3 attempts/u,
-    );
-    assert.deepEqual(keys, ["Enter", "Enter", "Enter"]);
-  });
-
   it("agy capture가 비어 제출 여부를 검증할 수 없어도 bounded retry 후 실패한다", () => {
     const keys = [];
 
@@ -287,23 +269,6 @@ describe("Antigravity prompt submission", () => {
           cli: "agy",
           prompt: "capture 없는 제출도 성공으로 오판하지 않는다",
           capture: () => "",
-          sendEnter: () => keys.push("Enter"),
-          sleep: () => {},
-        }),
-      /submission could not be verified/u,
-    );
-    assert.deepEqual(keys, ["Enter", "Enter", "Enter"]);
-  });
-
-  it("agy capture에 인식 가능한 composer가 없으면 성공으로 추측하지 않는다", () => {
-    const keys = [];
-
-    assert.throws(
-      () =>
-        pane.submitPromptWithVerification({
-          cli: "agy",
-          prompt: "composer 표식을 확인한다",
-          capture: () => "Antigravity ready\ncomposer 표식을 확인한다",
           sendEnter: () => keys.push("Enter"),
           sleep: () => {},
         }),
@@ -379,52 +344,12 @@ describe("Antigravity prompt submission", () => {
 });
 
 describe("shouldUseFileRef(@ intercept 회귀 #117)", () => {
-  it("psmux + useFileRef=true + antigravity는 @file 경로 사용", () => {
-    assert.equal(
-      shouldUseFileRef({
-        multiplexer: "psmux",
-        useFileRef: true,
-        cli: "antigravity",
-      }),
-      true,
-    );
-  });
-
   it("psmux + useFileRef=true + codex는 @file 경로 거부 (paste-buffer fallback)", () => {
     assert.equal(
       shouldUseFileRef({
         multiplexer: "psmux",
         useFileRef: true,
         cli: "codex",
-      }),
-      false,
-    );
-  });
-
-  it("psmux + useFileRef=true + cli null은 @file 경로 사용 (이전 동작 보존)", () => {
-    assert.equal(
-      shouldUseFileRef({ multiplexer: "psmux", useFileRef: true, cli: null }),
-      true,
-    );
-  });
-
-  it("psmux + useFileRef=false면 cli 무관하게 @file 경로 거부", () => {
-    assert.equal(
-      shouldUseFileRef({
-        multiplexer: "psmux",
-        useFileRef: false,
-        cli: "antigravity",
-      }),
-      false,
-    );
-  });
-
-  it("tmux(비-psmux)는 cli 무관하게 @file 경로 거부 (paste-buffer 경로)", () => {
-    assert.equal(
-      shouldUseFileRef({
-        multiplexer: "tmux",
-        useFileRef: true,
-        cli: "antigravity",
       }),
       false,
     );

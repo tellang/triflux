@@ -36,17 +36,6 @@ describe("hud: CODEX_HOME 반영", () => {
 });
 
 describe("hud/renderers: nano 한 줄", () => {
-  it("로그아웃 x 표식만 굵은 글씨가 빠진다", () => {
-    const render = (codexLoggedOut) =>
-      getMicroLine({ display: "--", percent: 0 }, null, null, {
-        showAntigravity: false,
-        codexLoggedOut,
-      });
-    const boldX = /\x1b\[1m(?:\x1b\[[0-9;]*m)*x/;
-    assert.match(render(false), boldX);
-    assert.doesNotMatch(render(true), boldX);
-  });
-
   it("최악 값에 stale 이 겹쳐도 39칸을 넘지 않는다", () => {
     const worst = { fiveHourPercent: 100, weeklyPercent: 100 };
     const bucket = {

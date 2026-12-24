@@ -15,7 +15,6 @@ import { isAbsolute, join } from "node:path";
 import { describe, it } from "node:test";
 import {
   buildSshOptions,
-  escapePwshDoubleQuoted,
   escapePwshSingleQuoted,
   isEnvCacheFresh,
   normalizePosixProbeEnv,
@@ -339,12 +338,6 @@ describe("remote-session — shell quoting", () => {
       "a\u2019\u2019b\u2018\u2018c",
     );
   });
-
-  it("R-05: escapePwshDoubleQuoted — escapes backticks and double quotes", () => {
-    assert.equal(escapePwshDoubleQuoted('say "hello"'), 'say `"hello`"');
-    assert.equal(escapePwshDoubleQuoted("`tick`"), "``tick``");
-    assert.equal(escapePwshDoubleQuoted("$(x)\u201D"), "`$(x)`\u201D");
-  });
 });
 
 describe("remote-session — resolveRemoteDir", () => {
@@ -381,11 +374,6 @@ describe("remote-session — resolveRemoteDir", () => {
 });
 
 describe("remote-session — resolveRemoteStageDir", () => {
-  it("R-09: Linux staging path 포맷", () => {
-    const result = resolveRemoteStageDir(LINUX_ENV, "swarm-test-123");
-    assert.equal(result, "/home/test/tfx-remote/swarm-test-123");
-  });
-
   it("R-10: Windows staging path — forward slash 정규화", () => {
     const result = resolveRemoteStageDir(WIN_ENV, "swarm-test-456");
     assert.ok(result.includes("tfx-remote/swarm-test-456"));

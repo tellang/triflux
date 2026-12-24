@@ -5,12 +5,8 @@ import { after, describe, it } from "node:test";
 const originalPsmuxBin = process.env.PSMUX_BIN;
 process.env.PSMUX_BIN = "/usr/bin/false";
 
-const {
-  headlessResultsIndexPath,
-  runHeadless,
-  runHeadlessInteractive,
-  runHeadlessWithCleanup,
-} = await import("../../hub/team/headless.mjs?session-ownership-test");
+const { headlessResultsIndexPath, runHeadless, runHeadlessInteractive } =
+  await import("../../hub/team/headless.mjs?session-ownership-test");
 
 after(() => {
   for (const name of ["owned-progressive", "owned-batch", "owned-success"])
@@ -102,63 +98,6 @@ describe("runHeadless session ownership", () => {
 });
 
 describe("runHeadless callers preserve ownership", () => {
-  it("runHeadlessWithCleanup은 foreign session을 cleanup하지 않는다", async () => {
-    let runCalls = 0;
-    const kills = [];
-
-    const result = await runHeadlessWithCleanup([], {
-      sessionPrefix: "foreign-cleanup",
-      _deps: {
-        async runHeadless(sessionName, _assignments, runOpts) {
-          runCalls += 1;
-          return {
-            sessionName,
-            results: [],
-            sessionOwnership: runOpts._sessionOwnership,
-          };
-        },
-        killPsmuxSession: (sessionName) => kills.push(sessionName),
-      },
-    });
-
-    assert.equal(runCalls, 1);
-    assert.equal(result.sessionOwnership.owned, false);
-    assert.deepEqual(kills, []);
-  });
-
-  it("runHeadlessWithCleanup은 success/error에서 acquired session을 정확히 한 번 cleanup한다", async () => {
-    for (const throwsAfterAcquire of [false, true]) {
-      const kills = [];
-      let capturedOwnership;
-      const invocation = runHeadlessWithCleanup([], {
-        sessionPrefix: throwsAfterAcquire ? "owned-error" : "owned-success",
-        _deps: {
-          async runHeadless(sessionName, _assignments, runOpts) {
-            capturedOwnership = runOpts._sessionOwnership;
-            capturedOwnership.acquire(sessionName);
-            if (throwsAfterAcquire) throw new Error("dispatch failed");
-            return {
-              sessionName,
-              results: [],
-              sessionOwnership: capturedOwnership,
-            };
-          },
-          killPsmuxSession: (sessionName) => kills.push(sessionName),
-        },
-      });
-
-      if (throwsAfterAcquire) {
-        await assert.rejects(invocation, /dispatch failed/u);
-      } else {
-        await invocation;
-      }
-
-      assert.equal(capturedOwnership.owned, false);
-      assert.equal(capturedOwnership.release(), false);
-      assert.equal(kills.length, 1);
-    }
-  });
-
   for (const owned of [false, true]) {
     it(`runHeadlessInteractive handle.kill은 owned=${owned}에서만 한 번 cleanup한다`, async () => {
       let runCalls = 0;

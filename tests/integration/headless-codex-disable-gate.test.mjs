@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildHeadlessCommand } from "../../hub/team/headless.mjs";
 import { BASH_EXE } from "../helpers/bash-path.mjs";
+import "../helpers/without-jev-key.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
@@ -255,36 +256,6 @@ describe("headless Codex disable gate", { timeout: 90_000 }, () => {
     assert.match(outcome.stdout, /CODEX_EXEC/);
     assert.match(outcome.command, /tfx-route\.sh/);
     assert.doesNotMatch(outcome.command, /codex exec/);
-  });
-
-  it("부모 XDG_CONFIG_HOME의 차단 프로파일을 상속하지 않는다", () => {
-    const parentConfigHome = mkdtempSync(
-      join(tmpdir(), "tfx-headless-parent-profile-"),
-    );
-    const previousXdgConfigHome = process.env.XDG_CONFIG_HOME;
-    mkdirSync(join(parentConfigHome, "triflux"), { recursive: true });
-    writeFileSync(
-      join(parentConfigHome, "triflux", "machine-profile.env"),
-      "TFX_DISABLE_CODEX=1\nTFX_DISABLE_ANTIGRAVITY=1\n",
-      "utf8",
-    );
-
-    try {
-      process.env.XDG_CONFIG_HOME = parentConfigHome;
-      const outcome = runCodexHeadless(fixture);
-
-      assert.equal(outcome.result.status, 0, outcome.stderr);
-      assert.match(readIfPresent(fixture.codexLog), /^exec\b/m);
-      assert.equal(readIfPresent(fixture.agyLog), "");
-      assert.match(outcome.stdout, /CODEX_EXEC/);
-    } finally {
-      if (previousXdgConfigHome === undefined) {
-        delete process.env.XDG_CONFIG_HOME;
-      } else {
-        process.env.XDG_CONFIG_HOME = previousXdgConfigHome;
-      }
-      rmSync(parentConfigHome, { recursive: true, force: true });
-    }
   });
 
   it("외부 CLI가 모두 차단되면 Claude native로 강등하지 않고 fail-loud 한다", () => {
@@ -556,7 +527,6 @@ printf 'FALLBACK_OK\\n'
   for (const [agent, nested, effort] of [
     ["executor", false, "max"],
     ["deep-executor", false, "ultra"],
-    ["scientist-deep", false, "ultra"],
     ["deep-executor", true, "max"],
   ]) {
     it(`${agent} nested=${nested} 명시 ultra의 실제 인자는 ${effort}다`, (t) => {

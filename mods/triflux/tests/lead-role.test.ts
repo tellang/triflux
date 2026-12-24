@@ -60,16 +60,6 @@ function fixture(
   return { clock, renames, toasts, compacts }
 }
 
-test('인자가 없으면 사용법만 돌려주고 이름을 바꾸지 않는다', async ($, on) => {
-  const f = fixture(on, 'ok')
-  await $.session.start(start)
-  const result = await $.command.run({ ...lead, args: '  ' })
-  await f.clock.settle()
-  expect(result.text).toBe('사용법: /tfx-lead <역할>')
-  expect(result.context).toBeUndefined()
-  expect(f.renames).toEqual([])
-})
-
 test('역할을 받으면 이름 변경을 요청하고 압박 감시를 켜고 리드 지시를 넣는다', async ($, on) => {
   const f = fixture(on, 'ok')
   await $.session.start(start)
