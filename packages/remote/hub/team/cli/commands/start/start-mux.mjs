@@ -106,7 +106,7 @@ export async function startMuxTeam({
       members.filter((member) => member.role === "worker"),
     ),
     postSave() {
-      const taskListCommand = `${process.execPath} ${join(PKG_ROOT, "bin", "triflux.mjs")} team tasks`;
+      const taskListCommand = `${process.execPath} ${join(PKG_ROOT, "bin", "triflux.mjs")} multi tasks`;
       configureTeammateKeybindings(sessionId, {
         taskListCommand,
       });

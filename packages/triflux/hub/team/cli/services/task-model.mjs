@@ -4,7 +4,6 @@ export function buildTasks(subtasks, workers) {
     title: subtask,
     owner: workers[index]?.name || null,
     status: "pending",
-    depends_on: index === 0 ? [] : [`T${index}`],
   }));
 }
 
