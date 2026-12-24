@@ -280,6 +280,10 @@ describe("공용 SSH/scp 옵션", () => {
       if (platform !== "win32") {
         const dir = `/tmp/tfx-cm-${process.getuid()}`;
         assert.ok(options.includes(`ControlPath=${dir}/%C`));
+        assert.notDeepEqual(
+          buildSshOptions({ platform, host: "a" }),
+          buildSshOptions({ platform, host: "b" }),
+        );
         assert.ok(options.includes("ControlPersist=60"));
         assert.equal(statSync(dir).mode & 0o777, 0o700);
       } else {
