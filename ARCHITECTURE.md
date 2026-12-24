@@ -33,7 +33,6 @@
 | `hooks/` | Codex 세션 훅 | `codex-session-hook.mjs` |
 | `adapters/` | Codex, agy용 스킬 사본과 agy 플러그인 | `codex/`, `agy/` |
 | `skills/` | 스킬 정의 | `tfx-auto`, `tfx-live`, `tfx-lead`, `tfx-comm` 외 |
-| `config/` | MCP 레지스트리 | `mcp-registry.json` |
 
 ## 작업 실행 경로
 

@@ -11,6 +11,9 @@ All notable changes to triflux will be documented in this file.
 - `tfx-live`의 원격 tmux, `ps` 호출이 `remote-spawn`처럼 SSH 연결을 60초 동안 재사용한다. 호출마다 새로 연결하지 않는다.
 - `tfx-lead`: 호스트나 워커가 여럿이면 상태 확인, 세션 시작, 지시 전송을 동시에 하도록 적는다.
 
+### Removed
+- MCP 서버를 묶어 배포하던 구조의 잔재인 `config/mcp-registry.json`과 `TFX_MCP_REGISTRY_PATH`를 없앤다. `tfx setup`은 더 이상 사용자 설정의 `npx` MCP 버전을 바꾸지 않는다. MCP 추천에 필요한 서버 식별값은 추천 코드에 둔다.
+
 ### Fixed
 - mods: `tfx lead`로 시작한 Claude 세션을 리드로 자동 인식하지 못하던 문제를 고친다. 파일 목록 항목의 종류를 없는 필드(`type`)로 읽고 있었다.
 - 배포 패키지 README의 모델 표에 Helium 전환을 반영한다.

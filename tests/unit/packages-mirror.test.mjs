@@ -74,20 +74,6 @@ test("check-packages-mirror walks hud/ top-level dir", () => {
   });
 });
 
-test("check-packages-mirror walks config/ top-level dir", () => {
-  withMirrorProbe("config/__mirror_probe_temp__.json", (compare) => {
-    const result = compare();
-    const found = result.issues.find((i) =>
-      i.path.endsWith("config/__mirror_probe_temp__.json"),
-    );
-    assert.ok(
-      found,
-      "config/ drift was not flagged — check-packages-mirror.mjs MIRROR_TOPS regression",
-    );
-    assert.equal(found.kind, "missing-in-mirror");
-  });
-});
-
 test("check-packages-mirror walks skills/ top-level dir", () => {
   withMirrorProbe("skills/__mirror_probe_temp__.txt", (compare) => {
     const result = compare();
