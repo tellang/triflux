@@ -52,7 +52,6 @@ const CLEANUP_FNS = [
 const HARNESS = `
 set -u
 eval "$CLEANUP_FNS"
-deregister_agent() { :; }
 _no_timeout() { shift; "$@"; }
 _PID_TRACK="$DIR/pids"; : > "$_PID_TRACK"
 sleep 30 & echo $! > "$DIR/sibling"

@@ -242,45 +242,6 @@ function logExecution(params) {
   } catch {}
 }
 
-function accumulateTokens(tokens) {
-  if (tokens.input + tokens.output === 0) return;
-
-  const accFile = join(CACHE_DIR, "sv-accumulator.json");
-  try {
-    mkdirSync(CACHE_DIR, { recursive: true });
-    let data;
-    try {
-      data = JSON.parse(readFileSync(accFile, "utf-8"));
-    } catch {
-      data = {};
-    }
-
-    if (!data.codex) data.codex = { tokens: 0, calls: 0 };
-    data.codex.tokens += tokens.input + tokens.output;
-    data.codex.calls += 1;
-    data.lastUpdated = new Date().toISOString();
-
-    writeFileSync(accFile, JSON.stringify(data, null, 2));
-  } catch {}
-}
-
-function recordBatchEvent(result, agent) {
-  const eventsFile = join(CACHE_DIR, "batch-events.jsonl");
-  try {
-    mkdirSync(CACHE_DIR, { recursive: true });
-    appendFileSync(
-      eventsFile,
-      JSON.stringify({ ts: Date.now(), agent, result }) + "\n",
-    );
-
-    const content = readFileSync(eventsFile, "utf-8").trim();
-    const lines = content.split("\n");
-    if (lines.length > 200) {
-      writeFileSync(eventsFile, lines.slice(-100).join("\n") + "\n");
-    }
-  } catch {}
-}
-
 // Codex 는 배너, 설정, 프롬프트 에코, 명령 출력을 stderr 로 낸다. 그 안의 "error:" 줄은
 // 지시문이나 읽은 파일 내용일 수 있다. 성공 실행은 Codex 자체 tracing 줄만, 실패 실행은
 // 오류 형태 줄과 transport 크래시 줄까지 검사한다.
@@ -523,12 +484,6 @@ function main() {
     raw_stdout_bytes: rawStdoutBytes,
     output_bytes: outputBytes,
   });
-
-  if (exitCode === 0) accumulateTokens(tokens);
-
-  const aimdResult =
-    exitCode === 0 ? "success" : exitCode === 124 ? "timeout" : "failed";
-  recordBatchEvent(aimdResult, agent);
 
   trackCliIssue(
     cliType,
