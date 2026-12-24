@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { launchLead } from "../../hub/team/lead-launch.mjs";
 import {
+  mcpCatalogPath,
   readMcpCatalog,
   refreshMcpCatalog,
 } from "../../scripts/lib/mcp-recommendation-catalog.mjs";
@@ -107,6 +108,33 @@ test("Skipped counts resume without publishing partial records or double countin
   assert.equal(fs.existsSync(`${first.cacheFile}.failure`), false);
 });
 
+test("An all-malformed initial listing stays missing and can be retried", async (t) => {
+  const f = fixture(t);
+  const result = await refreshMcpCatalog({
+    ...f,
+    fetchImpl: async () => response([{}, null]),
+  });
+  assert.equal(result.status, "missing");
+  assert.equal(result.watermark, null);
+  assert.equal(fs.existsSync(result.cacheFile), false);
+  assert.ok(result.diagnostics.includes("catalog_refresh_failed"));
+  assert.ok(result.diagnostics.includes("catalog_records_skipped:2"));
+  assert.ok(
+    readMcpCatalog(f).diagnostics.includes("catalog_records_skipped:2"),
+  );
+  const recovered = await refreshMcpCatalog({
+    ...f,
+    fetchImpl: async () => response([server()]),
+  });
+  assert.equal(recovered.status, "fresh");
+  assert.equal(official(recovered).length, 1);
+  assert.ok(
+    !recovered.diagnostics.some((d) =>
+      d.startsWith("catalog_records_skipped:"),
+    ),
+  );
+});
+
 test("Incremental malformed records preserve existing entries while valid tombstones apply", async (t) => {
   const f = fixture(t);
   const initial = await refreshMcpCatalog({
@@ -185,6 +213,43 @@ for (const disappearingRead of [1, 2]) {
     assert.ok(!result.diagnostics.includes("catalog_refresh_in_progress"));
   });
 }
+
+test("A lock not acquired never changes another owner's failure or progress", async (t) => {
+  const f = fixture(t);
+  const file = mcpCatalogPath(f);
+  fs.mkdirSync(join(f.env.XDG_CACHE_HOME, "triflux"), { recursive: true });
+  for (const [suffix, value] of [
+    ["lock", `${process.pid}:other-owner`],
+    ["failure", "other-owner-failure"],
+    ["progress", "other-owner-progress"],
+  ])
+    fs.writeFileSync(`${file}.${suffix}`, value);
+  const originalRead = fs.readFileSync;
+  const mocked = t.mock.method(fs, "readFileSync", (path, ...args) => {
+    if (path === `${file}.lock`)
+      throw Object.assign(new Error("PRIVATE"), { code: "EACCES" });
+    return originalRead(path, ...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    await refreshMcpCatalog({ ...f, fetchImpl: () => assert.fail("fetch") });
+  } finally {
+    mocked.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(
+    fs.readFileSync(`${file}.lock`, "utf8"),
+    `${process.pid}:other-owner`,
+  );
+  assert.equal(
+    fs.readFileSync(`${file}.failure`, "utf8"),
+    "other-owner-failure",
+  );
+  assert.equal(
+    fs.readFileSync(`${file}.progress`, "utf8"),
+    "other-owner-progress",
+  );
+});
 
 test("Repeated lead auto-refresh aborts promptly and explicit refresh resumes the listing", async (t) => {
   const f = fixture(t);

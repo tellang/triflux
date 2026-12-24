@@ -326,7 +326,13 @@ for (const [signal, cancelCode, outcome] of [
   ["SIGTERM", 143, "ignore"],
   ["SIGTERM", 143, "parent-kill"],
   ["SIGINT", 130, "zero"],
+  ["SIGINT", 130, "late-read"],
+  ["SIGINT", 130, "ignore"],
+  ["SIGINT", 130, "parent-kill"],
   ["SIGHUP", 129, "zero"],
+  ["SIGHUP", 129, "late-read"],
+  ["SIGHUP", 129, "ignore"],
+  ["SIGHUP", 129, "parent-kill"],
 ]) {
   test(`Claude direct ${signal} ${outcome}: config is removed before forwarding cancellation`, {
     timeout: 10000,

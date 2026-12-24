@@ -404,6 +404,15 @@ describe("#144/#66 heartbeat stall kill — integration", () => {
       grace: true,
     },
     {
+      name: "공식 TFX_JEV_CLI만으로 grace-stall bridge에 도달한다",
+      env: { TFX_JEV_CLI: "/unused/jev" },
+      interval: 1,
+      threshold: 2,
+      calls: [2],
+      killElapsed: 5,
+      grace: true,
+    },
+    {
       name: "공식 TFX_JEV_CLI만으로 early-stall과 grace-stall bridge에 도달한다",
       env: { TFX_JEV_CLI: "/unused/jev" },
       interval: 30,

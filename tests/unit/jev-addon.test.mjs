@@ -76,6 +76,14 @@ describe("jev-addon: opt-in 및 fail-open 검증", () => {
     );
   });
 
+  it("TFX_JEV=0 이면 키가 있어도 비활성화된다", () => {
+    assert.equal(
+      isJevEnabled({ TFX_JEV: "0", JEV_API_KEY: "test-key" }),
+      false,
+    );
+    assert.equal(isJevEnabled({ TFX_JEV: "1", JEV_API_KEY: "test-key" }), true);
+  });
+
   it("인자 없는 기본 호출에서 process.env의 JEV_API_KEY를 정상 감지한다", () => {
     const prevKey = process.env.JEV_API_KEY;
     const prevFlag = process.env.TFX_JEV;
@@ -795,6 +803,29 @@ describe("judgeRoutingBranch", () => {
       );
     }
   });
+
+  for (const [reply, reason] of [
+    [{ choice: "none", confidence: 0.88 }, "no_matching_branch"],
+    [{ choice: "D7", confidence: 0.61 }, "low_confidence"],
+    [{ choice: "D4", confidence: 0.99 }, "requires_full_routing"],
+  ]) {
+    it(`보류한 분기는 권고 없이 원 판정과 이유만 남긴다: ${reason}`, async () => {
+      const verdict = await judgeRoutingBranch(
+        { task: "작업 요약", routingText },
+        { includeDiagnostics: true, client: () => reply },
+      );
+      assert.deepEqual(verdict, {
+        branch: null,
+        rule: null,
+        confidence: null,
+        diagnostics: {
+          reason,
+          rawChoice: reply.choice,
+          rawConfidence: reply.confidence,
+        },
+      });
+    });
+  }
 
   it("route CLI는 none과 낮은 신뢰도를 호출 실패와 구분한다", (t) => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-judge-diagnostic-"));

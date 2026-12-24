@@ -142,6 +142,109 @@ it("배치 성공, partial, 저신뢰, invalid와 CLI 폴백 통계를 원문 �
   assert.equal(existsSync(statsFile), false);
 });
 
+it("질문별 수락은 deep .95/mode .86/MCP .28과 부분 무효 배치에서 독립적이다", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "jev-question-stats-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const mode of ["low", "partial", "invalid"]) {
+    const statsFile = join(dir, `${mode}.jsonl`);
+    const result = await judgeTaskRouting(
+      { prompt: "Coordinate workers", cliType: "codex" },
+      {
+        statsFile,
+        env: {},
+        batchClient: async () => ({
+          complexity: { choice: "deep", confidence: 0.95 },
+          execution_mode: { choice: "workspace_auto", confidence: 0.86 },
+          task_trait: { choice: "none", confidence: 0.9 },
+          decomposable: { value: true, confidence: 0.9 },
+          ...(mode === "partial"
+            ? {}
+            : {
+                mcp_profile: {
+                  choice: mode === "invalid" ? "unexpected" : "none",
+                  confidence: mode === "low" ? 0.28 : 0.9,
+                },
+              }),
+        }),
+      },
+    );
+    assert.equal(result.codexProfile, "astra_xhigh");
+    const rows = readFileSync(statsFile, "utf8")
+      .trim()
+      .split("\n")
+      .map(JSON.parse);
+    assert.deepEqual(
+      rows.map((row) => row.accepted),
+      [true, true, false, true, true],
+    );
+    assert.deepEqual(
+      rows.map((row) => row.intervened),
+      [true, true, false, true, true],
+    );
+    assert.deepEqual(
+      rows.map((row) => row.reason),
+      [
+        "accepted",
+        "accepted",
+        mode === "low" ? "low_confidence" : "invalid_response",
+        "accepted",
+        "accepted",
+      ],
+    );
+    assert.ok(rows.every((row) => row.batchAccepted === false));
+    assert.ok(
+      rows.every(
+        (row) =>
+          row.batchReason ===
+          (mode === "low" ? "batch_low_confidence" : "batch_partial_response"),
+      ),
+    );
+  }
+});
+
+it("CLI 부분 무효는 앞의 수락을 기록하고 기존 null 반환과 조기 중단을 유지한다", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "jev-cli-partial-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const statsFile = join(dir, "stats.jsonl");
+  let calls = 0;
+  const result = await queryJevBatch(
+    {
+      questions: {
+        a: { hook: "first", kind: "noul", query: "ok?" },
+        b: { hook: "second", kind: "noul", query: "ok?" },
+        c: { hook: "third", kind: "noul", query: "ok?" },
+      },
+    },
+    {
+      statsFile,
+      env: { TFX_JEV_CLI: "/fake/jev" },
+      execFileImpl: async () => ({
+        stdout: JSON.stringify(
+          ++calls === 1 ? { value: true, confidence: 0.9 } : {},
+        ),
+      }),
+    },
+  );
+  assert.equal(result, null);
+  assert.equal(calls, 2);
+  const rows = readFileSync(statsFile, "utf8")
+    .trim()
+    .split("\n")
+    .map(JSON.parse);
+  assert.deepEqual(
+    rows.map((row) => row.accepted),
+    [true, false, false],
+  );
+  assert.ok(
+    rows.every(
+      (row) =>
+        row.batchAccepted === false &&
+        row.transport === "cli" &&
+        row.transportFallback,
+    ),
+  );
+});
+
 it("custom batchClient는 명시 통계 파일 없이 기본 HOME에 쓰지 않는다", async () => {
   const { DEFAULT_JEV_STATS_PATH } = await import(
     "../../hub/lib/jev-addon.mjs"
@@ -409,6 +512,31 @@ it("세션 credential 헤더는 HTTP와 CLI 호출 없이 null로 폴백한다",
   }
 });
 
+it("불안전한 의미 입력은 custom client도 호출하지 않는다", async () => {
+  let calls = 0;
+  const options = {
+    env: { TFX_JEV_STATS: "0" },
+    client: async () => {
+      calls += 1;
+      return { value: true, confidence: 1 };
+    },
+  };
+  for (const [, previousResponse, currentResponse] of unsafeSemanticPairs) {
+    assert.equal(
+      await judgeSameFailureCause(previousResponse, currentResponse, options),
+      null,
+    );
+    assert.equal(
+      await judgePeerConvergence(
+        { previousResponse, currentResponse, hopIndex: 2 },
+        options,
+      ),
+      null,
+    );
+  }
+  assert.equal(calls, 0);
+});
+
 it("의미 입력 폴백은 서로 다른 불안전 실패를 STUCK 근거로 누적하지 않는다", async () => {
   const payloads = [];
   const options = semanticTransport("http", payloads);
@@ -642,6 +770,48 @@ it("CLI-only 배치는 기존 단건 CLI로 key별 답과 보호된 context를 �
   assert.equal(calls.length, 2);
   assert.match(calls[0].args.join(" "), /local context/);
   for (const call of calls) assertProtected(JSON.stringify(call));
+});
+
+it("배치 CLI/HTTP 실패는 원문 없는 reason code 통계를 남기고 폴백한다", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "jev-batch-failure-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const transport of ["cli", "http"]) {
+    const statsFile = join(dir, `${transport}.jsonl`);
+    const options =
+      transport === "cli"
+        ? {
+            env: { TFX_JEV: "1", TFX_JEV_CLI: "/mock/jev" },
+            execFileImpl: async () => {
+              throw new Error(secretInput);
+            },
+          }
+        : {
+            env: { JEV_API_KEY: "mock-key" },
+            fetchImpl: async () => ({ ok: false }),
+          };
+    assert.equal(
+      await queryJevBatch(
+        {
+          state: secretInput,
+          questions: { q: { kind: "noul", query: "ok?" } },
+        },
+        { ...options, statsFile },
+      ),
+      null,
+    );
+    const rows = readFileSync(statsFile, "utf8")
+      .trim()
+      .split("\n")
+      .map(JSON.parse);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].hook, "jev_batch");
+    assert.equal(
+      rows[0].reason,
+      transport === "cli" ? "batch_call_failed" : "batch_http_failed",
+    );
+    assert.equal(rows[0].intervened, false);
+    assertProtected(JSON.stringify(rows));
+  }
 });
 
 it("MCP 전체 false는 none이며 partial/저신뢰 판단은 기존 정책으로 폴백한다", async () => {

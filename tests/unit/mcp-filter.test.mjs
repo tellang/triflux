@@ -93,6 +93,31 @@ describe("mcp-filter", () => {
     ]);
   });
 
+  it("executor 프로필은 코드 구현 문맥에서 context7만 허용한다 (검색/브라우징 stall 방지)", () => {
+    const policy = buildMcpPolicy({
+      codexConfig,
+      agentType: "executor",
+      requestedProfile: "auto",
+      availableServers: [
+        "context7",
+        "brave-search",
+        "exa",
+        "tavily",
+        "playwright",
+      ],
+      taskText:
+        "Implement CLI parser, fix failing unit test, and check the package API docs.",
+    });
+
+    assert.deepEqual(policy.allowedServers, ["context7"]);
+    assert.deepStrictEqual(policy.codexConfig.mcp_servers.playwright, {
+      enabled: false,
+    });
+    assert.deepStrictEqual(policy.codexConfig.mcp_servers.tavily, {
+      enabled: false,
+    });
+  });
+
   it("codex override 플래그는 비허용 서버를 disabled=false가 아닌 enabled=false로 차단한다", () => {
     const overrides = getCodexConfigOverrides({
       agentType: "writer",

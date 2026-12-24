@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { queryJevBatch } from "../../hub/lib/jev-addon.mjs";
 import {
   formatMcpRecommendation,
   readMcpInventory,
@@ -1077,6 +1078,79 @@ for (const audience of ["lead", "worker"]) {
   });
 }
 
+for (const audience of ["lead", "worker"]) {
+  for (const installationStatus of ["missing", "unknown", "present"]) {
+    test(`${audience}: ${installationStatus} MCP recommendation preserves approval boundaries`, () => {
+      const result = {
+        cli: "codex",
+        status: "recommended",
+        recommendations: [
+          {
+            id: "official:io.example/docs",
+            source: { id: "official", url: "https://example.invalid/registry" },
+            confidence: 0.96,
+            installationStatus,
+          },
+        ],
+        applied: false,
+      };
+      const prompt = formatMcpRecommendation(result, { audience });
+      const data = JSON.parse(
+        prompt.split("\n").find((line) => line.startsWith("{")),
+      );
+      assert.equal(
+        data.recommendations[0].requiresApproval,
+        installationStatus !== "present",
+      );
+      assert.equal(data.recommendations[0].authentication, "unknown");
+      assert.equal(data.recommendations[0].activation, "unknown");
+      assert.equal(data.applied, false);
+      assert.match(prompt, /설치, 실행, 권한 변경의 승인이 아니다/);
+      if (installationStatus === "present") {
+        assert.doesNotMatch(prompt, /사용자에게.*설치 제안|리드에게 보고한다/);
+      } else if (audience === "lead") {
+        assert.match(prompt, /사용자에게.*설치 제안/);
+        assert.match(prompt, /승인, 보류, 거절/);
+        assert.match(prompt, /native 질문 UI/);
+        assert.match(prompt, /같은 작업과 후보.*반복/);
+        assert.match(
+          prompt,
+          /해당 MCP 후보의 설치, 인증, 등록 설정 변경.*승인 전에 하지 않는다/,
+        );
+        assert.match(
+          prompt,
+          /이 제한은 사용자가 맡긴 일반 코드와 프로젝트 설정 변경에는 적용하지 않는다/,
+        );
+        assert.match(
+          prompt,
+          /별도 설치 작업을 이미 승인했다면 그 승인은 별도 범위에서 유지된다/,
+        );
+        if (installationStatus === "unknown") {
+          assert.match(prompt, /미설치로 단정하지/);
+          assert.match(prompt, /호스트 설정과 플러그인.*먼저 확인/);
+        } else {
+          assert.match(prompt, /지금/);
+          assert.match(prompt, /현재 작업에 필요하다고 판단한 경우에만/);
+          assert.match(prompt, /무관하면 묻지 않고 작업 기록만 남긴다/);
+        }
+      } else {
+        assert.match(prompt, /리드에게 보고한다/);
+        assert.match(
+          prompt,
+          /별도 승인 없는 해당 MCP 후보의 설치, 인증, 등록 설정 변경은 하지 않는다/,
+        );
+        assert.match(
+          prompt,
+          /이 제한은 사용자가 맡긴 일반 코드와 프로젝트 설정 변경에는 적용하지 않는다/,
+        );
+      }
+      if (audience === "worker") {
+        assert.equal(formatMcpRecommendation(result), prompt);
+      }
+    });
+  }
+}
+
 test("Claude config inventory keeps positive identity but plugin absence stays unknown", async (t) => {
   const f = fixture(t);
   await refreshMcpCatalog({
@@ -1107,54 +1181,127 @@ test("Claude config inventory keeps positive identity but plugin absence stays u
   }
 });
 
-test(`Empty no_recommendation recommendations preserve lead and worker prompts`, async (t) => {
-  const f = fixture(t);
-  const recommendation = {
-    cli: "claude",
-    status: "no_recommendation",
-    recommendations: [],
-    diagnostics: ["fixture_diagnostic"],
-    applied: false,
-  };
-  assert.equal(formatMcpRecommendation(recommendation), "");
-  for (const cli of ["claude", "codex", "agy"]) {
-    const calls = [];
-    const result = await launchLead(
-      { cli, role: "개발리드", task: "DO_NOT_EXECUTE_TASK", cwd: f.home },
-      {
-        jevOptions: { env: f.env },
-        recommend: async () => recommendation,
-        run: async (_node, [, ...args]) => {
-          calls.push(args);
-          return {
-            stdout: JSON.stringify(
-              args[0] === "start" ? { ready: true } : { ok: true },
-            ),
-          };
-        },
+for (const mode of [
+  "failed",
+  "malformed_json",
+  "invalid",
+  "outside",
+  "none",
+  "low",
+]) {
+  test(`Jev CLI ${mode} distinguishes failure from valid no recommendation`, async (t) => {
+    const f = fixture(t);
+    const options = {
+      env: {
+        ...f.env,
+        TFX_JEV: "1",
+        TFX_JEV_CLI: "/fixture/jev",
+        TFX_JEV_STATS: "0",
       },
+      execFileImpl: async () => {
+        if (mode === "failed") throw new Error("PRIVATE_TRANSPORT_ERROR");
+        if (mode === "malformed_json")
+          return { stdout: "PRIVATE_INVALID_JSON" };
+        return {
+          stdout: JSON.stringify(
+            mode === "invalid"
+              ? {}
+              : {
+                  value: mode === "outside" ? "outside" : mode !== "none",
+                  confidence: mode === "low" ? 0.1 : 0.96,
+                },
+          ),
+        };
+      },
+    };
+    const result = await recommendMcp(
+      { cliType: "codex", cwd: f.home, task: "원 작업" },
+      { ...f, jevOptions: options },
     );
-    assert.equal(result.ok, true);
-    assert.equal(calls.length, 2);
-    const prompt = calls[1][calls[1].indexOf("--prompt") + 1];
-    assert.doesNotMatch(
-      prompt,
-      /DO_NOT_EXECUTE_TASK|MCP recommendation|fixture_diagnostic/,
+    assert.equal(
+      result.status,
+      ["none", "low"].includes(mode) ? "no_recommendation" : "unavailable",
     );
-    if (cli === "claude") assert.equal(prompt, "/tfx-lead 개발리드");
-    assert.equal(result.mcpRecommendation.status, "no_recommendation");
-  }
-  const make = (mcpRecommendation) =>
-    buildHeadlessCommand("claude", "원 작업", join(f.home, "out.txt"), {
-      cwd: f.home,
-      handoff: false,
-      mcpRecommendation,
-    });
-  const prompts = [undefined, recommendation].map((value) => {
-    const command = make(value);
-    const file = command.match(/(\/[^\s'"]*prompt-[a-f0-9-]+\.txt)/i)?.[1];
-    t.after(() => rmSync(file, { force: true }));
-    return readFileSync(file, "utf8");
+    assert.equal(result.applied, false);
+    assert.equal(formatMcpRecommendation(result), "");
+    assert.ok(
+      result.diagnostics.includes(
+        mode === "failed"
+          ? "batch_call_failed"
+          : mode === "none"
+            ? "jev_no_recommendation"
+            : mode === "low"
+              ? "low_confidence"
+              : "batch_invalid_response",
+      ),
+    );
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
+    if (["failed", "malformed_json", "invalid"].includes(mode)) {
+      assert.equal(
+        await queryJevBatch(
+          {
+            questions: {
+              selection: { kind: "choice", query: "선택", options: ["none"] },
+            },
+          },
+          options,
+        ),
+        null,
+      );
+    }
   });
-  assert.equal(prompts[0], prompts[1]);
-});
+}
+
+for (const status of ["deferred", "no_recommendation", "unavailable"]) {
+  test(`Empty ${status} recommendations preserve lead and worker prompts`, async (t) => {
+    const f = fixture(t);
+    const recommendation = {
+      cli: "claude",
+      status,
+      recommendations: [],
+      diagnostics: ["fixture_diagnostic"],
+      applied: false,
+    };
+    assert.equal(formatMcpRecommendation(recommendation), "");
+    for (const cli of ["claude", "codex", "agy"]) {
+      const calls = [];
+      const result = await launchLead(
+        { cli, role: "개발리드", task: "DO_NOT_EXECUTE_TASK", cwd: f.home },
+        {
+          jevOptions: { env: f.env },
+          recommend: async () => recommendation,
+          run: async (_node, [, ...args]) => {
+            calls.push(args);
+            return {
+              stdout: JSON.stringify(
+                args[0] === "start" ? { ready: true } : { ok: true },
+              ),
+            };
+          },
+        },
+      );
+      assert.equal(result.ok, true);
+      assert.equal(calls.length, 2);
+      const prompt = calls[1][calls[1].indexOf("--prompt") + 1];
+      assert.doesNotMatch(
+        prompt,
+        /DO_NOT_EXECUTE_TASK|MCP recommendation|fixture_diagnostic/,
+      );
+      if (cli === "claude") assert.equal(prompt, "/tfx-lead 개발리드");
+      assert.equal(result.mcpRecommendation.status, status);
+    }
+    const make = (mcpRecommendation) =>
+      buildHeadlessCommand("claude", "원 작업", join(f.home, "out.txt"), {
+        cwd: f.home,
+        handoff: false,
+        mcpRecommendation,
+      });
+    const prompts = [undefined, recommendation].map((value) => {
+      const command = make(value);
+      const file = command.match(/(\/[^\s'"]*prompt-[a-f0-9-]+\.txt)/i)?.[1];
+      t.after(() => rmSync(file, { force: true }));
+      return readFileSync(file, "utf8");
+    });
+    assert.equal(prompts[0], prompts[1]);
+  });
+}

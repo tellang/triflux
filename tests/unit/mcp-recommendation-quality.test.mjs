@@ -198,6 +198,33 @@ for (const [probabilities, reason] of [
   });
 }
 
+test("Highest confident positive wins while a threshold-boundary answer remains eligible", async () => {
+  for (const [probabilities, expected] of [
+    [[0.7, 0.1], "a"],
+    [[0.74, 0.94], "b"],
+  ]) {
+    const decision = await judgeMcpRecommendation(
+      {
+        cli: "codex",
+        task: "task",
+        project: {},
+        candidates: [{ id: "a" }, { id: "b" }],
+      },
+      {
+        env: { TFX_JEV_STATS: "0" },
+        batchClient: async ({ questions }) =>
+          Object.fromEntries(
+            Object.keys(questions).map((key, i) => [
+              key,
+              { noul: probabilities[i] },
+            ]),
+          ),
+      },
+    );
+    assert.equal(decision.id, expected);
+  }
+});
+
 test("Present recommendations need no installation approval in result or prompt", async (t) => {
   const f = await fixture(t);
   mkdirSync(f.env.CODEX_HOME, { recursive: true });
