@@ -8,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { judgeInstructionAck } from "@triflux/core/hub/lib/jev-addon.mjs";
 
 export const RESULTS_INDEX_VERSION = 1;
 const MAX_HEADING_SCAN_BYTES = 16 * 1024 * 1024;
@@ -100,9 +99,6 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
       headings: [],
       workerModelFile: null,
       workerMcpFile: null,
-      ackStatus: null,
-      semanticState: null,
-      ackConfidence: null,
     })),
   };
   const byPane = new Map(index.workers.map((w) => [w.paneName, w]));
@@ -168,37 +164,6 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
       index.finishedAt = now();
       index.completed = Boolean(completed);
       flush();
-    },
-    recordInstructionAck(
-      paneName,
-      { ackStatus = null, semanticState = null, confidence = null } = {},
-    ) {
-      const w = byPane.get(paneName);
-      if (!w) return null;
-      w.ackStatus = ackStatus;
-      w.semanticState = semanticState;
-      w.ackConfidence = confidence;
-      flush();
-      return w;
-    },
-    async verifyInstructionAckWithJev(
-      paneName,
-      { instruction = "", recentOutput = "" } = {},
-      jevOptions = {},
-    ) {
-      const verdict = await judgeInstructionAck(
-        { instruction, recentOutput },
-        jevOptions,
-      );
-      if (!verdict) return null;
-      this.recordInstructionAck(paneName, {
-        ackStatus: verdict.ackStatus,
-        semanticState: verdict.acknowledged
-          ? "following_instruction"
-          : "unverified_instruction",
-        confidence: verdict.confidence,
-      });
-      return verdict;
     },
   };
 }

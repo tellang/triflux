@@ -7,13 +7,9 @@ import { it } from "node:test";
 import { peer } from "../../bin/tfx-live.mjs";
 import {
   judgeBusyAction,
-  judgeComposerState,
   judgeHandoffQuality,
-  judgeInstructionAck,
   judgePeerConvergence,
-  judgeReviewGate,
   judgeSameFailureCause,
-  judgeTargetSession,
   judgeTaskRouting,
   judgeWorkerHealth,
   queryJev,
@@ -695,32 +691,6 @@ for (const transport of ["http", "cli"]) {
       { prompt: secretInput, threadSummary: rawOutput },
       options,
     );
-    await judgeComposerState(
-      { capturedText: rawOutput, promptPrefix: secretInput },
-      options,
-    );
-    await judgeInstructionAck(
-      { instruction: secretInput, recentOutput: rawOutput },
-      options,
-    );
-    await judgeReviewGate(
-      {
-        handoffSummary: rawOutput,
-        previousReviews: rawOutput,
-        currentReview: rawOutput,
-      },
-      options,
-    );
-    await judgeTargetSession(
-      {
-        prompt: secretInput,
-        candidates: [
-          { id: "one", preview: rawOutput },
-          { id: "two", preview: rawOutput },
-        ],
-      },
-      options,
-    );
     const outputJudgmentCount = payloads.length;
     await judgeTaskRouting(
       {
@@ -728,7 +698,7 @@ for (const transport of ["http", "cli"]) {
       },
       options,
     );
-    assert.equal(payloads.length, transport === "http" ? 8 : 13);
+    assert.equal(payloads.length, transport === "http" ? 4 : 8);
     for (const payload of payloads) assertProtected(payload);
     for (const payload of payloads.slice(0, outputJudgmentCount))
       assert.match(payload, /(?:chars|lines)/);

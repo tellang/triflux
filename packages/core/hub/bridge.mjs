@@ -27,34 +27,13 @@ import {
 } from "./team/retry-state-machine.mjs";
 
 export function parseArgs(argv) {
-  const { values, positionals } = nodeParseArgs({
+  const { values } = nodeParseArgs({
     args: argv,
     options: {
-      team: { type: "string" },
       "worker-model": { type: "boolean" },
       "apply-file": { type: "string" },
       "policy-row": { type: "string" },
       "profile-was-auto": { type: "string" },
-      "task-id": { type: "string" },
-      owner: { type: "string" },
-      status: { type: "string" },
-      statuses: { type: "string" },
-      claim: { type: "boolean" },
-      actor: { type: "string" },
-      from: { type: "string" },
-      to: { type: "string" },
-      text: { type: "string" },
-      summary: { type: "string" },
-      color: { type: "string" },
-      limit: { type: "string" },
-      "include-internal": { type: "boolean" },
-      subject: { type: "string" },
-      description: { type: "string" },
-      "active-form": { type: "string" },
-      "add-blocks": { type: "string" },
-      "add-blocked-by": { type: "string" },
-      "metadata-patch": { type: "string" },
-      "if-match-mtime-ms": { type: "string" },
       payload: { type: "string" },
       "payload-file": { type: "string" },
       "session-id": { type: "string" },
@@ -68,7 +47,6 @@ export function parseArgs(argv) {
       "stderr-log": { type: "string" },
       "rollout-file": { type: "string" },
       "elapsed-sec": { type: "string" },
-      "result-file": { type: "string" },
       agent: { type: "string" },
       "cli-type": { type: "string" },
       "cli-mode": { type: "string" },
@@ -76,17 +54,12 @@ export function parseArgs(argv) {
       "available-servers": { type: "string" },
       prompt: { type: "string" },
       cwd: { type: "string" },
-      instruction: { type: "string" },
       delimited: { type: "boolean" },
     },
     allowPositionals: true,
     strict: false,
   });
-  const parsed = { ...values, _: positionals };
-  positionals.forEach((value, index) => {
-    parsed[index + 1] = value;
-  });
-  return parsed;
+  return { ...values };
 }
 
 export function parseJsonSafe(raw, fallback = null) {
@@ -974,34 +947,6 @@ async function cmdJudgeStall(args) {
   }
 }
 
-async function cmdJevBatch(args) {
-  try {
-    const payload = readBridgePayload(args);
-    const state = String(payload.state ?? payload.context ?? "");
-    const questions =
-      payload.questions && typeof payload.questions === "object"
-        ? payload.questions
-        : {};
-    const { isJevEnabled, queryJevBatch } = await import("./lib/jev-addon.mjs");
-    if (!isJevEnabled()) {
-      return emitJson({
-        ok: true,
-        enabled: false,
-        answers: null,
-      });
-    }
-    const answers = await queryJevBatch({ state, questions });
-    return emitJson({ ok: true, enabled: true, answers });
-  } catch (error) {
-    return emitJson({
-      ok: false,
-      enabled: false,
-      answers: null,
-      error: error?.message || String(error),
-    });
-  }
-}
-
 async function cmdJevStats() {
   try {
     const { isJevEnabled, summarizeJevStats } = await import(
@@ -1009,46 +954,6 @@ async function cmdJevStats() {
     );
     const stats = summarizeJevStats();
     return emitJson({ ok: true, enabled: isJevEnabled(), stats });
-  } catch (error) {
-    return emitJson({
-      ok: false,
-      error: error?.message || String(error),
-    });
-  }
-}
-
-async function cmdHandoffCheck(args) {
-  try {
-    const payload =
-      args["payload-file"] || args.payload ? readBridgePayload(args) : {};
-    const resultFile = args["result-file"] ?? payload.resultFile;
-    const rawText =
-      args.text ??
-      payload.rawText ??
-      (resultFile && existsSync(resultFile)
-        ? readFileSync(resultFile, "utf8")
-        : "");
-    const { isJevEnabled, judgeHandoffQuality } = await import(
-      "./lib/jev-addon.mjs"
-    );
-    if (!isJevEnabled()) {
-      return emitJson({ ok: true, enabled: false, verdict: null });
-    }
-    const verdict = await judgeHandoffQuality({
-      rawText,
-      handoff: payload.handoff ?? {
-        status: payload.status ?? "ok",
-        lead_action: payload.leadAction ?? "accept",
-        files_changed: Array.isArray(payload.gitDiffFiles)
-          ? payload.gitDiffFiles
-          : [],
-        verdict: payload.verdict ?? "",
-      },
-      gitDiffFiles: Array.isArray(payload.gitDiffFiles)
-        ? payload.gitDiffFiles
-        : [],
-    });
-    return emitJson({ ok: true, enabled: true, verdict });
   } catch (error) {
     return emitJson({
       ok: false,
@@ -1303,56 +1208,6 @@ async function cmdJudgeRoute(args) {
   }
 }
 
-async function cmdJudgeAck(args) {
-  try {
-    const payload =
-      args["payload-file"] || args.payload ? readBridgePayload(args) : {};
-    const instruction = String(args.instruction ?? payload.instruction ?? "");
-    const stdoutLog = args["stdout-log"] ?? payload.stdoutLog;
-    const recentOutput = String(
-      args.text ?? payload.recentOutput ?? readTailSafe(stdoutLog),
-    );
-    const { isJevEnabled, judgeInstructionAck } = await import(
-      "./lib/jev-addon.mjs"
-    );
-    if (!isJevEnabled()) {
-      return emitJson({ ok: true, enabled: false, verdict: null });
-    }
-    const verdict = await judgeInstructionAck({ instruction, recentOutput });
-    return emitJson({ ok: true, enabled: true, verdict });
-  } catch (error) {
-    return emitJson({
-      ok: false,
-      error: error?.message || String(error),
-    });
-  }
-}
-
-async function cmdJudgeReview(args) {
-  try {
-    const payload =
-      args["payload-file"] || args.payload ? readBridgePayload(args) : {};
-    const { isJevEnabled, judgeReviewGate } = await import(
-      "./lib/jev-addon.mjs"
-    );
-    if (!isJevEnabled()) {
-      return emitJson({ ok: true, enabled: false, verdict: null });
-    }
-    const verdict = await judgeReviewGate({
-      diffStat: String(payload.diffStat ?? ""),
-      handoffSummary: String(args.summary ?? payload.handoffSummary ?? ""),
-      previousReviews: String(payload.previousReviews ?? ""),
-      currentReview: String(args.text ?? payload.currentReview ?? ""),
-    });
-    return emitJson({ ok: true, enabled: true, verdict });
-  } catch (error) {
-    return emitJson({
-      ok: false,
-      error: error?.message || String(error),
-    });
-  }
-}
-
 export async function main(argv = process.argv.slice(2)) {
   const cmd = argv[0];
   const args = parseArgs(argv.slice(1));
@@ -1374,23 +1229,15 @@ export async function main(argv = process.argv.slice(2)) {
       return await cmdInterveneRun(args);
     case "judge-stall":
       return await cmdJudgeStall(args);
-    case "jev-batch":
-      return await cmdJevBatch(args);
     case "jev-stats":
       return await cmdJevStats(args);
-    case "handoff-check":
-      return await cmdHandoffCheck(args);
     case "judge-route":
       return await cmdJudgeRoute(args);
     case "judge-mcp":
       return await cmdJudgeMcp(args);
-    case "judge-ack":
-      return await cmdJudgeAck(args);
-    case "judge-review":
-      return await cmdJudgeReview(args);
     default:
       console.error(
-        "사용법: bridge.mjs <daemon-probe|daemon-attach|daemon-wait|daemon-interrupt|retry-run|retry-status|intervene-run|judge-stall|jev-batch|jev-stats|handoff-check|judge-route|judge-ack|judge-review> [--옵션]",
+        "사용법: bridge.mjs <daemon-probe|daemon-attach|daemon-wait|daemon-interrupt|retry-run|retry-status|intervene-run|judge-stall|jev-stats|judge-route|judge-mcp> [--옵션]",
       );
       process.exit(1);
   }
