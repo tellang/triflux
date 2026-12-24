@@ -209,9 +209,10 @@ describe("mcp-health — probeAll orchestration", () => {
     );
     // Pre-seed cache with fingerprint matching the current binary state.
     const fingerprint = computeFingerprint({ command: NODE_BIN });
+    const checkedAt = Date.now();
     writeCache(
       {
-        checkedAt: Date.now(),
+        checkedAt,
         ttlMs: 60_000,
         results: { "alive-one": { alive: true, ms: 5, fingerprint } },
       },
@@ -227,7 +228,30 @@ describe("mcp-health — probeAll orchestration", () => {
       alive: true,
       ms: 5,
       fingerprint,
+      checkedAt,
     });
+  });
+
+  it("다른 서버를 새로 확인해도 앞서 확인한 서버의 유효 시간은 늘지 않는다", async () => {
+    const dir = tmpDir();
+    const configPath = path.join(dir, "config.toml");
+    const cachePath = path.join(dir, "cache.json");
+    const command = NODE_BIN.replace(/\\/g, "\\\\");
+    writeFileSync(
+      configPath,
+      ["a", "b"]
+        .map(
+          (name) =>
+            `[mcp_servers.${name}]\ncommand = "${command}"\nargs = ["-e", "process.exit(0)"]\n`,
+        )
+        .join(""),
+    );
+    const probe = (name, now) =>
+      probeAll({ configPath, cachePath, names: [name], ttlMs: 300_000, now });
+    await probe("a", 1_000);
+    await probe("b", 291_000);
+    assert.equal((await probe("b", 581_000)).source, "cache");
+    assert.equal((await probe("a", 581_000)).source, "probe");
   });
 
   it("cache 가 없으면 probe 실행하고 결과 저장", async () => {

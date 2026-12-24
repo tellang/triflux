@@ -539,19 +539,23 @@ export async function probeAll({
 
   const existingCache = useCache ? readCache(cachePath) : null;
   const cachedResults = existingCache?.results || {};
-  const cacheWithinTtl =
-    existingCache &&
-    typeof existingCache.checkedAt === "number" &&
+  // 서버별 확인 시각이 없는 옛 캐시는 전체 확인 시각을 이어받는다.
+  for (const prior of Object.values(cachedResults)) {
+    if (prior && typeof prior === "object")
+      prior.checkedAt ??= existingCache.checkedAt;
+  }
+  const withinTtl = (prior) =>
+    typeof prior?.checkedAt === "number" &&
     typeof existingCache.ttlMs === "number" &&
-    now - existingCache.checkedAt < existingCache.ttlMs;
+    now - prior.checkedAt < existingCache.ttlMs;
 
   const hits = {};
   const stale = [];
   for (const name of targets) {
     const prior = cachedResults[name];
     if (
-      cacheWithinTtl &&
-      prior?.fingerprint &&
+      withinTtl(prior) &&
+      prior.fingerprint &&
       fingerprintsEqual(prior.fingerprint, fingerprints[name])
     ) {
       hits[name] = prior;
@@ -567,7 +571,10 @@ export async function probeAll({
   const probes = stale.map(async (name) => {
     const def = servers[name] || {};
     const result = await probeServer(def, timeoutMs);
-    return [name, { ...result, fingerprint: fingerprints[name] }];
+    return [
+      name,
+      { ...result, fingerprint: fingerprints[name], checkedAt: now },
+    ];
   });
   const settled = await Promise.all(probes);
   const freshResults = Object.fromEntries(settled);
