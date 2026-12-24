@@ -135,7 +135,7 @@ export class ClaudeWorker {
     this.effort = options.effort || null;
     this.permissionMode = options.permissionMode || null;
     this.allowDangerouslySkipPermissions =
-      options.allowDangerouslySkipPermissions !== false;
+      options.allowDangerouslySkipPermissions === true;
     this.includePartialMessages = options.includePartialMessages === true;
     this.replayUserMessages = options.replayUserMessages !== false;
     this.mcpConfig = toStringList(options.mcpConfig);
@@ -230,10 +230,9 @@ export class ClaudeWorker {
     clearTimeout(turn.timeout);
     this.pendingTurn = null;
 
-    const response = [...turn.assistantTexts, extractText(event)]
-      .filter(Boolean)
-      .join("\n")
-      .trim();
+    // result 본문은 마지막 assistant 글과 같아 이어 붙이면 답이 두 번 나온다.
+    const response =
+      extractText(event) || turn.assistantTexts.join("\n").trim();
 
     if (response) {
       this.history.push({

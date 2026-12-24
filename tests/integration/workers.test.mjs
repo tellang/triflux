@@ -56,6 +56,25 @@ describe("ClaudeWorker", { timeout: 15000 }, () => {
     await worker.stop();
   });
 
+  it("권한 우회를 명시하지 않으면 --dangerously-skip-permissions 를 붙이지 않는다", async () => {
+    const argvOut = join(SCRATCH, "claude-argv-readonly.json");
+    const worker = new ClaudeWorker({
+      command: process.execPath,
+      commandArgs: [CLAUDE_FIXTURE],
+      permissionMode: "plan",
+      env: { FAKE_CLAUDE_ARGV_OUT: argvOut },
+      timeoutMs: 5000,
+    });
+
+    const result = await worker.run("read only");
+    await worker.stop();
+
+    const argv = JSON.parse(readFileSync(argvOut, "utf8"));
+    assert.equal(argv.includes("--dangerously-skip-permissions"), false);
+    assert.equal(argv[argv.indexOf("--permission-mode") + 1], "plan");
+    assert.equal(result.response, "claude:read only");
+  });
+
   it("omits --effort when no claude effort is provided", async () => {
     const argvOut = join(SCRATCH, `claude-argv-${Date.now()}.json`);
     argvOutFiles.add(argvOut);
