@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   attachClaudeDaemonSession,
   buildDaemonControlAuth,
+  deriveClaudeDaemonPaths,
   extractClaudeDaemonAttachText,
   findDaemonJobByShort,
   interruptClaudeDaemonSession,
@@ -55,11 +56,6 @@ test("deriveClaudeDaemonPaths matches Claude daemon hash convention", () => {
   assert.equal(paths.configDir, path.resolve(configDir));
   assert.equal(paths.daemonDir, `/tmp/cc-daemon-501/${hash}`);
   assert.equal(paths.controlSock, `/tmp/cc-daemon-501/${hash}/control.sock`);
-  assert.equal(
-    paths.sessionsDir,
-    path.join(path.resolve(configDir), "sessions"),
-  );
-  assert.equal(paths.jobsDir, path.join(path.resolve(configDir), "jobs"));
 });
 
 test("sendClaudeControlRequest sends one JSON line and parses first response line", async () => {

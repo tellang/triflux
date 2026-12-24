@@ -649,7 +649,7 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
           }),
         },
       );
-      assert.deepEqual(policy.enabledServers, ["context7"]);
+      assert.deepEqual(policy.allowedServers, ["context7"]);
       assert.equal(policy.codexConfig.mcp_servers.context7.enabled, true);
       assert.deepEqual(policy.codexConfig.mcp_servers.playwright, {
         enabled: false,

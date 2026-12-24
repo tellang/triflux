@@ -11,7 +11,7 @@ describe("removeProfileSection: inline 프로필 섹션 제거", () => {
     const content =
       'model = "gpt-5.5"\n\n[profiles.gpt55_high]\nmodel = "gpt-5.5"\nmodel_reasoning_effort = "high"\n';
     const result = removeProfileSection(content, "gpt55_high");
-    assert.equal(hasProfileSection(result, "gpt55_high"), false);
+    assert.deepEqual(listInlineProfileNames(result), []);
     assert.ok(
       result.includes('model = "gpt-5.5"'),
       "top-level 키는 보존되어야 한다",
