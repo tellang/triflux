@@ -1077,31 +1077,37 @@ export function attachClaudeDaemonSession({
     let requirePostInputTransition = false;
     let sendInputTimer = null;
     let completionTimer = null;
+    let completionCheck = null;
     let pendingCompletion = null;
     let evaluateTimer = null;
     let nextEvaluateAt = 0;
+    let lastOutputAt = 0;
 
     const cancelCompletionTimer = () => {
-      if (completionTimer) clearTimeout(completionTimer);
+      clearTimeout(completionTimer);
+      clearImmediate(completionCheck);
       completionTimer = null;
       pendingCompletion = null;
     };
 
     const scheduleCompletion = (extra) => {
+      cancelCompletionTimer();
       pendingCompletion = extra;
-      if (completionTimer) clearTimeout(completionTimer);
       if (completionQuiescenceMs <= 0) {
         const completion = pendingCompletion;
         pendingCompletion = null;
         finish(completion);
         return;
       }
-      completionTimer = setTimeout(() => {
-        const completion = pendingCompletion;
-        completionTimer = null;
-        pendingCompletion = null;
-        finish(completion);
-      }, completionQuiescenceMs);
+      // 판정이 미뤄진 만큼 완료가 늦어지지 않게 마지막 출력부터 센다.
+      // 판정하는 동안 도착한 출력은 setImmediate 전에 읽혀 완료를 취소한다.
+      const idleMs = performance.now() - lastOutputAt;
+      completionTimer = setTimeout(
+        () => {
+          completionCheck = setImmediate(() => finish(pendingCompletion));
+        },
+        Math.max(0, completionQuiescenceMs - idleMs),
+      );
     };
 
     const fail = (error) => {
@@ -1191,8 +1197,13 @@ export function attachClaudeDaemonSession({
     };
 
     const timer = setTimeout(() => {
+      const idleMs = performance.now() - lastOutputAt;
       flushEvaluate();
-      finish({ timedOut: true, matchedCompletion: false, closed: false });
+      finish(
+        pendingCompletion && idleMs >= completionQuiescenceMs
+          ? pendingCompletion
+          : { timedOut: true, matchedCompletion: false, closed: false },
+      );
     }, timeoutMs);
 
     socket.on("error", (error) => {
@@ -1259,6 +1270,7 @@ export function attachClaudeDaemonSession({
 
       if (input !== undefined && !inputSent) return;
 
+      lastOutputAt = performance.now();
       if (evaluateTimer) return;
       const waitMs = nextEvaluateAt - performance.now();
       if (waitMs <= 0) {

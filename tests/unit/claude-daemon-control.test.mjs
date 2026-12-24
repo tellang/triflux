@@ -609,6 +609,42 @@ test("attachClaudeDaemonSession waits through dynamic progress before returning 
   }
 });
 
+test("attachClaudeDaemonSession 은 재평가가 미뤄져도 마지막 출력부터 완료 대기를 센다", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-late-"));
+  const sockPath = path.join(dir, "control.sock");
+  const server = net.createServer((socket) => {
+    socket.once("data", () => {
+      socket.write(`${JSON.stringify({ ok: true, op: "attach" })}\nstart`);
+      setTimeout(() => socket.write("DONE"), 250);
+    });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+    // 판정 한 번이 200ms 라 다음 판정은 1초 무렵으로 밀린다. 마지막 출력은 0.25초에 온다.
+    for (const timeoutMs of [800, 1400]) {
+      const result = await attachClaudeDaemonSession({
+        controlSock: sockPath,
+        short: "late0001",
+        timeoutMs,
+        completionQuiescenceMs: 300,
+        completionMatched: (text) => {
+          const until = performance.now() + 200;
+          while (performance.now() < until);
+          return text.includes("DONE");
+        },
+      });
+      assert.equal(result.timedOut, false, `timeoutMs=${timeoutMs}`);
+      assert.equal(result.matchedCompletion, true);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("attachClaudeDaemonSession accepts prompt echo as post-input transition", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-echo-"));
   const sockPath = path.join(dir, "control.sock");
