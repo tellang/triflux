@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import * as nodeFs from "node:fs";
 import {
   mkdtempSync,
   readFileSync,
@@ -252,6 +253,19 @@ describe("doctor environment checks", () => {
         const after = inspectAgyPeerWakePatch(opts);
         assert.equal(after.status, "patched");
         assert.equal(after.variant, variant);
+        // 300MB 가 넘는 파일이라 패치한 그대로면 통째로 읽지 않는다.
+        const wholeReads = [];
+        inspectAgyPeerWakePatch({
+          ...opts,
+          fs: {
+            ...nodeFs,
+            readFileSync: (path, ...rest) => {
+              wholeReads.push(path);
+              return nodeFs.readFileSync(path, ...rest);
+            },
+          },
+        });
+        assert.ok(!wholeReads.includes(realpathSync(agyPath)));
         const patched = readFileSync(agyPath);
         assert.equal(
           decodeArm64Bl(patched, callOffset + 0x30),
