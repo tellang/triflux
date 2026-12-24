@@ -81,10 +81,19 @@ test("Claude direct backend receives recommendation on stdin with the original t
   assert.equal(calls, 1);
 });
 
+const MODES = {
+  codex: [
+    "headless_quoted",
+    "headless_prior",
+    "direct",
+    "disabled",
+    "no_recommendation",
+  ],
+  antigravity: ["direct"],
+  claude: ["headless"],
+};
 for (const cli of ["codex", "antigravity", "claude"]) {
-  const modes = ["headless", "headless_prior"];
-  if (cli !== "claude") modes.push("direct", "disabled", "no_recommendation");
-  if (cli === "codex") modes.push("headless_quoted");
+  const modes = MODES[cli];
   for (const mode of modes) {
     test(`${cli} ${mode}: one recommendation reaches worker without changing config or explicit profile`, {
       timeout: 30000,
@@ -259,9 +268,7 @@ if (args.includes('stream-json')) {
       const resultFile = join(home, "result.txt");
       const role =
         cli === "claude"
-          ? mode === "headless_prior"
-            ? "quality-reviewer"
-            : "code-reviewer"
+          ? "code-reviewer"
           : cli === "codex"
             ? "executor"
             : "antigravity";

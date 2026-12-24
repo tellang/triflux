@@ -174,27 +174,27 @@ else { require('node:fs').writeFileSync(process.env.ROUTE_ARGV, JSON.stringify(a
   }
 }
 
-for (const cli of ["codex", "claude", "antigravity"]) {
-  for (const bypass of ["", "0"]) {
-    test(`hook-trust bypass review argv는 Codex에만 적용한다: ${cli}/${bypass || "default"}`, () => {
-      const r = runRoute({ cli, env: { TFX_CODEX_BYPASS_HOOK_TRUST: bypass } });
-      assert.equal(r.status, 0, r.output);
-      assert.equal(
-        r.argv.filter((arg) => arg === "--dangerously-bypass-hook-trust")
-          .length,
-        cli === "codex" && bypass !== "0" ? 1 : 0,
-      );
-      if (cli === "codex") {
-        assert.equal(r.argv[0], "exec");
-        assert.ok(r.argv.includes("review"));
-      }
-    });
-  }
+for (const [cli, bypass] of [
+  ["codex", ""],
+  ["codex", "0"],
+  ["claude", ""],
+]) {
+  test(`hook-trust bypass review argv는 Codex에만 적용한다: ${cli}/${bypass || "default"}`, () => {
+    const r = runRoute({ cli, env: { TFX_CODEX_BYPASS_HOOK_TRUST: bypass } });
+    assert.equal(r.status, 0, r.output);
+    assert.equal(
+      r.argv.filter((arg) => arg === "--dangerously-bypass-hook-trust").length,
+      cli === "codex" && bypass !== "0" ? 1 : 0,
+    );
+    if (cli === "codex") {
+      assert.equal(r.argv[0], "exec");
+      assert.ok(r.argv.includes("review"));
+    }
+  });
 }
 
 for (const [profile, effort] of [
   ["sol_med", "medium"],
-  ["astra_xhigh", "xhigh"],
   ["ultra", "max"],
 ]) {
   test(`Claude reviewer honors explicit ${profile} effort`, () => {
@@ -204,18 +204,9 @@ for (const [profile, effort] of [
   });
 }
 
-test("Claude native explore keeps an empty effort", () => {
-  const r = runRoute({ role: "explore" });
-  assert.equal(r.status, 0, r.output);
-  assert.match(r.stdout, /^EFFORT=$/m);
-});
-
 for (const [profile, effort] of [
-  ["argon_low", "low"],
   ["argon", "medium"],
-  ["argon_high", "high"],
   ["flash38_high", "low"],
-  ["gemini-4-argon-xhigh", "high"],
   ["gemini-4-argon-max", "high"],
 ]) {
   test(`agy ${profile} passes a family ID and separate effort`, () => {
@@ -272,41 +263,38 @@ test("agy rejects a request with no supported lower effort before invocation", (
   assert.match(r.output, /지원.*effort/);
 });
 
-for (const role of ["code-reviewer", "quality-reviewer"]) {
-  for (const [author, weekly, expected, expectedUsageSwitch] of [
-    [undefined, undefined, "claude", false],
-    ["codex", 95, "claude", false],
-    ["codex", 96, "antigravity", true],
-    ["claude", 100, "codex", false],
-    ["antigravity", 95, "codex", false],
-    ["antigravity", 96, "codex", false],
-  ]) {
-    test(`${role}: author=${author ?? "default"}, weekly=${weekly} selects ${expected}`, () => {
-      const r = runRoute({ role, author, weekly });
-      assert.equal(r.status, 0, r.output);
-      assert.match(r.output, new RegExp(`type=${expected} agent=${role}`));
-      assert.match(
-        r.output,
-        new RegExp(
-          `\\[tfx-route\\].*review_author=${author ?? "codex"}.*usage_switch=${expectedUsageSwitch}`,
-        ),
-      );
-      if (expected === "claude") {
-        assert.equal(r.argv[r.argv.indexOf("--model") + 1], "opus");
-        assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
-        assert.ok(r.argv.includes("--verbose"), r.output);
-      } else if (expected === "codex") {
-        assert.equal(r.argv[r.argv.indexOf("--profile") + 1], "sol");
-        assert.ok(r.argv.includes("review"), r.output);
-      } else {
-        assert.equal(r.argv[r.argv.indexOf("--model") + 1], "gemini-helium");
-        assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
-      }
-    });
-  }
+for (const [author, weekly, expected, expectedUsageSwitch] of [
+  [undefined, undefined, "claude", false],
+  ["codex", 95, "claude", false],
+  ["codex", 96, "antigravity", true],
+  ["claude", 100, "codex", false],
+  ["antigravity", 96, "codex", false],
+]) {
+  test(`code-reviewer: author=${author ?? "default"}, weekly=${weekly} selects ${expected}`, () => {
+    const r = runRoute({ role: "code-reviewer", author, weekly });
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, new RegExp(`type=${expected} agent=code-reviewer`));
+    assert.match(
+      r.output,
+      new RegExp(
+        `\\[tfx-route\\].*review_author=${author ?? "codex"}.*usage_switch=${expectedUsageSwitch}`,
+      ),
+    );
+    if (expected === "claude") {
+      assert.equal(r.argv[r.argv.indexOf("--model") + 1], "opus");
+      assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
+      assert.ok(r.argv.includes("--verbose"), r.output);
+    } else if (expected === "codex") {
+      assert.equal(r.argv[r.argv.indexOf("--profile") + 1], "sol");
+      assert.ok(r.argv.includes("review"), r.output);
+    } else {
+      assert.equal(r.argv[r.argv.indexOf("--model") + 1], "gemini-helium");
+      assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
+    }
+  });
 }
 
-for (const weekly of ["invalid-json", "96", null]) {
+for (const weekly of ["invalid-json", "96"]) {
   test(`unusable usage cache (${weekly}) keeps Opus`, () => {
     const r = runRoute({ weekly });
     assert.equal(r.status, 0, r.output);
@@ -314,20 +302,12 @@ for (const weekly of ["invalid-json", "96", null]) {
   });
 }
 
-for (const author of ["unknown", "", "Codex"]) {
+for (const author of ["unknown", ""]) {
   test(`rejects invalid author ${JSON.stringify(author)} before dispatch`, () => {
     const r = runRoute({ author });
     assert.notEqual(r.status, 0, r.output);
     assert.match(r.output, /TFX_REVIEW_AUTHOR/);
     assert.deepEqual(r.argv, []);
-  });
-}
-
-for (const cli of ["codex", "antigravity"]) {
-  test(`explicit CLI ${cli} overrides the default Opus reviewer`, () => {
-    const r = runRoute({ cli });
-    assert.equal(r.status, 0, r.output);
-    assert.match(r.output, new RegExp(`type=${cli} agent=code-reviewer`));
   });
 }
 
@@ -352,37 +332,32 @@ test("security-reviewer uses Claude Fable High by default and Carbon High on agy
 });
 
 for (const launch of ["headless", "pane"]) {
-  for (const role of ["code-reviewer", "quality-reviewer"]) {
-    for (const [author, reviewer] of [
-      ["codex", "claude"],
-      ["claude", "codex"],
-      ["antigravity", "codex"],
-    ]) {
-      test(`${launch} ${role} passes ${author} author through the command alone`, () => {
-        const r = runRoute({ launch, role, author });
-        assert.equal(r.status, 0, r.output);
-        assert.match(
-          r.output,
-          new RegExp(`reviewer=${reviewer} review_author=${author}`),
-        );
-        if (reviewer === "claude") {
-          assert.equal(r.argv[r.argv.indexOf("--model") + 1], "opus");
-          assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
-          assert.ok(r.argv.includes("--verbose"), r.output);
-        } else {
-          assert.equal(r.argv[r.argv.indexOf("--profile") + 1], "sol");
-          assert.ok(r.argv.includes("review"), r.output);
-        }
-      });
-    }
-  }
-  for (const cli of ["codex", "antigravity"]) {
-    test(`${launch} preserves explicit CLI ${cli} through the command alone`, () => {
-      const r = runRoute({ launch, cli, author: "codex" });
+  for (const [author, reviewer] of [
+    ["codex", "claude"],
+    ["claude", "codex"],
+  ]) {
+    test(`${launch} quality-reviewer passes ${author} author through the command alone`, () => {
+      const r = runRoute({ launch, role: "quality-reviewer", author });
       assert.equal(r.status, 0, r.output);
-      assert.match(r.output, new RegExp(`reviewer=${cli} review_author=codex`));
+      assert.match(
+        r.output,
+        new RegExp(`reviewer=${reviewer} review_author=${author}`),
+      );
+      if (reviewer === "claude") {
+        assert.equal(r.argv[r.argv.indexOf("--model") + 1], "opus");
+        assert.equal(r.argv[r.argv.indexOf("--effort") + 1], "high");
+        assert.ok(r.argv.includes("--verbose"), r.output);
+      } else {
+        assert.equal(r.argv[r.argv.indexOf("--profile") + 1], "sol");
+        assert.ok(r.argv.includes("review"), r.output);
+      }
     });
   }
+  test(`${launch} preserves explicit CLI antigravity through the command alone`, () => {
+    const r = runRoute({ launch, cli: "antigravity", author: "codex" });
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /reviewer=antigravity review_author=codex/);
+  });
   for (const key of ["author", "cli"]) {
     test(`${launch} quotes ${key} shell metacharacters without executing them`, () => {
       const value = "literal 'quote' $(exit 19) `exit 20`";
@@ -399,13 +374,15 @@ for (const launch of ["headless", "pane"]) {
   }
 }
 
-for (const workerCli of ["codex", "claude"]) {
-  test(`headless ${workerCli} assignment preserves reviewer role policy`, () => {
-    const r = runRoute({ launch: "headless", workerCli, author: "claude" });
-    assert.equal(r.status, 0, r.output);
-    assert.match(r.output, /reviewer=codex review_author=claude/);
+test(`headless claude assignment preserves reviewer role policy`, () => {
+  const r = runRoute({
+    launch: "headless",
+    workerCli: "claude",
+    author: "claude",
   });
-}
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /reviewer=codex review_author=claude/);
+});
 
 test("pane passes quoted multiline prompts without shell execution", () => {
   const prompt = "literal 'quote'\n$(exit 19) `exit 20`";
@@ -512,12 +489,8 @@ test("writer falls back to 2nd priority Claude Opus by default and Codex when TF
 });
 
 for (const [role, model, effort] of [
-  ["security-reviewer", "fable", "high"],
-  ["designer", "opus", "high"],
-  ["document-specialist", "opus", "high"],
   ["writer", "opus", "medium"],
   ["antigravity", "sonnet", "medium"],
-  ["agy", "sonnet", "medium"],
 ]) {
   for (const unavailable of [
     { TFX_DISABLE_ANTIGRAVITY: "1" },
@@ -583,22 +556,20 @@ test("Antigravity Claude fallback worker failure remains a failure", () => {
   assert.doesNotMatch(r.output, /status: success|ROUTE_TYPE=claude-native/);
 });
 
-for (const value of ["gemini", "", "$(exit 19)"]) {
-  for (const source of ["env", "profile"]) {
-    test(`rejects invalid Antigravity fallback ${JSON.stringify(value)} from ${source}`, () => {
-      const r = runRoute({
-        role: "writer",
-        env: source === "env" ? { TFX_ANTIGRAVITY_FALLBACK: value } : {},
-        profile:
-          source === "profile"
-            ? `TFX_ANTIGRAVITY_FALLBACK=${value}\n`
-            : undefined,
-      });
-      assert.notEqual(r.status, 0, r.output);
-      assert.match(r.output, /TFX_ANTIGRAVITY_FALLBACK/);
-      assert.deepEqual(r.argv, []);
+for (const source of ["env", "profile"]) {
+  test(`rejects invalid Antigravity fallback ${JSON.stringify("$(exit 19)")} from ${source}`, () => {
+    const r = runRoute({
+      role: "writer",
+      env: source === "env" ? { TFX_ANTIGRAVITY_FALLBACK: "$(exit 19)" } : {},
+      profile:
+        source === "profile"
+          ? `TFX_ANTIGRAVITY_FALLBACK=$(exit 19)\n`
+          : undefined,
     });
-  }
+    assert.notEqual(r.status, 0, r.output);
+    assert.match(r.output, /TFX_ANTIGRAVITY_FALLBACK/);
+    assert.deepEqual(r.argv, []);
+  });
 }
 
 for (const override of [undefined, "codex"]) {

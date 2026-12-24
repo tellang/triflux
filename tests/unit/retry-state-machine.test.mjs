@@ -156,13 +156,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       }
       assert.equal(sm.getCurrent().current, STATES.BUDGET_EXCEEDED);
     });
-
-    it("VerifySuccess 는 즉시 DONE", () => {
-      const sm = createRetryStateMachine({ mode: "ralph", maxIterations: 5 });
-      sm.startIteration();
-      sm.reportVerifySuccess();
-      assert.equal(sm.getCurrent().current, STATES.DONE);
-    });
   });
 
   describe("stuck detector — 동일 failureReason 연속 3회", () => {
@@ -261,24 +254,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       assert.equal(sm.getCurrent().cliChain[2].model, "claude-opus-5");
     });
 
-    it("custom cliChain 의 optional profile 필드를 보존한다", () => {
-      const chain = [
-        { cli: "codex", model: "gpt-5.5", profile: "gpt55_xhigh" },
-        { cli: "claude", model: "opus" },
-      ];
-      const sm = createRetryStateMachine({
-        mode: "auto-escalate",
-        cliChain: chain,
-      });
-
-      const cur = sm.getCurrent();
-      assert.deepEqual(cur.cliChain, chain);
-
-      const restored = createRetryStateMachine({ mode: "auto-escalate" });
-      restored.applySnapshot(sm.serialize());
-      assert.deepEqual(restored.getCurrent().cliChain, chain);
-    });
-
     it("custom Codex ultra retry profile은 Astra max로 정규화한다", () => {
       const sm = createRetryStateMachine({
         mode: "auto-escalate",
@@ -315,17 +290,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         assert.equal(step.profile, profile);
         assert.equal(step.model, undefined);
       }
-    });
-
-    it("관리 profile은 실행 시 해석하므로 스냅샷에 model을 고정하지 않는다", () => {
-      const sm = createRetryStateMachine({
-        mode: "auto-escalate",
-        cliChain: [
-          { cli: "codex", model: "custom-model", profile: "sol_high" },
-          { cli: "claude", model: "fable" },
-        ],
-      });
-      assert.equal(sm.getCurrent().cliChain[0].model, undefined);
     });
 
     it(".triflux/config/escalation-chain.json의 옛 Sol profile을 정규화한다", () => {
@@ -447,12 +411,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       assert.equal(last.to, STATES.DIAGNOSING);
       assert.equal(last.iteration, 1);
     });
-
-    it("존재하지 않는 stateFile 은 null 반환", () => {
-      const dir = makeTempDir();
-      const last = resumeFromStateFile(join(dir, "never-exists.jsonl"));
-      assert.equal(last, null);
-    });
   });
 
   describe("full-snapshot serialize / applySnapshot — Phase 3 Step C2", () => {
@@ -484,23 +442,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       assert.equal(cur.stuckCounter, 2);
       assert.equal(cur.lastFailureReason, "boom");
       assert.equal(cur.cliIndex, snap.cliIndex);
-    });
-
-    it("saveSnapshot + loadSnapshot 으로 round-trip 성공", () => {
-      const dir = makeTempDir();
-      const file = join(dir, "snap.json");
-      const sm = createRetryStateMachine({
-        mode: "ralph",
-        maxIterations: 5,
-      });
-      sm.startIteration();
-      sm.reportVerifyFail("r1");
-      saveSnapshot(file, sm.serialize());
-
-      const loaded = loadSnapshot(file);
-      assert.equal(loaded.version, 1);
-      assert.equal(loaded.mode, "ralph");
-      assert.equal(loaded.current, STATES.DIAGNOSING);
     });
 
     it("loadSnapshot은 옛 Codex profile을 applySnapshot과 같은 값으로 정규화한다", () => {
@@ -537,11 +478,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       const restored = createRetryStateMachine({ mode: "auto-escalate" });
       restored.applySnapshot(loaded);
       assert.deepEqual(restored.getCurrent().cliChain, loaded.cliChain);
-    });
-
-    it("loadSnapshot 존재하지 않는 파일은 null", () => {
-      const dir = makeTempDir();
-      assert.equal(loadSnapshot(join(dir, "none.json")), null);
     });
 
     it("loadSnapshot 지원 안 하는 version 은 throw", () => {

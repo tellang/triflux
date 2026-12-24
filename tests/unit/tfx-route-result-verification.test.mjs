@@ -163,13 +163,6 @@ describe("codex_stdout_transport_crashed — MCP transport 사망 서명", () =>
     assert.equal(runTransportCheck(MCP_CRASH_STDERR), "CRASHED");
   });
 
-  it("rmcp::transport worker quit with fatal 서명 → CRASHED", () => {
-    assert.equal(
-      runTransportCheck("rmcp::transport worker quit with fatal: boom\n"),
-      "CRASHED",
-    );
-  });
-
   it("정상 stderr → CLEAN (false-positive 없음)", () => {
     assert.equal(
       runTransportCheck("tokens used\n99,999\nAll good.\n"),

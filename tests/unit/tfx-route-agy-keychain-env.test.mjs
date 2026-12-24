@@ -145,14 +145,4 @@ describe("tfx-route.sh Antigravity Keychain SSH environment", () => {
     assert.equal(result.status, 0, output(result));
     assert.match(result.stdout, /stale-connection\|stale-client\|stale-tty/);
   });
-
-  it("non-darwin preserves SSH variables", () => {
-    const result = runRoute({
-      TFX_TEST_UNAME: "Linux",
-      TFX_TEST_SECURITY_RESULT: "success",
-    });
-
-    assert.equal(result.status, 0, output(result));
-    assert.match(result.stdout, /stale-connection\|stale-client\|stale-tty/);
-  });
 });

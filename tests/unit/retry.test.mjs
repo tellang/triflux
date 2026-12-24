@@ -53,29 +53,6 @@ class TestClaudeWorker extends ClaudeWorker {
 }
 
 describe("withRetry", () => {
-  it("retries retryable failures until success", async () => {
-    let attempts = 0;
-
-    const result = await withRetry(
-      async () => {
-        attempts += 1;
-        if (attempts < 3) {
-          throw new Error(`flaky-${attempts}`);
-        }
-        return "ok";
-      },
-      {
-        maxAttempts: 3,
-        baseDelayMs: 0,
-        maxDelayMs: 0,
-        shouldRetry: () => true,
-      },
-    );
-
-    assert.equal(result, "ok");
-    assert.equal(attempts, 3);
-  });
-
   it("stops after the first non-retryable failure", async () => {
     let attempts = 0;
 

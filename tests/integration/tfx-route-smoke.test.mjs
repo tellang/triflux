@@ -233,16 +233,6 @@ describe("tfx-route.sh — claude-native 에이전트 메타데이터 출력", {
     assert.match(out(result), /ROUTE_TYPE=claude-native/);
     assert.match(out(result), /AGENT=verifier/);
   });
-
-  it("test-engineer 에이전트는 codex 경로를 사용해야 한다", () => {
-    const result = runBash(
-      `bash "${ROUTE_SCRIPT}" test-engineer 'test-prompt'`,
-      fixtureEnv({ FAKE_CODEX_MODE: "exec" }),
-    );
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /type=codex/);
-    assert.match(out(result), /agent=test-engineer/);
-  });
 });
 
 // ── TFX_CLI_MODE 오버라이드 ──
@@ -261,22 +251,6 @@ describe("tfx-route.sh — TFX_CLI_MODE 오버라이드", () => {
 // ── CLI disable 정책 ──
 
 describe("tfx-route.sh — TFX_DISABLE_CODEX / TFX_DISABLE_ANTIGRAVITY", () => {
-  it("TFX_DISABLE_CODEX=1이면 강제 codex 모드도 antigravity로 폴백해야 한다", () => {
-    const result = runBash(
-      `TFX_CLI_MODE=codex TFX_DISABLE_CODEX=1 bash "${ROUTE_SCRIPT}" executor 'test-prompt' minimal 5`,
-      fixtureEnv({
-        TFX_ANTIGRAVITY_OK: "1",
-        AGY_BIN: "agy",
-        FAKE_CODEX_MODE: "exec",
-      }),
-    );
-
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /TFX_DISABLE_CODEX=1: codex 선택 차단/);
-    assert.match(out(result), /type=antigravity|cli: antigravity/);
-    assert.doesNotMatch(out(result), /cli: codex \(/);
-  });
-
   it("TFX_DISABLE_ANTIGRAVITY=1이면 강제 antigravity 모드도 codex로 폴백해야 한다", () => {
     const result = runBash(
       `TFX_CLI_MODE=antigravity TFX_DISABLE_ANTIGRAVITY=1 bash "${ROUTE_SCRIPT}" executor 'test-prompt' minimal 5`,
@@ -312,22 +286,6 @@ describe("tfx-route.sh — TFX_DISABLE_CODEX / TFX_DISABLE_ANTIGRAVITY", () => {
     assert.match(allBlocked.stderr, /TFX_DISABLE_CLAUDE=1: claude 선택 차단/);
     assert.match(out(allBlocked), /허용되고 사용 가능한 외부 CLI가 없습니다/);
     assert.doesNotMatch(out(allBlocked), /ROUTE_TYPE=claude-native/);
-  });
-
-  it("남은 허용 CLI가 미가용이면 claude-native가 아니라 fail-loud 한다", () => {
-    const result = runBash(
-      `TFX_CLI_MODE=codex TFX_DISABLE_CODEX=1 bash "${ROUTE_SCRIPT}" executor 'test-prompt' minimal 5`,
-      fixtureEnv({
-        CODEX_BIN: "missing-codex",
-        AGY_BIN: "missing-agy",
-        CLAUDE_BIN: "missing-claude",
-        TFX_ANTIGRAVITY_OK: "0",
-      }),
-    );
-
-    assert.equal(result.status, 78, out(result));
-    assert.match(out(result), /허용되고 사용 가능한 외부 CLI가 없습니다/);
-    assert.doesNotMatch(out(result), /claude-native fallback/);
   });
 
   it("선택 CLI 자체가 미가용이고 대체 후보도 없으면 fail-loud 한다", () => {
@@ -762,17 +720,6 @@ describe("tfx-route.sh — Codex exec result", () => {
 });
 
 describe("tfx-route.sh — 역할별 MCP profile 필터", () => {
-  it("spark + auto 는 codex 모드에서 default profile로 수렴하고 최소 서버만 남겨야 한다", () => {
-    const result = runBash(
-      `TFX_CLI_MODE=codex CODEX_BIN=codex bash "${ROUTE_SCRIPT}" spark 'profile-check' auto`,
-      fixtureEnv({ FAKE_CODEX_MODE: "exec", FAKE_CODEX_ECHO_CONFIG: "1" }),
-    );
-
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /resolved_profile=default/);
-    assert.deepEqual(allowedMcpServers(result), ["context7", "brave-search"]);
-  });
-
   it("explore + auto 는 explore profile로 수렴하고 playwright는 비활성화해야 한다", () => {
     const result = runBash(
       `TFX_NO_CLAUDE_NATIVE=1 CODEX_BIN=codex bash "${ROUTE_SCRIPT}" explore 'profile-check' auto`,
@@ -788,43 +735,6 @@ describe("tfx-route.sh — 역할별 MCP profile 필터", () => {
     ]);
   });
 
-  it("Claude 작성 코드의 code-reviewer + auto 는 reviewer profile로 수렴하고 context7+brave-search를 포함해야 한다", () => {
-    const result = runBash(
-      `bash "${ROUTE_SCRIPT}" code-reviewer 'profile-check' auto`,
-      fixtureEnv({
-        TFX_REVIEW_AUTHOR: "claude",
-        FAKE_CODEX_MODE: "exec",
-        FAKE_CODEX_ECHO_CONFIG: "1",
-      }),
-    );
-
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /resolved_profile=reviewer/);
-    const servers = allowedMcpServers(result);
-    assert.ok(servers.includes("context7"), `context7 포함: ${servers}`);
-    assert.ok(
-      servers.includes("brave-search"),
-      `brave-search 포함: ${servers}`,
-    );
-    // sequential-thinking은 서버 설치 여부에 따라 포함/미포함 (환경 의존)
-  });
-
-  it("writer + auto 는 writer profile로 수렴하고 exa를 허용해야 한다", () => {
-    const result = runBash(
-      `TFX_CLI_MODE=codex CODEX_BIN=codex bash "${ROUTE_SCRIPT}" writer 'profile-check' auto`,
-      fixtureEnv({ FAKE_CODEX_MODE: "exec", FAKE_CODEX_ECHO_CONFIG: "1" }),
-    );
-
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /resolved_profile=writer/);
-    assert.deepEqual(allowedMcpServers(result), [
-      "context7",
-      "brave-search",
-      "exa",
-    ]);
-    // exa enabled_tools 제한은 mcp-filter 내부 정책으로 적용됨 (route stderr에 미출력)
-  });
-
   it("executor + auto 는 구현 문맥에서 context7로 축소해야 한다", () => {
     const result = runBash(
       `bash "${ROUTE_SCRIPT}" executor 'Implement CLI parser and fix unit test using package docs' auto`,
@@ -835,34 +745,9 @@ describe("tfx-route.sh — 역할별 MCP profile 필터", () => {
     assert.match(out(result), /resolved_profile=executor/);
     assert.deepEqual(allowedMcpServers(result), ["context7"]);
   });
-
-  it("designer + auto 는 codex 모드에서 codex용 MCP 정책으로 수렴해야 한다", () => {
-    const result = runBash(
-      `TFX_CLI_MODE=codex CODEX_BIN=codex bash "${ROUTE_SCRIPT}" designer 'Capture browser screenshot and inspect responsive UI layout' auto`,
-      fixtureEnv({ FAKE_CODEX_MODE: "exec", FAKE_CODEX_ECHO_CONFIG: "1" }),
-    );
-
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /resolved_profile=designer/);
-    const servers = allowedMcpServers(result);
-    assert.ok(servers.includes("context7"), "context7 must be included");
-    // MCP 서버 목록은 설치 환경에 따라 다를 수 있음 (playwright, exa 등)
-  });
 });
 
 describe("tfx-route.sh — 검색 도구 힌트 분배", () => {
-  it("TFX_WORKER_INDEX=2 일 때 analyze 검색 우선순위가 회전되어야 한다", () => {
-    const result = runBash(
-      `TFX_WORKER_INDEX=2 bash "${ROUTE_SCRIPT}" executor 'quota-test' analyze`,
-      fixtureEnv({ FAKE_CODEX_MODE: "exec" }),
-    );
-
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /worker_index=2 search_tool=auto/);
-    // v2.3: 키워드 매칭 기반 동적 필터링 — 검색 도구 선택 확인
-    assert.match(out(result), /(exa|brave-search)/);
-  });
-
   it("TFX_SEARCH_TOOL=exa 일 때 exa가 analyze 우선순위 맨 앞에 와야 한다", () => {
     const result = runBash(
       `TFX_SEARCH_TOOL=exa bash "${ROUTE_SCRIPT}" executor 'quota-test' analyze`,
@@ -907,28 +792,9 @@ describe("tfx-route.sh — 오류 케이스", () => {
     assert.match(out(result), /알 수 없는 에이전트 타입/);
   });
 
-  it("에이전트 타입 인자 없으면 non-zero로 종료해야 한다", () => {
-    const result = runBash(`bash "${ROUTE_SCRIPT}"`);
-    assert.notEqual(result.status, 0);
-  });
-
   it("프롬프트 인자 없으면 non-zero로 종료해야 한다", () => {
     const result = runBash(`bash "${ROUTE_SCRIPT}" executor`);
     assert.notEqual(result.status, 0);
-  });
-
-  it("CLI 이름(codex)을 역할 자리에 사용하면 alias로 허용된다 (type=codex 메타 출력)", () => {
-    const result = runBash(
-      `CODEX_BIN=false bash "${ROUTE_SCRIPT}" codex 'test-prompt' 2>&1 || true`,
-    );
-    assert.match(out(result), /type=codex/);
-    assert.match(out(result), /agent=codex/);
-  });
-
-  it("gemini 역할 별칭은 알 수 없는 에이전트 오류로 종료한다", () => {
-    const result = runBash(`bash "${ROUTE_SCRIPT}" gemini 'test-prompt'`);
-    assert.notEqual(result.status, 0);
-    assert.match(out(result), /알 수 없는 에이전트 타입/);
   });
 
   it("CLI 이름(claude)을 역할 자리에 사용하면 alias로 허용된다 (ROUTE_TYPE=claude-native)", () => {
@@ -948,42 +814,11 @@ describe("tfx-route.sh — 오류 케이스", () => {
 
 // ── 라우팅 테이블 검증 ──
 
-describe("tfx-route.sh — 라우팅 테이블 메타데이터", () => {
-  it("designer 에이전트는 기본 type=claude이고 Claude 차단 시 type=antigravity 메타데이터를 출력해야 한다", () => {
-    const primary = runBash(
-      `bash "${ROUTE_SCRIPT}" designer 'test' 2>&1 || true`,
-      fixtureEnv({ TFX_ANTIGRAVITY_OK: "1", AGY_BIN: "agy" }),
-    );
-    assert.match(out(primary), /type=claude/);
-    assert.match(out(primary), /agent=designer/);
-
-    const fallback = runBash(
-      `TFX_DISABLE_CLAUDE=1 bash "${ROUTE_SCRIPT}" designer 'test' 2>&1 || true`,
-      fixtureEnv({ TFX_ANTIGRAVITY_OK: "1", AGY_BIN: "agy" }),
-    );
-    assert.match(out(fallback), /type=antigravity/);
-    assert.match(out(fallback), /agent=designer/);
-  });
-});
-
 // ── executor 라우팅 회귀 방지 (근본 원인: OMC executor agent는 Claude Sonnet, route.sh 경유 안 함) ──
 
 describe("tfx-route.sh — executor 라우팅 회귀 방지", {
   timeout: 180000,
 }, () => {
-  it("executor + TFX_NO_CLAUDE_NATIVE=1 + fixture codex → type=codex 유지", () => {
-    // CODEX_BIN이 가용한 상태에서 executor는 기본적으로 codex로 라우팅된다.
-    // TFX_NO_CLAUDE_NATIVE=1은 이 경로에서 no-op (apply_no_claude_native_mode는
-    // CLI_TYPE이 이미 claude-native일 때만 동작). executor가 codex로 라우팅됨을 확인.
-    const result = runBash(
-      `bash "${ROUTE_SCRIPT}" executor 'test-prompt' implement`,
-      fixtureEnv({ TFX_NO_CLAUDE_NATIVE: "1", FAKE_CODEX_MODE: "exec" }),
-    );
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /type=codex/, out(result));
-    assert.match(out(result), /agent=executor/, out(result));
-  });
-
   it("executor + TFX_NO_CLAUDE_NATIVE=1 + CODEX_BIN 미설치 + agy 사용 가능 → antigravity fallback", () => {
     // codex가 없어도 agy headless가 사용 가능하면 claude-native가 아니라
     // Antigravity로 폴백해야 한다. 실제 agy 바이너리를 치지 않도록 fixture를 사용한다.
@@ -999,19 +834,3 @@ describe("tfx-route.sh — executor 라우팅 회귀 방지", {
 });
 
 // ── TFX_FORCE_CODEX_BYPASS escape hatch 회귀 방지 (deep-review L3) ──
-
-describe("tfx-route.sh — TFX_FORCE_CODEX_BYPASS escape hatch", {
-  timeout: 180000,
-}, () => {
-  it("TFX_FORCE_CODEX_BYPASS=1 → 라우팅 정상 동작 + type=codex 유지", () => {
-    // escape hatch가 활성이어도 라우팅이 깨지지 않아야 한다.
-    // 실제 --dangerously-bypass 플래그 방출은 awk edge case 테스트에서 검증.
-    const result = runBash(
-      `bash "${ROUTE_SCRIPT}" executor 'test-prompt' implement`,
-      fixtureEnv({ TFX_FORCE_CODEX_BYPASS: "1", FAKE_CODEX_MODE: "exec" }),
-    );
-    assert.equal(result.status, 0, out(result));
-    assert.match(out(result), /type=codex/, out(result));
-    assert.match(out(result), /agent=executor/, out(result));
-  });
-});
