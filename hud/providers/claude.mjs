@@ -557,12 +557,12 @@ export function readClaudeUsageSnapshot() {
   }
 
   if (cache?.data) {
-    // 에러 상태에서 보존된 stale 데이터는 backoff를 존중하되 표시용으로 반환한다.
+    // 갱신에 실패했으면 오류 종류와 상관없이 남은 값은 옛 값이다.
     if (cache.error) {
       return {
         data: stripStaleResets(cache.data),
         shouldRefresh: schedule.shouldRefresh,
-        isStale: staleBackoffActive,
+        isStale: true,
       };
     }
     // resets_at이 지난 윈도우의 percent를 0으로 보정 (stale 캐시 방지)
@@ -663,7 +663,6 @@ export function writeClaudeUsageCache(
     }
     if (data == null && prev?.data) {
       entry.data = prev.data;
-      entry.stale = true;
     }
   }
   writeJsonSafe(CLAUDE_USAGE_CACHE_PATH, entry);
