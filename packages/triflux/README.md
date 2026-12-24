@@ -100,15 +100,15 @@ The full contract is in [`skills/tfx-auto/SKILL.md`](skills/tfx-auto/SKILL.md).
 
 | Role | 1st | 2nd | 3rd |
 | --- | --- | --- | --- |
-| Implementation, tests, verification | Codex `sol` high | agy `hydrogen` | Claude `sonnet` |
-| Build fixes, cleanup | Codex `sol` medium | agy `hydrogen` low | Claude `sonnet` low |
+| Implementation, tests, verification | Codex `sol` high | agy `helium` | Claude `sonnet` |
+| Build fixes, cleanup | Codex `sol` medium | agy `helium` low | Claude `sonnet` low |
 | Architecture, planning, critique, debugging | Claude `opus` high | Codex `astra` xhigh | agy `carbon` high |
 | Deep execution | Claude `opus` high | Codex `astra` ultra (max inside workers) | agy `carbon` high |
-| Code review (Codex author) | Claude `opus` high | agy `hydrogen` high | Same vendor in a fresh session |
+| Code review (Codex author) | Claude `opus` high | agy `helium` high | Same vendor in a fresh session |
 | Security review | Claude `fable` high | Codex `astra` xhigh | agy `carbon` high |
-| Writing, research | agy `hydrogen` medium | Claude `opus` | Codex `terra` high |
-| Design | Claude `opus` high | agy `hydrogen` high | Codex `sol` high |
-| Exploration | Claude `haiku` low | Codex `luna` low | agy `hydrogen` low |
+| Writing, research | agy `helium` medium | Claude `opus` | Codex `terra` high |
+| Design | Claude `opus` high | agy `helium` high | Codex `sol` high |
+| Exploration | Claude `haiku` low | Codex `luna` low | agy `helium` low |
 
 - Code review drops the vendor that wrote the code. `TFX_REVIEW_AUTHOR` names it and defaults to Codex. With a Claude author the first candidate is Codex `sol` high.
 - Vendors disabled with `TFX_DISABLE_CODEX`, `TFX_DISABLE_ANTIGRAVITY`, or `TFX_DISABLE_CLAUDE`, vendors that are not installed, and vendors at 100% usage or in cooldown are removed.
@@ -120,7 +120,7 @@ The full contract is in [`skills/tfx-auto/SKILL.md`](skills/tfx-auto/SKILL.md).
 ### Model families and effort
 
 - Codex families are `astra`, `sol`, `terra`, and `luna`. `~/.codex/<family>.config.toml` stores only `model`; effort is passed with `-c model_reasoning_effort`.
-- agy families are `hydrogen`, `carbon`, `neon`, and `argon`. Defaults use `carbon` and `hydrogen`; `argon` is used only when named ([ADR-0055](https://github.com/tellang/triflux/blob/main/docs/adr/0055-agy-drop-argon-add-neon.md)).
+- agy families are `helium`, `hydrogen`, `carbon`, `neon`, and `argon`. Defaults use `carbon` and `helium`, falling back to `hydrogen` when `helium` is not listed ([ADR-0059](https://github.com/tellang/triflux/blob/main/docs/adr/0059-agy-helium-default-family.md)); `argon` is used only when named ([ADR-0055](https://github.com/tellang/triflux/blob/main/docs/adr/0055-agy-drop-argon-add-neon.md)).
 - Each family resolves to its newest model at run time, from `~/.codex/models_cache.json` for Codex and a daily `agy models` lookup for agy.
 - If a model does not support the requested effort, the nearest lower supported level is used.
 - `~/.config/triflux/models.json` pins a family, for example `{"sol":"<model id>"}`.
@@ -200,7 +200,7 @@ A peer message reaches the receiving session's model as a message from another a
 ## Lead and communication sessions
 
 - `tfx lead <role>` starts a lead session in tmux. With `--cli auto` (default) the candidates are Claude `opus` high, Codex `astra` xhigh, agy `carbon` high. The session is named `<folder>-lead`.
-- `--role communication` starts a session that talks with people and collects decisions. Candidates are Claude `opus` medium, agy `hydrogen` medium, Codex `terra` high, and the session is named `<folder>-comm`. Procedure: [`skills/tfx-comm/SKILL.md`](skills/tfx-comm/SKILL.md).
+- `--role communication` starts a session that talks with people and collects decisions. Candidates are Claude `opus` medium, agy `helium` medium, Codex `terra` high, and the session is named `<folder>-comm`. Procedure: [`skills/tfx-comm/SKILL.md`](skills/tfx-comm/SKILL.md).
 - In a running Claude session, `/tfx-lead <role>` makes it the lead: it renames the session, turns on memory pressure monitoring, and loads the `tfx-lead` skill.
 - The lead uses the mods tool `tfx_control` to compact, clear, or exit itself and its workers. agy targets do not support compact, and exit for the lead itself or a peer-path Claude needs a handoff file. A Claude worker outside tmux accepts it only if the lead started it with `--lead-session`.
 
