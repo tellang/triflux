@@ -6,10 +6,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  buildMcpPolicy,
-  getCodexConfigOverrides,
-} from "../../scripts/lib/mcp-filter.mjs";
+import { buildMcpPolicy } from "../../scripts/lib/mcp-filter.mjs";
 
 const fixtureDir = mkdtempSync(join(tmpdir(), "tfx-mcp-policy-"));
 const codexConfig = join(fixtureDir, "config.toml");
@@ -110,10 +107,12 @@ describe("mcp-filter", () => {
   });
 
   it("codex override 플래그는 비허용 서버를 disabled=false가 아닌 enabled=false로 차단한다", () => {
-    const overrides = getCodexConfigOverrides({
+    const servers = ["context7", "brave-search", "exa", "tavily"];
+    const { codexConfigOverrides: overrides } = buildMcpPolicy({
       agentType: "writer",
       requestedProfile: "writer",
-      availableServers: ["context7", "brave-search", "exa", "tavily"],
+      availableServers: servers,
+      registeredServers: servers,
     });
 
     assert.ok(overrides.includes("mcp_servers.context7.enabled=true"));

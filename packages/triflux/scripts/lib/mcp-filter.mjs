@@ -656,9 +656,9 @@ export function getCodexMcpConfig(options = {}) {
   const config = { mcp_servers: {} };
   const allowedToolsByServer =
     getProfileDefinition(resolvedProfile).allowedToolsByServer;
+  const definitions = codexDefinitionsFromConfig(options.codexConfig);
   for (const server of targetServers) {
-    const original =
-      codexDefinitionsFromConfig(options.codexConfig)[server] || {};
+    const original = definitions[server] || {};
     if (!allowedServers.has(server) || original.enabled === false) {
       // 비허용 서버는 명시적으로 비활성화하여 MCP 시작 자체를 방지.
       config.mcp_servers[server] = { enabled: false };
@@ -705,13 +705,6 @@ function flattenConfig(prefix, value, output) {
   output.push(`${prefix}=${toTomlLiteral(value)}`);
 }
 
-export function getCodexConfigOverrides(options = {}) {
-  const config = getCodexMcpConfig(options);
-  const overrides = [];
-  flattenConfig("", config, overrides);
-  return overrides;
-}
-
 export function buildMcpPolicy(options = {}) {
   const inventory =
     options.inventory !== undefined
@@ -754,6 +747,9 @@ export function buildMcpPolicy(options = {}) {
     availableServers: registeredServers,
     allowedServers,
   };
+  const codexConfig = getCodexMcpConfig(codexOptions);
+  const codexConfigOverrides = [];
+  flattenConfig("", codexConfig, codexConfigOverrides);
 
   return {
     requestedProfile:
@@ -763,8 +759,8 @@ export function buildMcpPolicy(options = {}) {
     resolvedProfile,
     allowedServers,
     hint,
-    codexConfig: getCodexMcpConfig(codexOptions),
-    codexConfigOverrides: getCodexConfigOverrides(codexOptions),
+    codexConfig,
+    codexConfigOverrides,
   };
 }
 
