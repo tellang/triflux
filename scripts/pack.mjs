@@ -34,7 +34,6 @@ const CORE_DIRS = [
   "hub/team/claude-daemon-control.mjs",
   "hub/team/claude-transcript.mjs",
   "hub/team/session-context.mjs",
-  "hub/team/claude-session-projection.mjs",
   "hub/workers/worker-utils.mjs", // shared utility
 ];
 

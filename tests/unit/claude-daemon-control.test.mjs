@@ -9,11 +9,9 @@ import test from "node:test";
 import {
   attachClaudeDaemonSession,
   buildDaemonControlAuth,
-  deriveClaudeDaemonPaths,
   extractClaudeDaemonAttachText,
   findDaemonJobByShort,
   interruptClaudeDaemonSession,
-  resolveDaemonBridgeSessionId,
   sendClaudeControlRequest,
   sendKillBySessionId,
 } from "../../hub/team/claude-daemon-control.mjs";
@@ -534,7 +532,6 @@ test("attachClaudeDaemonSession waits for post-input busy before matching comple
 
     assert.equal(result.inputSent, true);
     assert.equal(result.matchedCompletion, true);
-    assert.equal(result.postInputBusySeen, true);
     assert.equal(result.text, "NEW_SELF_PEER_REPLY");
     assert.doesNotMatch(result.text, /OLD_SELF_PEER_REPLY/);
   } finally {
@@ -667,8 +664,6 @@ test("attachClaudeDaemonSession accepts prompt echo as post-input transition", a
 
     assert.equal(result.inputSent, true);
     assert.equal(result.matchedCompletion, true);
-    assert.equal(result.postInputBusySeen, false);
-    assert.equal(result.postInputPromptEchoSeen, true);
     assert.equal(result.text, "PROMPT_ECHO_OK");
     assert.doesNotMatch(result.text, /OLD_IDLE_REPLY/);
   } finally {
@@ -886,32 +881,6 @@ test("findDaemonJobByShort returns a daemon list job by short id", () => {
   assert.equal(findDaemonJobByShort({ ok: true, jobs: [] }, "missing"), null);
 });
 
-test("resolveDaemonBridgeSessionId reads Claude job state bridge id", async () => {
-  const configDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "claude-bridge-session-"),
-  );
-  const paths = deriveClaudeDaemonPaths({ configDir });
-  await fs.mkdir(path.join(paths.jobsDir, "deadbeef"), { recursive: true });
-  await fs.writeFile(
-    path.join(paths.jobsDir, "deadbeef", "state.json"),
-    `${JSON.stringify({ bridgeSessionId: "cse_01NativeBridge" })}\n`,
-    "utf8",
-  );
-
-  try {
-    const bridgeSessionId = await resolveDaemonBridgeSessionId({
-      daemonPaths: paths,
-      short: "deadbeef",
-      job: { short: "deadbeef", pid: 123 },
-      timeoutMs: 10,
-    });
-
-    assert.equal(bridgeSessionId, "cse_01NativeBridge");
-  } finally {
-    await fs.rm(configDir, { recursive: true, force: true });
-  }
-});
-
 test("buildDaemonControlAuth omits auth for explicit undefined configDir", async () => {
   const originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
   const configDir = await fs.mkdtemp(
@@ -927,6 +896,16 @@ test("buildDaemonControlAuth omits auth for explicit undefined configDir", async
   try {
     assert.deepEqual(await buildDaemonControlAuth(undefined), {});
     assert.deepEqual(await buildDaemonControlAuth(configDir), {
+      auth: "default-secret",
+    });
+    // OMC 실행 폴더에는 key 가 없고 원본 설정 폴더가 발급한 key 를 쓴다.
+    const runtimeDir = path.join(configDir, ".omc-launch");
+    await fs.mkdir(runtimeDir);
+    await fs.writeFile(
+      path.join(runtimeDir, ".omc-launch-profile.json"),
+      JSON.stringify({ sourceConfigDir: configDir }),
+    );
+    assert.deepEqual(await buildDaemonControlAuth(runtimeDir), {
       auth: "default-secret",
     });
   } finally {

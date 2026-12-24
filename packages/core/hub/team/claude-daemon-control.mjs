@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import net from "node:net";
@@ -8,11 +7,6 @@ import {
   extractClaudeAgentSessions,
   normalizeClaudeAgentSession,
 } from "./claude-agent-session-normalizer.mjs";
-import {
-  buildClaudeSessionProjection,
-  removeClaudeSessionProjection,
-  writeClaudeSessionProjection,
-} from "./claude-session-projection.mjs";
 import {
   findClaudeTranscript,
   readClaudeTranscript,
@@ -57,11 +51,6 @@ export function deriveClaudeDaemonPaths({
     hash,
     daemonDir,
     controlSock: path.join(daemonDir, "control.sock"),
-    rendezvousDir: path.join(daemonDir, "rv"),
-    ptyDir: path.join(daemonDir, "pty"),
-    rosterPath: path.join(resolvedConfigDir, "daemon", "roster.json"),
-    sessionsDir: path.join(resolvedConfigDir, "sessions"),
-    jobsDir: path.join(resolvedConfigDir, "jobs"),
   };
 }
 
@@ -424,15 +413,6 @@ export async function probeClaudeDaemonCandidates({
     targetRequested,
     callerProvenance,
   });
-}
-
-export function getProcStart(pid = process.pid) {
-  if (!Number.isInteger(pid) || pid <= 0)
-    throw new Error(`invalid pid: ${pid}`);
-  return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
-    encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-  }).trim();
 }
 
 export function readFirstJsonLine(text) {
@@ -1034,20 +1014,6 @@ function findClaudeAttachPromptEchoIndex(text, input, options) {
   return -1;
 }
 
-function claudeAttachDynamicProgressSignature(text, options) {
-  const cleaned = stripTerminalControl(text, options);
-  const spinnerGlyphs = [...cleaned.matchAll(/[✻✶✳✢✽·]/gu)]
-    .map((match) => match[0])
-    .join("")
-    .slice(-32);
-  const elapsedSeconds = [...cleaned.matchAll(/\b(\d+)s\b/gi)]
-    .map((match) => match[1])
-    .join(",")
-    .slice(-64);
-  if (!spinnerGlyphs && !elapsedSeconds) return "";
-  return `${spinnerGlyphs}|${elapsedSeconds}`;
-}
-
 function hasClaudeAttachPreInputScreen(text, options) {
   const cleaned = stripTerminalControl(text, options);
   return /(^|\n)\s*(⏺|❯|⏵)\s*/.test(cleaned);
@@ -1108,15 +1074,11 @@ export function attachClaudeDaemonSession({
     let stream = Buffer.alloc(0);
     let inputSent = false;
     let responseStartOffset = 0;
-    let postInputBusySeen = input === undefined;
-    let postInputPromptEchoSeen = false;
     let responseReadyText = "";
     let requirePostInputTransition = false;
     let sendInputTimer = null;
     let completionTimer = null;
     let pendingCompletion = null;
-    let dynamicProgressSignature = "";
-    let postInputDynamicProgressSeen = false;
 
     const cancelCompletionTimer = () => {
       if (completionTimer) clearTimeout(completionTimer);
@@ -1139,14 +1101,6 @@ export function attachClaudeDaemonSession({
         pendingCompletion = null;
         finish(completion);
       }, completionQuiescenceMs);
-    };
-
-    const noteDynamicProgress = (text) => {
-      const signature = claudeAttachDynamicProgressSignature(text, { cols });
-      if (signature && signature !== dynamicProgressSignature) {
-        dynamicProgressSignature = signature;
-        postInputDynamicProgressSeen = true;
-      }
     };
 
     const fail = (error) => {
@@ -1181,9 +1135,6 @@ export function attachClaudeDaemonSession({
           responseReadyText || responseStreamText || streamText,
           { cols },
         ),
-        postInputBusySeen,
-        postInputPromptEchoSeen,
-        postInputDynamicProgressSeen,
         ...extra,
       });
     };
@@ -1260,28 +1211,7 @@ export function attachClaudeDaemonSession({
       const responseStreamText = stream
         .subarray(responseStartOffset)
         .toString("utf8");
-      noteDynamicProgress(responseStreamText);
-      if (input !== undefined && !responseReadyText) {
-        const busyIndex = findClaudeAttachBusySignalIndex(responseStreamText, {
-          cols,
-        });
-        const promptEchoIndex = findClaudeAttachPromptEchoIndex(
-          responseStreamText,
-          input,
-          { cols },
-        );
-        const transitionIndexes = [busyIndex, promptEchoIndex].filter(
-          (index) => index >= 0,
-        );
-        if (transitionIndexes.length > 0) {
-          const transitionIndex = Math.min(...transitionIndexes);
-          responseReadyText = stripTerminalControl(responseStreamText, {
-            cols,
-          }).slice(transitionIndex);
-          postInputBusySeen = busyIndex >= 0;
-          postInputPromptEchoSeen = promptEchoIndex >= 0;
-        }
-      } else if (responseReadyText) {
+      if (input !== undefined) {
         const busyIndex = findClaudeAttachBusySignalIndex(responseStreamText, {
           cols,
         });
@@ -1297,8 +1227,6 @@ export function attachClaudeDaemonSession({
           responseReadyText = stripTerminalControl(responseStreamText, {
             cols,
           }).slice(Math.min(...transitionIndexes));
-          postInputBusySeen ||= busyIndex >= 0;
-          postInputPromptEchoSeen ||= promptEchoIndex >= 0;
         }
       }
       const completionText = responseReadyText || responseStreamText;
@@ -1428,90 +1356,6 @@ export function interruptClaudeDaemonSession({
   });
 }
 
-export function buildDaemonExecDispatchPayload({
-  short = crypto.randomBytes(4).toString("hex"),
-  sessionId,
-  cwd = process.cwd(),
-  command,
-  name,
-  createdAt = Date.now(),
-  cols = 120,
-  rows = 40,
-} = {}) {
-  if (!command) throw new Error("command is required");
-  if (!name) throw new Error("name is required");
-  const uuid = crypto.randomUUID();
-  const resolvedSessionId = sessionId || `${short}${uuid.slice(8)}`;
-  return {
-    proto: 1,
-    short,
-    sessionId: resolvedSessionId,
-    createdAt,
-    source: "shell",
-    cwd,
-    launch: {
-      mode: "exec",
-      cmd: "/bin/zsh",
-      args: ["-lc", command],
-    },
-    env: {},
-    isolation: "none",
-    respawnFlags: [],
-    seed: {
-      intent: name,
-      name,
-    },
-    cols,
-    rows,
-  };
-}
-
-export function buildClaudePromptDispatchPayload({
-  short = crypto.randomBytes(4).toString("hex"),
-  sessionId,
-  cwd = process.cwd(),
-  prompt,
-  name = "tfx uds claude prompt",
-  createdAt = Date.now(),
-  cols = 120,
-  rows = 40,
-} = {}) {
-  if (!prompt) throw new Error("prompt is required");
-  const uuid = crypto.randomUUID();
-  const resolvedSessionId = sessionId || `${short}${uuid.slice(8)}`;
-  return {
-    proto: 1,
-    short,
-    sessionId: resolvedSessionId,
-    createdAt,
-    source: "shell",
-    cwd,
-    agent: "claude",
-    launch: {
-      mode: "prompt",
-      args: [
-        "--session-id",
-        resolvedSessionId,
-        "--agent",
-        "claude",
-        "--permission-mode",
-        "auto",
-        "--",
-        prompt,
-      ],
-    },
-    env: {},
-    isolation: "none",
-    respawnFlags: [],
-    seed: {
-      intent: "[redacted uds orchestration prompt]",
-      name,
-    },
-    cols,
-    rows,
-  };
-}
-
 export function findDaemonJobByShort(listResponse, short) {
   const expected = String(short || "").trim();
   if (!expected) return null;
@@ -1533,72 +1377,6 @@ export function findDaemonJobBySessionId(listResponse, sessionId) {
 }
 
 export { extractClaudeAgentSessions, normalizeClaudeAgentSession };
-
-export async function waitForDaemonJobPid(
-  controlSock,
-  short,
-  { timeoutMs = 5000 } = {},
-) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const list = await sendClaudeControlRequest(controlSock, {
-      proto: 1,
-      op: "list",
-    });
-    const job = findDaemonJobByShort(list, short);
-    if (Number.isInteger(job?.pid) && job.pid > 0) return job;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Claude daemon dispatch did not expose a pid for ${short}`);
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function bridgeSessionIdFromJob(job) {
-  return (
-    job?.bridgeSessionId ||
-    job?.bridge_session_id ||
-    job?.bridge?.sessionId ||
-    job?.state?.bridgeSessionId ||
-    ""
-  );
-}
-
-async function readDaemonJobStateBridgeSessionId(jobsDir, short) {
-  if (!jobsDir || !short) return "";
-  try {
-    const statePath = path.join(jobsDir, short, "state.json");
-    const parsed = JSON.parse(await fs.readFile(statePath, "utf8"));
-    return bridgeSessionIdFromJob(parsed);
-  } catch (error) {
-    if (error?.code === "ENOENT") return "";
-    if (error instanceof SyntaxError) return "";
-    throw error;
-  }
-}
-
-export async function resolveDaemonBridgeSessionId({
-  daemonPaths = {},
-  short,
-  job,
-  timeoutMs = 1000,
-} = {}) {
-  const direct = bridgeSessionIdFromJob(job);
-  if (direct) return direct;
-
-  const jobsDir =
-    daemonPaths.jobsDir ||
-    (daemonPaths.configDir ? path.join(daemonPaths.configDir, "jobs") : "");
-  const deadline = Date.now() + Math.max(0, timeoutMs);
-  while (true) {
-    const fromState = await readDaemonJobStateBridgeSessionId(jobsDir, short);
-    if (fromState) return fromState;
-    if (Date.now() >= deadline) return "";
-    await sleep(Math.min(50, Math.max(1, deadline - Date.now())));
-  }
-}
 
 export async function killDaemonJob(controlSock, short, { auth } = {}) {
   return await sendClaudeControlRequest(controlSock, {
@@ -1654,156 +1432,4 @@ export async function sendKillBySessionId({
       error: error?.message || String(error),
     };
   }
-}
-
-// 호출 측이 reference 로 들고 있는 record 를 새로 만들지 않도록 plain 필드만 반환한다.
-// caller 는 이 결과를 자기 record 에 Object.assign 한다.
-export async function dispatchClaudeDaemonJob({
-  paths,
-  controlSock,
-  payload,
-  agent,
-  name,
-  cwd,
-  projection = "write",
-  dispatchTimeoutMs = 5000,
-  pidTimeoutMs,
-  bridgeTimeoutMs,
-  accessControlSock,
-  _deps = {},
-} = {}) {
-  if (!payload) throw new Error("payload is required");
-  if (!payload.short) throw new Error("payload.short is required");
-  const resolvedControlSock = controlSock || paths?.controlSock;
-  if (!resolvedControlSock) throw new Error("controlSock is required");
-
-  const sendControl =
-    _deps.sendClaudeControlRequest || sendClaudeControlRequest;
-  const waitForPid = _deps.waitForDaemonJobPid || waitForDaemonJobPid;
-  const resolveBridgeSessionId =
-    _deps.resolveDaemonBridgeSessionId || resolveDaemonBridgeSessionId;
-  const buildProjection =
-    _deps.buildClaudeSessionProjection || buildClaudeSessionProjection;
-  const writeProjection =
-    _deps.writeClaudeSessionProjection || writeClaudeSessionProjection;
-  const readProcStart = _deps.getProcStart || getProcStart;
-  const buildAuth = _deps.buildDaemonControlAuth || buildDaemonControlAuth;
-
-  const short = payload.short;
-  const sessionsDir =
-    paths?.sessionsDir ||
-    (paths?.configDir ? path.join(paths.configDir, "sessions") : "");
-
-  // native-bridge 는 control.sock 존재를 미리 점검한다 (없으면 fast-fail).
-  if (accessControlSock) await accessControlSock(resolvedControlSock);
-
-  const controlAuth = await buildAuth(paths?.configDir);
-  const dispatch = await sendControl(
-    resolvedControlSock,
-    {
-      proto: 1,
-      op: "dispatch",
-      d: payload,
-      timeoutMs: dispatchTimeoutMs,
-      ...controlAuth,
-    },
-    { timeoutMs: dispatchTimeoutMs },
-  );
-  if (dispatch?.ok !== true) {
-    // daemon 거부 사유를 보존한다, generic 메시지만 던지면 EAUTH 같은
-    // 실원인이 묻혀 진단이 어려워진다.
-    const reason = dispatch?.error ? `: ${dispatch.error}` : "";
-    throw new Error(
-      `Claude daemon dispatch failed for ${name || short}${reason}`,
-    );
-  }
-
-  const pidOpts =
-    pidTimeoutMs === undefined ? undefined : { timeoutMs: pidTimeoutMs };
-  const job = await waitForPid(resolvedControlSock, short, pidOpts);
-  const pid = job.pid;
-  const bridgeSessionId = await resolveBridgeSessionId({
-    daemonPaths: paths,
-    short,
-    job,
-    ...(bridgeTimeoutMs === undefined ? {} : { timeoutMs: bridgeTimeoutMs }),
-  });
-
-  let sessionProjectionPath = "";
-  if (projection !== "skip") {
-    const projectionRecord = buildProjection({
-      pid,
-      procStart: readProcStart(pid),
-      sessionId: payload.sessionId,
-      short,
-      cwd,
-      name,
-      agent,
-      startedAt: job.startedAt || Date.now(),
-      updatedAt: Date.now(),
-      bridgeSessionId,
-    });
-    sessionProjectionPath = await writeProjection(
-      sessionsDir,
-      projectionRecord,
-    );
-  }
-
-  return {
-    ok: true,
-    short,
-    sessionId: payload.sessionId,
-    job,
-    pid,
-    bridgeSessionId,
-    sessionProjectionPath,
-    controlSock: resolvedControlSock,
-    paths,
-  };
-}
-
-/**
- * dispatchClaudeDaemonJob 의 대칭 정리 경로.
- * removeProjection + killDaemonJob (+ optional removeClaudeJobState) 를
- * 모두 시도하며, 각 스텝 오류는 .catch 로 삼킨다.
- */
-export async function teardownClaudeDaemonJob({
-  controlSock,
-  paths,
-  short,
-  sessionProjectionPath,
-  sessionId,
-  jobsDir,
-  removeJobState = false,
-  _deps = {},
-} = {}) {
-  const removeProjection =
-    _deps.removeClaudeSessionProjection || removeClaudeSessionProjection;
-  const killJob = _deps.killDaemonJob || killDaemonJob;
-  const removeJobStateImpl = _deps.removeClaudeJobState;
-  const buildAuth = _deps.buildDaemonControlAuth || buildDaemonControlAuth;
-  const resolvedControlSock = controlSock || paths?.controlSock;
-  const resolvedJobsDir =
-    jobsDir ||
-    paths?.jobsDir ||
-    (paths?.configDir ? path.join(paths.configDir, "jobs") : "");
-
-  const steps = [];
-  if (sessionProjectionPath) {
-    steps.push(removeProjection(sessionProjectionPath).catch(() => {}));
-  }
-  if (sessionId && (paths?.controlSock || resolvedControlSock)) {
-    const daemonPaths = paths || { controlSock: resolvedControlSock };
-    steps.push(sendKillBySessionId({ daemonPaths, sessionId }).catch(() => {}));
-  }
-  if (resolvedControlSock && short) {
-    const controlAuth = await buildAuth(paths?.configDir);
-    steps.push(
-      killJob(resolvedControlSock, short, controlAuth).catch(() => {}),
-    );
-  }
-  if (removeJobState && removeJobStateImpl && resolvedJobsDir && short) {
-    steps.push(removeJobStateImpl(resolvedJobsDir, short).catch(() => {}));
-  }
-  await Promise.all(steps);
 }

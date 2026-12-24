@@ -33,10 +33,6 @@ const CORE_MIRRORS = new Map([
     "hub/team/session-context.mjs",
     "packages/core/hub/team/session-context.mjs",
   ],
-  [
-    "hub/team/claude-session-projection.mjs",
-    "packages/core/hub/team/claude-session-projection.mjs",
-  ],
 ]);
 
 function write(root, rel, content) {
