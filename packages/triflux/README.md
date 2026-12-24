@@ -170,7 +170,7 @@ A peer message reaches the receiving session's model as a message from another a
 | agy | Writes a message file into the conversation's `.system_generated/messages/` | `written` |
 
 - The first line is `[tfx-peer from=<cli>:<name> msg=<id>]` and the last line is a reply command.
-- Bodies are limited to 8000 characters. A body over 4000 characters sent to a lead is cut to its first 800 characters plus up to 20 file paths when it names files. Codex and agy targets count only files that exist; for Claude targets the receiver's mods do the cut. Without paths it is sent whole with a warning.
+- Bodies are limited to 8000 characters. A body over 4000 characters sent to a lead is cut to its first 800 characters plus up to 20 file paths when it names files. Codex and agy targets count only files that exist, and without paths the body is sent whole with a warning. For Claude targets the receiver's mods save the full text under `~/.local/state/triflux/reports/` and cut it whether or not it names files.
 - `written` and `sent` confirm only the write and the turn start. They do not mean the model read the message or finished the work.
 - `partial` and `unknown` may already have been delivered, so they are never resent automatically. Failures never fall back to tmux input.
 - On macOS and Linux, a Codex target must be attached to the shared daemon through `tfx-live start`. A Codex you started yourself on the shared daemon can be recorded with `tfx-live adopt`; one started outside the daemon (`--no-daemon` or `-c` overrides) must be restarted with `tfx-live start --resume`.
@@ -215,7 +215,7 @@ A peer message reaches the receiving session's model as a message from another a
 | Lead marker | Marks sessions started with `/tfx-lead` or `tfx lead` as leads |
 | `tfx_control` | compact, clear, exit, whoami, rebind for lead sessions |
 | Compact snapshot | Appends a status block of up to 2000 characters to compact instructions; for leads it holds role, handoff file, worker table, open PRs, and remaining work |
-| Report length | Cuts peer messages and subagent results over 4000 characters sent to the lead to a head plus file paths, when they name files |
+| Report length | Saves peer messages and subagent results over 4000 characters sent to the lead to a file, and keeps only the head plus file paths |
 | Idle teammates | Flags teammates idle for 10 minutes and asks them to shut down 10 minutes later. `/tfx-keep <name>` exempts one |
 
 ## Skills

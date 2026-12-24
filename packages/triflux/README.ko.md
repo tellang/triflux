@@ -170,7 +170,7 @@ claude plugin install triflux-mods@triflux
 | agy | 대화 디렉터리의 `.system_generated/messages/`에 메시지 파일을 쓴다 | `written` |
 
 - 본문 첫 줄에 `[tfx-peer from=<cli>:<이름> msg=<id>]`, 끝에 회신 명령을 추가한다.
-- 본문은 8000자까지 받는다. 리드에게 가는 본문이 4000자를 넘고 파일 경로를 포함하면 앞 800자와 경로 목록(최대 20개)으로 줄인다. Codex와 agy 대상은 실제로 있는 파일만 센다. Claude 대상은 받는 쪽 mods가 줄인다. 경로가 없으면 줄이지 않고 경고만 한다.
+- 본문은 8000자까지 받는다. 리드에게 가는 본문이 4000자를 넘고 파일 경로를 포함하면 앞 800자와 경로 목록(최대 20개)으로 줄인다. Codex와 agy 대상은 실제로 있는 파일만 센다. 경로가 없으면 줄이지 않고 경고만 한다. Claude 대상은 받는 쪽 mods가 경로와 관계없이 원문을 `~/.local/state/triflux/reports/`에 저장하고 줄인다.
 - `written`과 `sent`는 기록과 턴 시작까지만 확인한 상태다. 모델이 읽었거나 작업을 마쳤다는 뜻이 아니다.
 - `partial`, `unknown`은 이미 전달되었을 수 있으므로 자동으로 다시 보내지 않는다. 실패해도 tmux 입력으로 전환하지 않는다.
 - macOS와 Linux의 Codex 대상은 `tfx-live start`로 공유 데몬에 연결한 세션이어야 한다. 공유 데몬에 붙은 채 직접 실행한 Codex는 `tfx-live adopt`로 스레드를 기록한다. `--no-daemon`이나 `-c` 덮어쓰기로 데몬 밖에서 실행한 Codex는 `tfx-live start --resume`으로 다시 시작한다.
@@ -215,7 +215,7 @@ claude plugin install triflux-mods@triflux
 | 리드 표지 | `/tfx-lead`, `tfx lead`로 시작한 세션을 리드로 표시한다 |
 | `tfx_control` | 리드 세션의 compact, clear, exit, whoami, rebind |
 | 압축 스냅샷 | compact 지시문 뒤에 상태 블록을 2000자 안에서 추가한다. 리드 세션은 역할, 인계 파일, 워커 표, 열린 PR, 남은 일을 담는다 |
-| 보고 길이 | 리드가 받는 피어 메시지와 서브에이전트 결과가 4000자를 넘고 파일 경로를 포함하면 앞부분과 경로 목록으로 줄인다 |
+| 보고 길이 | 리드가 받는 피어 메시지와 서브에이전트 결과가 4000자를 넘으면 원문을 파일로 저장하고 앞부분과 경로만 남긴다 |
 | 유휴 팀원 | 10분 넘게 쉰 팀원을 알리고 10분 뒤 종료를 요청한다. `/tfx-keep <이름>`으로 제외한다 |
 
 ## 스킬

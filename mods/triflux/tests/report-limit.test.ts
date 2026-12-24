@@ -5,15 +5,20 @@ import { filePaths } from '../hooks/report-limit.ts'
 
 const leadMark = { 'tfx.lead.lead-1': { role: '개발리드', since: '2026-10-23T00:00:00.000Z' } }
 
-function fixture(on: On) {
+function fixture(on: On, write: (path: string, text: string) => void = () => {}) {
   mock.store(on, leadMark)
+  mock.env(on, { HOME: '/home/test' })
+  mock.clock(on)
+  on('process.run', () => { throw new Error('ENOENT') })
+  const saved: { path: string; text: string }[] = []
+  on('fs.write', (_, e) => { write(e.path, e.text); saved.push({ path: e.path, text: e.text }); return { value: undefined } })
   on('session.id', () => ({ value: 'lead-1' }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => { toasts.push(e.text); return { value: undefined } })
-  return { toasts, session: mock.session(on) }
+  return { toasts, saved, session: mock.session(on) }
 }
 
-test('상한을 넘는 서브에이전트 결과는 앞 800자와 파일 경로만 남기고 짧은 하네스 블록은 둔다', async ($, on) => {
+test('상한을 넘는 서브에이전트 결과는 원문을 저장하고 앞 800자와 경로만 남기며 짧은 하네스 블록은 둔다', async ($, on) => {
   const f = fixture(on)
   const report = `요약 줄\n${'가'.repeat(4500)}\n결과: /work/.omc/briefs/a.result.md 와 ./docs/adr/0046-x.md 참조`
   await $.session.append({
@@ -25,20 +30,36 @@ test('상한을 넘는 서브에이전트 결과는 앞 800자와 파일 경로�
   expect(blocks).toHaveLength(2)
   expect(blocks[0]?.text.startsWith(report.slice(0, 800))).toBe(true)
   expect(blocks[0]?.text).toContain('- /work/.omc/briefs/a.result.md\n- ./docs/adr/0046-x.md')
-  expect(blocks[0]?.text).toContain(`원문 ${report.length + 'agentId: a1'.length + 1}자, 결과 파일 참조`)
+  expect(f.saved).toHaveLength(1)
+  expect(f.saved[0]?.text).toBe(`${report}\nagentId: a1`)
+  expect(blocks[0]?.text).toContain(`원문 ${report.length + 'agentId: a1'.length + 1}자, 전문: ${f.saved[0]?.path}`)
   expect(blocks[0]!.text.length).toBeLessThan(1000)
   expect(blocks[1]?.text).toBe('agentId: a1')
   expect(f.toasts).toEqual([])
 })
 
-test('상한을 넘어도 파일 경로가 없는 피어 메시지는 자르지 않고 경고만 띄운다', async ($, on) => {
+test('파일 경로가 없는 긴 피어 메시지도 원문을 상태 디렉터리에 저장하고 그 경로를 남긴다', async ($, on) => {
   const f = fixture(on)
   on('session.receive', (_, e) => ({ text: e.text }))
   const text = '나'.repeat(5000)
   const result = await $.session.receive({ origin: { kind: 'peer' }, text })
+  expect(f.saved).toHaveLength(1)
+  expect(f.saved[0]?.text).toBe(text)
+  expect(f.saved[0]?.path.startsWith('/home/test/.local/state/triflux/reports/')).toBe(true)
+  expect(result.text).toBe(`${text.slice(0, 800)}\n\n(중략)\n원문 5000자, 전문: ${f.saved[0]?.path}`)
+  expect(f.toasts).toEqual([])
+  await $.session.receive({ origin: { kind: 'peer' }, text })
+  expect(f.saved[1]?.path).not.toBe(f.saved[0]?.path)
+})
+
+test('원문을 저장하지 못하면 경로가 있어도 자르지 않고 경고를 띄운다', async ($, on) => {
+  const f = fixture(on, () => { throw new Error('ENOSPC') })
+  on('session.receive', (_, e) => ({ text: e.text }))
+  const text = `${'나'.repeat(5000)}\n회신: '/Users/a/.claude/scripts/tfx-peer' send`
+  const result = await $.session.receive({ origin: { kind: 'peer' }, text })
   expect(result.text).toBe(text)
   expect(f.toasts).toHaveLength(1)
-  expect(f.toasts[0]).toContain('피어 메시지 5000자')
+  expect(f.toasts[0]).toContain(`피어 메시지 ${text.length}자`)
 })
 
 test('버전 문자열은 경로로 보지 않고 경로 끝의 조사와 문장부호는 뗀다', () => {

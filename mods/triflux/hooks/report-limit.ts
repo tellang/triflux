@@ -1,6 +1,6 @@
 import type { EngineInterface, On } from 'claude-code'
 
-import { type Holder, leadOf } from './lead-role.ts'
+import { type Holder, leadOf, stateDir } from './lead-role.ts'
 
 export const reportLimit = 4000
 const headLength = 800
@@ -23,17 +23,19 @@ export function filePaths(text: string) {
   return [...paths]
 }
 
-type Shortened = { kind: 'keep' } | { kind: 'warn'; total: number } | { kind: 'cut'; text: string }
+// report 는 줄일 본문, whole 은 하네스 블록까지 합친 원문이다.
+type LongReport = { report: string; whole: string }
 
-// 리드 규칙상 결과 원문은 파일에 있으므로, 경로가 보일 때만 자른다. 경로가 없으면 원문을 잃으니 자르지 않는다.
-// report 는 남길 본문, whole 은 길이를 재고 경로를 찾을 전체 글이다.
-export function shorten(report: string, whole = report): Shortened {
-  if (whole.length <= reportLimit) return { kind: 'keep' }
+function longReport(report: string, whole = report): LongReport | null {
+  return whole.length > reportLimit ? { report, whole } : null
+}
+
+function shortened({ report, whole }: LongReport, savedPath: string) {
   const paths = filePaths(whole)
-  if (!paths.length) return { kind: 'warn', total: whole.length }
-  const listed = paths.slice(0, pathLimit).map(path => `- ${path}`)
-  if (paths.length > pathLimit) listed.push(`- 외 ${paths.length - pathLimit}개`)
-  return { kind: 'cut', text: `${report.slice(0, headLength)}\n\n(중략)\n파일 경로:\n${listed.join('\n')}\n원문 ${whole.length}자, 결과 파일 참조` }
+  const lines = [report.slice(0, headLength), '', '(중략)', `원문 ${whole.length}자, 전문: ${savedPath}`]
+  if (paths.length) lines.push('본문의 파일 경로:', ...paths.slice(0, pathLimit).map(path => `- ${path}`))
+  if (paths.length > pathLimit) lines.push(`- 외 ${paths.length - pathLimit}개`)
+  return lines.join('\n')
 }
 
 type Block = { type: string; [field: string]: unknown }
@@ -56,39 +58,51 @@ function mapTexts(content: readonly Block[], visit: (text: string) => string | n
   return mapped
 }
 
-// 하네스가 붙이는 agentId, usage 같은 짧은 블록은 살리고 긴 본문 블록들을 하나로 줄인다.
-export function shortenContent(content: readonly Block[]): Shortened & { content?: Block[] } {
+// 하네스가 붙이는 agentId, usage 같은 짧은 블록은 살리고 긴 본문 블록들만 줄인다.
+function longContent(content: readonly Block[]) {
   const texts: string[] = []
   mapTexts(content, text => (texts.push(text), text))
   const long = texts.filter(text => text.length > headLength)
-  if (!long.length) return { kind: 'keep' }
-  const result = shorten(long.join('\n'), texts.join('\n'))
-  if (result.kind !== 'cut') return result
-  let first = true
-  return { ...result, content: mapTexts(content, text => text.length <= headLength ? text : first ? ((first = false), result.text) : null) }
+  return long.length ? longReport(long.join('\n'), texts.join('\n')) : null
 }
 
-async function warn($: EngineInterface, source: string, total: number) {
-  await $.ui.toast(`[tfx-lead] ${source} ${total}자가 상한 ${reportLimit}자를 넘었지만 파일 경로가 없어 자르지 않았다. 결과는 파일로 받는다.`)
+function replaceLongTexts(content: readonly Block[], replacement: string) {
+  let first = true
+  return mapTexts(content, text => text.length <= headLength ? text : first ? ((first = false), replacement) : null)
+}
+
+// 본문에 경로가 있어도 회신 명령이나 코드 인용일 수 있어 원문을 항상 저장한다. 저장하지 못하면 원문을 잃으니 자르지 않는다.
+async function saveAndShorten($: EngineInterface, source: string, long: LongReport) {
+  try {
+    const base = await stateDir($)
+    if (!base) throw new Error('상태 디렉터리를 정할 수 없다')
+    const dir = `${base}/reports`
+    // fs.write 는 권한을 정하지 못한다. install 은 이미 있는 디렉터리도 700 으로 맞추고, 없는 Windows 에서는 fs.write 가 디렉터리를 만든다.
+    await $.process.run(['install', '-d', '-m', '700', dir], { stdin: '', timeoutMs: 2_000 }).catch(() => undefined)
+    const stamp = new Date(await $.clock.now()).toISOString().replace(/[:.]/g, '-')
+    const path = `${dir}/${stamp}-${crypto.randomUUID().slice(0, 8)}.md`
+    await $.fs.write(path, long.whole)
+    return shortened(long, path)
+  } catch {
+    await $.ui.toast(`[tfx-lead] ${source} ${long.whole.length}자가 상한 ${reportLimit}자를 넘었지만 원문을 저장하지 못해 자르지 않았다.`)
+    return null
+  }
 }
 
 export function registerReportLimit(on: On, lead: Holder) {
   // 이 plugin 의 다른 session.receive 훅에 matcher 가 없어 겹치지 않게 origin 으로 좁힌다.
   on('session.receive', { origin: { kind: /^peer(?:-send-message)?$/ } }, async ($, e, next) => {
-    if (e.agentId || e.text.length <= reportLimit || !(await leadOf($, lead))) return next(e)
-    const result = shorten(e.text)
-    if (result.kind === 'cut') return next({ ...e, text: result.text })
-    if (result.kind === 'warn') await warn($, '피어 메시지', result.total)
-    return next(e)
+    const long = e.agentId ? null : longReport(e.text)
+    if (!long || !(await leadOf($, lead))) return next(e)
+    const text = await saveAndShorten($, '피어 메시지', long)
+    return next(text === null ? e : { ...e, text })
   })
   // 서브에이전트 결과는 포그라운드면 Agent 도구 결과로, 백그라운드면 작업 알림으로 리드 대화에 들어온다.
   on('session.append', async ($, e, next) => {
     const isHandback = e.origin.kind === 'task-notification' || (e.origin.kind === 'tool' && e.origin.tool === 'Agent')
-    if (e.agentId || !isHandback) return next(e)
-    const result = shortenContent(e.message.content)
-    if (result.kind === 'keep' || !(await leadOf($, lead))) return next(e)
-    if (result.content) return next({ ...e, message: { ...e.message, content: result.content } })
-    if (result.kind === 'warn') await warn($, '서브에이전트 결과', result.total)
-    return next(e)
+    const long = e.agentId || !isHandback ? null : longContent(e.message.content)
+    if (!long || !(await leadOf($, lead))) return next(e)
+    const text = await saveAndShorten($, '서브에이전트 결과', long)
+    return next(text === null ? e : { ...e, message: { ...e.message, content: replaceLongTexts(e.message.content, text) } })
   })
 }

@@ -2,6 +2,14 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- mods: 리드 세션으로 들어오는 4000자 초과 보고는 파일 경로가 없어도 줄인다. 원문을 `~/.local/state/triflux/reports/`에 저장하고 앞 800자와 경로만 남긴다. 저장하지 못하면 자르지 않고 경고한다.
+
+### Fixed
+- mods: 회신 명령이나 코드 인용을 결과 파일 경로로 세어, 결과 파일이 없는 긴 보고의 원문을 잃던 문제를 고친다.
+
 ## [11.6.0] - 2026-12-22
 
 ### Added
