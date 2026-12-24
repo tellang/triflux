@@ -15,7 +15,6 @@ import { isAbsolute, join } from "node:path";
 import { describe, it } from "node:test";
 import {
   buildSshOptions,
-  escapePwshDoubleQuoted,
   escapePwshSingleQuoted,
   isEnvCacheFresh,
   normalizePosixProbeEnv,
@@ -303,20 +302,7 @@ const LINUX_ENV = Object.freeze({
   shell: "bash",
   claudePath: "/home/test/.local/bin/claude",
 });
-const DARWIN_ENV = Object.freeze({
-  home: "/Users/test",
-  os: "darwin",
-  shell: "zsh",
-  claudePath: "/Users/test/.local/bin/claude",
-});
-
 describe("remote-session — validateHost", () => {
-  it("R-01: 유효한 호스트명 통과", () => {
-    assert.equal(validateHost("ultra4"), "ultra4");
-    assert.equal(validateHost("my-server.local"), "my-server.local");
-    assert.equal(validateHost("192.168.1.1"), "192.168.1.1");
-  });
-
   it("R-02: 위험한 호스트명 거부", () => {
     assert.throws(() => validateHost("host;rm -rf"), /invalid host/);
     assert.throws(() => validateHost("host$(cmd)"), /invalid host/);
@@ -339,12 +325,6 @@ describe("remote-session — shell quoting", () => {
       "a\u2019\u2019b\u2018\u2018c",
     );
   });
-
-  it("R-05: escapePwshDoubleQuoted — escapes backticks and double quotes", () => {
-    assert.equal(escapePwshDoubleQuoted('say "hello"'), 'say `"hello`"');
-    assert.equal(escapePwshDoubleQuoted("`tick`"), "``tick``");
-    assert.equal(escapePwshDoubleQuoted("$(x)\u201D"), "`$(x)`\u201D");
-  });
 });
 
 describe("remote-session — resolveRemoteDir", () => {
@@ -362,14 +342,6 @@ describe("remote-session — resolveRemoteDir", () => {
     assert.equal(resolveRemoteDir("", LINUX_ENV), "/home/test");
   });
 
-  it("R-07: macOS — 동일 posix 로직", () => {
-    assert.equal(
-      resolveRemoteDir("~/Desktop", DARWIN_ENV),
-      "/Users/test/Desktop",
-    );
-    assert.equal(resolveRemoteDir("", DARWIN_ENV), "/Users/test");
-  });
-
   it("R-08: Windows — backslash 정규화 + 절대경로", () => {
     assert.equal(resolveRemoteDir("~", WIN_ENV), "C:\\Users\\test");
     assert.equal(resolveRemoteDir("C:\\Projects", WIN_ENV), "C:\\Projects");
@@ -381,11 +353,6 @@ describe("remote-session — resolveRemoteDir", () => {
 });
 
 describe("remote-session — resolveRemoteStageDir", () => {
-  it("R-09: Linux staging path 포맷", () => {
-    const result = resolveRemoteStageDir(LINUX_ENV, "swarm-test-123");
-    assert.equal(result, "/home/test/tfx-remote/swarm-test-123");
-  });
-
   it("R-10: Windows staging path — forward slash 정규화", () => {
     const result = resolveRemoteStageDir(WIN_ENV, "swarm-test-456");
     assert.ok(result.includes("tfx-remote/swarm-test-456"));

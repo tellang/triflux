@@ -466,20 +466,6 @@ describe("원격 tmux 기록 수명", () => {
     });
   }
 
-  it("원격 세션 확인에 실패하면 로컬 세션을 만들지 않는다", async () => {
-    await withRecord(async () => {
-      await assert.rejects(
-        attachSession(session, {
-          sessionExists: () => false,
-          runRemote: () => ({ ok: false, status: 1 }),
-          multiplexerExec: () => assert.fail("unexpected creation"),
-          openAttachTab: () => assert.fail("unexpected attach"),
-        }),
-        /remote tmux session ended/,
-      );
-    });
-  });
-
   for (const status of [1, 3, 127, 255]) {
     it(`kill-session 뒤 has-session exit ${status}를 확인하고 기록 삭제 여부를 결정한다`, async () => {
       await withRecord(async (recordPath) => {

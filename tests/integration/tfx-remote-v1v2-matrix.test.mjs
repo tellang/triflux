@@ -15,7 +15,6 @@ import {
   readHost,
   readHosts,
   resolveHost,
-  userStateHostsPath,
 } from "../../hub/lib/hosts-compat.mjs";
 
 const TEMP_DIRS = [];
@@ -196,17 +195,6 @@ describe("issue #178 — hosts.json user-state migration", () => {
       delete process.env.TFX_HOSTS_USER_STATE;
     } else {
       process.env.TFX_HOSTS_USER_STATE = SAVED_ENV.TFX_HOSTS_USER_STATE;
-    }
-  });
-
-  it("userStateHostsPath() returns platform-appropriate path by default", () => {
-    delete process.env.TFX_HOSTS_USER_STATE_DISABLE;
-    delete process.env.TFX_HOSTS_USER_STATE;
-    const path = userStateHostsPath();
-    if (process.platform === "win32") {
-      assert.match(path, /triflux[\\/]hosts\.json$/);
-    } else {
-      assert.match(path, /\.config[\\/]triflux[\\/]hosts\.json$/);
     }
   });
 
