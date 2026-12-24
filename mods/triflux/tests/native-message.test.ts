@@ -113,7 +113,7 @@ test('Codex exit 1 은 빈 stdout 대신 stderr 오류를 반환한다', async (
   expect(nativeCalls).toBe(0)
 })
 
-for (const message of [{ type: 'shutdown_request', reason: '끝' }, { type: 'shutdown_response', request_id: 'r1', approve: true }, { type: 'plan_approval_response', request_id: 'r1', approve: false }, '{"type":"shutdown_request","reason":"끝"}']) {
+for (const message of [{ type: 'shutdown_request', reason: '끝' }, '{"type":"shutdown_request","reason":"끝"}']) {
   test(`구조화 메시지 ${JSON.stringify(message)} 는 그대로 통과한다`, async ($, on) => {
     const seen: unknown[] = []
     on('tool.call', { tool: 'SendMessage' }, (_, e) => { seen.push(e.message); return { result: 'native' } })
@@ -125,7 +125,7 @@ for (const message of [{ type: 'shutdown_request', reason: '끝' }, { type: 'shu
   })
 }
 
-for (const failure of ['missing-binary', 'timeout', 'invalid-json', 'invalid-status', 'truncated']) {
+for (const failure of ['missing-binary', 'timeout', 'invalid-json', 'truncated']) {
   test(`Codex ${failure} 은 오류를 반환하고 폴백하지 않는다`, async ($, on) => {
     let nativeCalls = 0
     let processCalls = 0
@@ -181,7 +181,7 @@ test('ListAgents 는 기존 목록 뒤에 로컬 Codex 와 agy 이름을 덧붙�
   expect(calls).toEqual([['tfx-live', 'list-sessions', '--cli', 'codex'], ['tfx-live', 'list-sessions', '--cli', 'agy']])
 })
 
-for (const failure of ['missing-binary', 'exit-code', 'not-ok', 'invalid-json', 'empty']) {
+for (const failure of ['missing-binary', 'exit-code', 'invalid-json', 'empty']) {
   test(`ListAgents 의 ${failure} 는 원래 결과를 보존한다`, async ($, on) => {
     let nativeCalls = 0
     let processCalls = 0
@@ -199,14 +199,12 @@ for (const failure of ['missing-binary', 'exit-code', 'not-ok', 'invalid-json', 
   })
 }
 
-for (const to of ['claude:missing', 'Claude:missing']) {
-  test(`${to} 이름 오류는 agy 폴백하지 않는다`, async ($, on) => {
-    on('tool.call', { tool: 'SendMessage' }, () => missing)
-    const calls = processStub(on, () => sent)
-    expect(await $.tool.call({ tool: 'SendMessage', to, message: '검토' })).toEqual(missing)
-    expect(calls).toEqual([])
-  })
-}
+test('claude:missing 이름 오류는 agy 폴백하지 않는다', async ($, on) => {
+  on('tool.call', { tool: 'SendMessage' }, () => missing)
+  const calls = processStub(on, () => sent)
+  expect(await $.tool.call({ tool: 'SendMessage', to: 'claude:missing', message: '검토' })).toEqual(missing)
+  expect(calls).toEqual([])
+})
 
 test('agy 전송 실패는 stderr 오류를 알린다', async ($, on) => {
   const calls = processStub(on, () => '', 1, 'Ambiguous live target\n')

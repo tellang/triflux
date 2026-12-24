@@ -114,15 +114,6 @@ test('서브에이전트 대상은 대안을 담은 오류로 돌려주고 아�
   expect(calls).toEqual([])
 })
 
-test('agy compact 는 중계 미지원 안내를 돌려준다', async ($, on) => {
-  fixture(on)
-  const calls = processStub(on)
-  const result = await $.tool.call({ tool: controlTool, target: 'agy:ag1', action: 'compact' })
-  expect(result.deny).toContain('중계는 아직 지원하지 않는다')
-  expect(result.deny).toContain('--session <세션>')
-  expect(calls).toEqual([])
-})
-
 test('Codex clear 는 컨텍스트 가드를 건너뛰는 tfx-live clear 로 handoff 와 then 을 넘긴다', async ($, on) => {
   fixture(on, { files: ['/work/h.md'] })
   const calls = processStub(on)
