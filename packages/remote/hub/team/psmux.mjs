@@ -854,7 +854,7 @@ function killOrphanPipeHelpers(sessionName) {
   const safeSession = escapeRegex(sanitizePathPart(sessionName));
   try {
     const output = childProcess.execSync(
-      `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pipe-pane-capture' -and $_.CommandLine -match 'tfx-headless[/\\\\]${safeSession}[-./\\\\]' } | Select-Object -ExpandProperty ProcessId"`,
+      `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pipe-pane-capture.*[/\\\\]${safeSession}[/\\\\]' } | Select-Object -ExpandProperty ProcessId"`,
       {
         encoding: "utf8",
         timeout: 8000,
