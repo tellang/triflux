@@ -11,6 +11,7 @@ All notable changes to triflux will be documented in this file.
 - mods: `tfx lead`로 시작한 Claude 세션을 리드로 자동 인식하지 못하던 문제를 고친다. 파일 목록 항목의 종류를 없는 필드(`type`)로 읽고 있었다.
 - 배포 패키지 README의 모델 표에 Helium 전환을 반영한다.
 - mods: 회신 명령이나 코드 인용을 결과 파일 경로로 세어, 결과 파일이 없는 긴 보고의 원문을 잃던 문제를 고친다.
+- doctor: `tfx doctor --fix`가 agy 1.6.3에도 peer-wake 바이너리 패치를 적용한다. 쉬고 있는 agy 세션이 피어 메시지를 받아도 깨어나지 않는 업스트림 버그가 1.6.3에도 남아 있다.
 
 ## [11.6.0] - 2026-12-22
 

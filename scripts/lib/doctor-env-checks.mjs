@@ -43,9 +43,13 @@ export const AGY_PEER_WAKE_PATCH_PREFIX = Buffer.from(
 export const AGY_PEER_WAKE_ORIG_STP = Buffer.from("e08708a9", "hex");
 export const AGY_PEER_WAKE_PATCH_STP = Buffer.from("e0ff08a9", "hex");
 const AGY_1512_SELECT_TAIL = "e12f40f9e13b00f9e0c30191e1f30091";
-// 1.6.0 context.WithTimeout 본문
+// 1.6.0, 1.6.3 context.WithTimeout 본문
 export const AGY_WITH_TIMEOUT_SIG = Buffer.from(
   "900b40f9ff6330eb89020054fe0f1bf8fd831ff8fd2300d1e10b06a9e02f00f9f8ebff97e33740f902cfff97e30301aae40302aae5031faae6031faae13340f9e20300aae02f40f956feff97fd835ff8fe0745f8c0035fd6e08700a9e20f00f9e3031eaa1740ff97e08740a9e20f40f9e4ffff17",
+  "hex",
+);
+export const AGY_163_CONVT_SIG = Buffer.from(
+  "900b40f9ff6330eb49020054fe0f1df8fd831ff8fd2300d1e08703a9030040f9e10300aae20340b2e00303aaa9ad0194e01300f9e10300aae08b43a9e9af0194e01340f9fd835ff8fe0743f8c0035fd6e08700a9e3031eaaead10194e08740a9e8ffff17",
   "hex",
 );
 
@@ -130,6 +134,41 @@ export const AGY_PEER_WAKE_VARIANTS = [
       [0x64, Buffer.from("e20300aa200f06f000c01c91", "hex")],
     ],
   },
+  {
+    name: "1.6.3",
+    calls: (buf) => [
+      [0x30, findUniqueOffset(buf, AGY_WITH_TIMEOUT_SIG)],
+      [0x60, findUniqueOffset(buf, AGY_163_CONVT_SIG)],
+    ],
+    orig: [
+      [
+        0,
+        Buffer.from(
+          "e12740f9c10000b5807c069000c0259162fa079042002d9116000014e03700f9e0077db2c12906f021202d91e20340b2323c57979bfa079063d342b983000035e52740f9e63740f9050000143b045997e52740f9e63740f9251b00a9051800a9667c06f0c6002791e20300aae00306aa",
+          "hex",
+        ),
+      ],
+      [-0x1a0, Buffer.from("c15806b021e01891e20340b29b3d5797", "hex")],
+      [0x70, Buffer.from("657c06f0a5802e91e63f40f9e59b09a9", "hex")],
+    ],
+    patched: [
+      [
+        0,
+        Buffer.from(
+          "e03700f9e0874ea9024099524273a7721f2003d51f2003d51f2003d51f2003d51f2003d51f2003d51f2003d51f2003d5",
+          "hex",
+        ),
+      ],
+      [
+        0x34,
+        Buffer.from(
+          "e08709a9e23740f9e2ff0aa9ffff0ba9c05806b000e01891e16302911f2003d51f2003d51f2003d51f2003d5",
+          "hex",
+        ),
+      ],
+      [0x64, Buffer.from("e20300aa607c06f000802e91", "hex")],
+    ],
+  },
 ];
 
 export function encodeArm64Bl(pcOffset, targetOffset) {
@@ -175,6 +214,7 @@ function locatePeerWakeSite(buf, checks) {
     base >= 0 &&
     checks.every(
       ([at, bytes]) =>
+        base + at >= 0 &&
         base + at + bytes.length <= buf.length &&
         buf.subarray(base + at, base + at + bytes.length).equals(bytes),
     );
