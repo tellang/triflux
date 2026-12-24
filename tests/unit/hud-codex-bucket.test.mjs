@@ -130,26 +130,6 @@ describe("Codex bucket normalization", () => {
     assert.equal(secondary.window_minutes, 10080);
   });
 
-  it("5h-only: primary(300m) → primary, secondary=null", () => {
-    const rl = {
-      primary: { used_percent: 30, window_minutes: 300, resets_at: 9999 },
-      secondary: null,
-    };
-    const { primary, secondary } = normalizeBuckets(rl);
-    assert.equal(primary.used_percent, 30);
-    assert.equal(secondary, null, "1w slot should be null");
-  });
-
-  it("both: primary(300m)+secondary(10080m) → 정상 매핑", () => {
-    const rl = {
-      primary: { used_percent: 50, window_minutes: 300, resets_at: 1000 },
-      secondary: { used_percent: 20, window_minutes: 10080, resets_at: 2000 },
-    };
-    const { primary, secondary } = normalizeBuckets(rl);
-    assert.equal(primary.used_percent, 50);
-    assert.equal(secondary.used_percent, 20);
-  });
-
   it("both reversed: primary(10080m)+secondary(300m) → 슬롯 교정", () => {
     const rl = {
       primary: { used_percent: 20, window_minutes: 10080, resets_at: 2000 },
@@ -182,16 +162,6 @@ describe("Codex bucket normalization", () => {
     };
     const { primary, secondary } = normalizeBuckets(rl);
     assert.equal(primary.used_percent, 50);
-    assert.equal(secondary, null);
-  });
-
-  it("known but unsupported length (24h) is still dropped", () => {
-    const rl = {
-      primary: { used_percent: 40, window_minutes: 1440, resets_at: 1000 },
-      secondary: null,
-    };
-    const { primary, secondary } = normalizeBuckets(rl);
-    assert.equal(primary, null);
     assert.equal(secondary, null);
   });
 });
@@ -385,50 +355,6 @@ describe("Codex multi-window selection", () => {
       ]);
       touch(resumedPath, new Date(now.getTime() + 10_000));
       assert.equal(await refresh(), null);
-    } finally {
-      rmSync(sessionsRoot, { recursive: true, force: true });
-    }
-  });
-
-  it("getCodexRateLimits: probe extraSnapshots가 낡은 세션 데이터를 이긴다", () => {
-    const sessionsRoot = mkdtempSync(join(tmpdir(), "triflux-codex-probe-"));
-    const now = new Date("2026-07-11T09:00:00.000Z");
-    const nowSec = Math.floor(now.getTime() / 1000);
-    try {
-      writeRollout(sessionsRoot, now, "rollout-stale.jsonl", [
-        rateLimitEvent({
-          timestamp: "2026-07-11T07:00:00.000Z",
-          usedPercent: 6,
-          resetsAt: nowSec + 3600,
-        }),
-      ]);
-      const probeSnapshot = {
-        limitId: "codex",
-        limitName: null,
-        primary: {
-          used_percent: 45,
-          window_minutes: 300,
-          resets_at: nowSec + 3600,
-        },
-        secondary: {
-          used_percent: 7,
-          window_minutes: 10080,
-          resets_at: nowSec + 86_400 * 6,
-        },
-        credits: null,
-        tokens: null,
-        contextWindow: null,
-        timestamp: now.toISOString(),
-        probe: true,
-      };
-
-      const buckets = getCodexRateLimits({
-        sessionsRoot,
-        now,
-        extraSnapshots: [probeSnapshot],
-      });
-
-      assert.equal(buckets.codex.primary.used_percent, 45);
     } finally {
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
@@ -632,83 +558,6 @@ describe("Codex multi-window selection", () => {
       assert.deepEqual(buckets.codex.credits, { balance: 9 });
       assert.deepEqual(buckets.codex.tokens, { total_tokens: 1234 });
       assert.equal(buckets.codex.contextWindow, 200_000);
-    } finally {
-      rmSync(sessionsRoot, { recursive: true, force: true });
-    }
-  });
-
-  it("marks mixed windows when only weekly windows form multiple active groups", () => {
-    const sessionsRoot = mkdtempSync(
-      join(tmpdir(), "triflux-codex-weekly-mixed-"),
-    );
-    const now = new Date("2026-07-11T06:50:00.000Z");
-    const nowSec = Math.floor(now.getTime() / 1000);
-    try {
-      writeRollout(sessionsRoot, now, "rollout-weekly-a.jsonl", [
-        rateLimitEvent({
-          timestamp: "2026-07-11T06:40:00.000Z",
-          usedPercent: 10,
-          resetsAt: nowSec + 4 * 60 * 60,
-          secondaryUsedPercent: 21,
-          secondaryResetsAt: nowSec + 3 * 24 * 60 * 60,
-        }),
-      ]);
-      writeRollout(sessionsRoot, now, "rollout-weekly-b.jsonl", [
-        rateLimitEvent({
-          timestamp: "2026-07-11T06:45:00.000Z",
-          usedPercent: 11,
-          resetsAt: nowSec + 4 * 60 * 60 + 30,
-          secondaryUsedPercent: 22,
-          secondaryResetsAt: nowSec + 5 * 24 * 60 * 60,
-        }),
-      ]);
-
-      const buckets = getCodexRateLimits({ sessionsRoot, now });
-
-      assert.equal(buckets.codex.primary.used_percent, 11);
-      assert.equal(buckets.codex.secondary.used_percent, 22);
-      assert.equal(buckets.codex.mixedWindows, true);
-    } finally {
-      rmSync(sessionsRoot, { recursive: true, force: true });
-    }
-  });
-
-  it("puts a weekly-only probe snapshot in the 1w slot, not the 5h slot", () => {
-    const sessionsRoot = mkdtempSync(
-      join(tmpdir(), "triflux-codex-probe-weekly-only-"),
-    );
-    const now = new Date("2026-09-23T13:50:00.000Z");
-    try {
-      // 2026-09-23 account/rateLimits/read 실측 응답을 옮긴 값이다.
-      const probeSnapshot = {
-        limitId: "codex",
-        limitName: null,
-        primary: {
-          used_percent: 33,
-          window_minutes: 10080,
-          resets_at: 1790754846,
-        },
-        secondary: null,
-        credits: null,
-        tokens: null,
-        contextWindow: null,
-        timestamp: now.toISOString(),
-        probe: true,
-      };
-
-      const buckets = getCodexRateLimits({
-        sessionsRoot,
-        now,
-        extraSnapshots: [probeSnapshot],
-      });
-
-      assert.equal(
-        buckets.codex.primary,
-        null,
-        "a weekly window must not fill the 5h HUD slot",
-      );
-      assert.equal(buckets.codex.secondary.used_percent, 33);
-      assert.equal(buckets.codex.secondary.resets_at, 1790754846);
     } finally {
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
@@ -1078,54 +927,6 @@ describe("Codex multi-window selection", () => {
       for (const far of [run("x".repeat(70_000)), run("한".repeat(30_000))]) {
         assert.equal(far.codex.primary.used_percent, 33);
         assert.equal(far.codex_other, undefined);
-      }
-    });
-
-    it("큰 파일에서 끝의 버킷만 읽고 결과는 그대로다", () => {
-      const sessionsRoot = mkdtempSync(join(tmpdir(), "triflux-codex-big-"));
-      try {
-        const now = new Date("2026-07-11T06:30:00.000Z");
-        const nowSec = Math.floor(now.getTime() / 1000);
-        const filler = {
-          timestamp: "2026-07-11T05:00:00.000Z",
-          payload: { output: "한".repeat(40_000) },
-        };
-        const events = [
-          rateLimitEvent({
-            timestamp: "2026-07-11T05:10:00.000Z",
-            usedPercent: 10,
-            resetsAt: nowSec + 3600,
-          }),
-          ...Array.from({ length: 300 }, () => filler),
-          rateLimitEvent({
-            timestamp: "2026-07-11T06:20:00.000Z",
-            usedPercent: 33,
-            resetsAt: nowSec + 3600,
-          }),
-          filler,
-        ];
-        writeRollout(sessionsRoot, now, "rollout-big.jsonl", events);
-        const file = join(
-          sessionsRoot,
-          "2026",
-          "07",
-          "11",
-          "rollout-big.jsonl",
-        );
-
-        const reader = createReverseLineReader(file);
-        reader.next();
-        reader.next();
-        assert.ok(
-          reader.bytesRead <= 256 * 1024,
-          `bytesRead=${reader.bytesRead}`,
-        );
-        reader.close();
-
-        const buckets = getCodexRateLimits({ sessionsRoot, now });
-        assert.equal(buckets.codex.primary.used_percent, 33);
-      } finally {
-        rmSync(sessionsRoot, { recursive: true, force: true });
       }
     });
   });

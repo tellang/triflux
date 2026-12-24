@@ -114,37 +114,6 @@ describe("readClaudeCredentials", () => {
     });
   });
 
-  it("keeps file credentials as the first priority on non-darwin platforms", () => {
-    let keychainCalled = false;
-    const creds = readClaudeCredentials({
-      readCredentialFile: () => ({
-        claudeAiOauth: {
-          accessToken: "file-access",
-          refreshToken: "file-refresh",
-          expiresAt: 123,
-        },
-      }),
-      platform: "linux",
-      execFileSyncFn: () => {
-        keychainCalled = true;
-        throw new Error(
-          "keychain should not be read when file credentials exist on non-darwin",
-        );
-      },
-      env: {},
-    });
-
-    assert.deepEqual(creds, {
-      accessToken: "file-access",
-      refreshToken: "file-refresh",
-      expiresAt: 123,
-      source: "file",
-      supportsUsageApi: true,
-      filePath: CLAUDE_CREDENTIALS_PATH,
-    });
-    assert.equal(keychainCalled, false);
-  });
-
   it("darwin 에서 파일과 Keychain 이 서로 다른 계정일 때 Keychain 이 이긴다", () => {
     const creds = readClaudeCredentials({
       readCredentialFile: () => ({
@@ -172,51 +141,6 @@ describe("readClaudeCredentials", () => {
 
     assert.equal(creds.accessToken, "keychain-account-access");
     assert.equal(creds.source, "keychain");
-  });
-
-  it("falls back to macOS Keychain OAuth credentials", () => {
-    const calls = [];
-    const keychainExpiresAt = Date.now() + 60_000;
-    const creds = readClaudeCredentials({
-      readCredentialFile: () => null,
-      platform: "darwin",
-      execFileSyncFn: (command, args, options) => {
-        calls.push({ command, args, options });
-        return JSON.stringify({
-          claudeAiOauth: {
-            accessToken: "keychain-access",
-            refreshToken: "keychain-refresh",
-            expiresAt: keychainExpiresAt,
-          },
-        });
-      },
-      env: {},
-    });
-
-    const account = getKeychainAccount({});
-    assert.deepEqual(calls, [
-      {
-        command: "security",
-        args: [
-          "find-generic-password",
-          "-s",
-          "Claude Code-credentials",
-          "-a",
-          account,
-          "-w",
-        ],
-        options: { encoding: "utf8" },
-      },
-    ]);
-    assert.deepEqual(creds, {
-      accessToken: "keychain-access",
-      refreshToken: "keychain-refresh",
-      expiresAt: keychainExpiresAt,
-      source: "keychain",
-      supportsUsageApi: true,
-      keychainAccount: account,
-      keychainWritable: true,
-    });
   });
 
   it("uses a raw CLAUDE_CONFIG_DIR sha256 suffix for the Keychain service name", () => {

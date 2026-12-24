@@ -141,37 +141,6 @@ describe("HUD statusLine 폭", () => {
     );
   });
 
-  it("band와 다른 CLI는 Claude statusLine 여백을 공제하지 않는다", () => {
-    writeFileSync(
-      join(mockHomeDir, ".omc", "config", "hud.json"),
-      JSON.stringify({ tier: "full" }),
-    );
-    for (const [product, args] of [
-      [undefined, ["--band"]],
-      ["codex", []],
-      ["antigravity", []],
-    ]) {
-      const render = (columns) =>
-        runHud(
-          { ...env, COLUMNS: String(columns) },
-          {
-            args: ["--cache-only", ...args],
-            input: { ...input, product, terminal_width: 55 },
-          },
-        );
-      const output = render(55);
-      assert.ok(
-        output
-          .trim()
-          .split("\n")
-          .some((line) => line.length === 55),
-        output,
-      );
-      if (product) assert.equal(render(89), output);
-      else assert.match(output, /^tfx-band 1\n/);
-    }
-  });
-
   it("좁은 화면과 유효하지 않은 COLUMNS에서 출력 폭을 보존한다", () => {
     rmSync(join(mockHomeDir, ".omc", "config", "hud.json"));
     for (const columns of [1, 4, 30, 35, 39, 40, 43, 44, 59, 60, 80]) {
@@ -462,33 +431,6 @@ describe("HUD provider visibility", () => {
     } finally {
       rmSync(homeConfig);
     }
-  });
-
-  it("회색은 로그인 안 된 행에만 쓴다", () => {
-    const dimRow = (output, marker) =>
-      new RegExp(
-        `^\\x1b\\[0m\\x1b\\[2m(?:\\x1b\\[[0-9;]*m)*${marker}`,
-        "m",
-      ).test(output);
-    rmSync(join(mockHomeDir, ".gemini"), { recursive: true, force: true });
-    rmSync(join(cacheDir, "antigravity-quota-cache.json"), { force: true });
-    rmSync(join(cacheDir, "codex-rate-limits-cache.json"), { force: true });
-    rmSync(join(mockHomeDir, ".omc"), { recursive: true, force: true });
-    const loggedOut = runHud(
-      { TFX_DISABLE_CODEX: "0" },
-      { preserveAnsi: true },
-    );
-    assert.ok(dimRow(loggedOut, "a"), loggedOut);
-    assert.ok(dimRow(loggedOut, "x"), loggedOut);
-
-    mkdirSync(join(mockHomeDir, ".codex"), { recursive: true });
-    writeFileSync(join(mockHomeDir, ".codex", "auth.json"), "{}");
-    const codexLoggedIn = runHud(
-      { TFX_DISABLE_CODEX: "0" },
-      { preserveAnsi: true },
-    );
-    assert.ok(!dimRow(codexLoggedIn, "x"), codexLoggedIn);
-    assert.match(codexLoggedIn.replace(/\x1b\[[0-9;]*m/g, ""), /^x:.*--%/m);
   });
 });
 

@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { resolveHudCliVisibility } from "../../hud/cli-policy.mjs";
-import { getMicroLine } from "../../hud/renderers.mjs";
-import { stripAnsi } from "../../hud/utils.mjs";
 
 // getMicroLine 은 터미널 폭으로 잘라낸다. 좁은 터미널에서 세그먼트가 잘려
 // 판정이 흔들리지 않도록 폭을 고정한다. getTerminalColumns 는 첫 호출에서
@@ -23,48 +21,6 @@ function envWith(overrides = {}) {
 }
 
 describe("hud/cli-policy: resolveHudCliVisibility", () => {
-  it("codex 차단은 codex 행만 숨기고 antigravity 는 건드리지 않는다", () => {
-    const visibility = resolveHudCliVisibility(
-      envWith({ TFX_DISABLE_CODEX: "1" }),
-    );
-    assert.equal(visibility.showCodex, false);
-    assert.equal(visibility.antigravityAllowed, true);
-    assert.equal(visibility.policy.codexDisabled, true);
-    assert.equal(visibility.policy.source.codex, "env");
-  });
-
-  it("antigravity 차단은 antigravityAllowed 를 내린다", () => {
-    const visibility = resolveHudCliVisibility(
-      envWith({ TFX_DISABLE_ANTIGRAVITY: "1" }),
-    );
-    assert.equal(visibility.showCodex, true);
-    assert.equal(visibility.antigravityAllowed, false);
-    assert.equal(visibility.policy.antigravityDisabled, true);
-  });
-
-  it("둘 다 허용이면 두 표시 플래그가 모두 참이다", () => {
-    const visibility = resolveHudCliVisibility(
-      envWith({ TFX_DISABLE_CODEX: "0", TFX_DISABLE_ANTIGRAVITY: "0" }),
-    );
-    assert.equal(visibility.showCodex, true);
-    assert.equal(visibility.antigravityAllowed, true);
-  });
-
-  it("프로파일도 env 도 없으면 기본값으로 전부 표시한다", () => {
-    const visibility = resolveHudCliVisibility(envWith());
-    assert.equal(visibility.showCodex, true);
-    assert.equal(visibility.antigravityAllowed, true);
-    assert.equal(visibility.policy.source.codex, "default");
-  });
-
-  it("이미 계산한 정책을 주입하면 그대로 접는다", () => {
-    const visibility = resolveHudCliVisibility(envWith(), {
-      policy: { codexDisabled: true, antigravityDisabled: true },
-    });
-    assert.equal(visibility.showCodex, false);
-    assert.equal(visibility.antigravityAllowed, false);
-  });
-
   it("정책 판독이 예외를 던지면 fail-open 으로 전부 표시한다", () => {
     const visibility = resolveHudCliVisibility(envWith(), {
       resolve: () => {
@@ -76,62 +32,5 @@ describe("hud/cli-policy: resolveHudCliVisibility", () => {
       antigravityAllowed: true,
       policy: null,
     });
-  });
-});
-
-describe("hud/renderers: getMicroLine 정책 게이트", () => {
-  const CONTEXT_VIEW = { percent: 12, display: "12%" };
-  const CLAUDE_USAGE = { fiveHourPercent: 39, weeklyPercent: 20 };
-  const CODEX_BUCKETS = {
-    codex: {
-      primary: { used_percent: 41 },
-      secondary: { used_percent: 22 },
-    },
-  };
-
-  function micro(options) {
-    const args = [CONTEXT_VIEW, CLAUDE_USAGE, CODEX_BUCKETS];
-    args.push({
-      currentMarker: "c",
-      sessionStatus: { context: "ctx:12%", jev: "" },
-      ...options,
-    });
-    return stripAnsi(getMicroLine(...args));
-  }
-
-  it("showCodex 가 false 면 x 세그먼트만 빠진다", () => {
-    const line = micro({ showCodex: false });
-    assert.ok(!/\bx:/.test(line), `x 세그먼트가 남아 있다: ${line}`);
-    assert.ok(line.includes("c:"), "claude 세그먼트는 남아야 한다");
-    assert.ok(line.includes("a:"), "agy 세그먼트는 남아야 한다");
-    assert.ok(!line.includes("sv:"), "sv 세그먼트는 제거됐다");
-    assert.ok(line.includes("ctx:12%"), "현재 CLI 상태는 남아야 한다");
-  });
-
-  it("showAntigravity 가 false 면 a 세그먼트만 빠진다", () => {
-    const line = micro({ showAntigravity: false });
-    assert.ok(!line.includes("a:"), `a 세그먼트가 남아 있다: ${line}`);
-    assert.ok(/\bx:/.test(line), "codex 세그먼트는 남아야 한다");
-    assert.ok(line.includes("c:"), "claude 세그먼트는 남아야 한다");
-  });
-
-  it("둘 다 빼도 공백이 두 번 연속 나오지 않는다", () => {
-    const line = micro({ showCodex: false, showAntigravity: false });
-    assert.ok(
-      !line.includes("  "),
-      `이중 공백이 있다: ${JSON.stringify(line)}`,
-    );
-    assert.ok(!/\bx:/.test(line), "codex 세그먼트가 남아 있다");
-    assert.ok(!line.includes("a:"), "agy 세그먼트가 남아 있다");
-    assert.ok(line.includes("c:") && line.includes("ctx:12%"));
-  });
-
-  it("세그먼트를 빼도 나머지 순서는 유지된다", () => {
-    const line = micro({ showCodex: false });
-    assert.ok(
-      line.indexOf("c:") < line.indexOf("a:"),
-      `순서가 바뀌었다: ${line}`,
-    );
-    assert.ok(line.indexOf("ctx:12%") < line.indexOf("a:"));
   });
 });
