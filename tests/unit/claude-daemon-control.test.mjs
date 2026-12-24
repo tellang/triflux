@@ -645,6 +645,45 @@ test("attachClaudeDaemonSession 은 재평가가 미뤄져도 마지막 출력�
   }
 });
 
+test("attachClaudeDaemonSession 은 판정 중 제한 시간이 지나도 그동안 온 출력을 읽고 끝낸다", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-tail-"));
+  const sockPath = path.join(dir, "control.sock");
+  let peer;
+  const server = net.createServer((socket) => {
+    peer = socket;
+    socket.once("data", () => {
+      socket.write(`${JSON.stringify({ ok: true, op: "attach" })}\nDONE`);
+    });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+    let tailSent = false;
+    const result = await attachClaudeDaemonSession({
+      controlSock: sockPath,
+      short: "tail0001",
+      timeoutMs: 300,
+      completionQuiescenceMs: 200,
+      completionMatched: (text) => {
+        if (!tailSent) {
+          tailSent = true;
+          peer.write(" TAIL");
+          const until = performance.now() + 400;
+          while (performance.now() < until);
+        }
+        return text.includes("DONE");
+      },
+    });
+    assert.match(result.streamText, /DONE TAIL/);
+    assert.equal(result.matchedCompletion, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("attachClaudeDaemonSession accepts prompt echo as post-input transition", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-echo-"));
   const sockPath = path.join(dir, "control.sock");

@@ -1197,13 +1197,16 @@ export function attachClaudeDaemonSession({
     };
 
     const timer = setTimeout(() => {
-      const idleMs = performance.now() - lastOutputAt;
       flushEvaluate();
-      finish(
-        pendingCompletion && idleMs >= completionQuiescenceMs
-          ? pendingCompletion
-          : { timedOut: true, matchedCompletion: false, closed: false },
-      );
+      // 판정하는 동안 도착한 출력을 먼저 읽는다. 새 출력이 있으면 앞선 완료 판정은 취소된다.
+      setImmediate(() => {
+        const idleMs = performance.now() - lastOutputAt;
+        finish(
+          pendingCompletion && idleMs >= completionQuiescenceMs
+            ? pendingCompletion
+            : { timedOut: true, matchedCompletion: false, closed: false },
+        );
+      });
     }, timeoutMs);
 
     socket.on("error", (error) => {
