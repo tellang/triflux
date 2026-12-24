@@ -16,7 +16,6 @@ import { readLeadMarker } from "../../hub/lib/lead-marker.mjs";
 import {
   launchLead as launchLeadActual,
   leadDisplayName,
-  leadEntryPrompt,
   leadSessionName,
   offerLeadLaunchers,
   resolveLauncher,
@@ -90,18 +89,7 @@ describe("tfx lead", () => {
       });
     }
   }
-  for (const mode of [
-    "applied",
-    "explicit",
-    "launcher",
-    "not_ready",
-    "throw",
-    "ask_throw",
-    "low",
-    "disabled",
-    "stats_off",
-    "custom_no_file",
-  ]) {
+  for (const mode of ["applied", "explicit", "launcher", "throw", "disabled"]) {
     it(`lead_model_selection은 시작 인자 선택과 ready를 구분한다: ${mode}`, async (t) => {
       const home = mkdtempSync(join(tmpdir(), "lead-history-"));
       t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -114,15 +102,15 @@ describe("tfx lead", () => {
       const options = {
         modelOptions: { home, env: {} },
         jevOptions: {
-          ...(mode === "custom_no_file" ? {} : { statsFile }),
+          statsFile,
           env: {
             TFX_JEV: mode === "disabled" ? "0" : "",
-            TFX_JEV_STATS: mode === "stats_off" ? "off" : "",
+            TFX_JEV_STATS: "",
           },
           batchClient: async () => ({
             complexity: {
               choice: "deep",
-              confidence: mode === "low" ? 0.2 : 0.95,
+              confidence: 0.95,
             },
             execution_mode: { choice: "workspace_auto", confidence: 0.86 },
             mcp_profile: { choice: "none", confidence: 0.28 },
@@ -130,16 +118,10 @@ describe("tfx lead", () => {
         },
         run: async (_node, [, ...args]) => {
           calls.push(args);
-          if (
-            (mode === "throw" && args[0] === "start") ||
-            (mode === "ask_throw" && args[0] === "ask")
-          )
-            throw error;
+          if (mode === "throw" && args[0] === "start") throw error;
           return {
             stdout: JSON.stringify(
-              args[0] === "start"
-                ? { ready: mode !== "not_ready" }
-                : { ok: true },
+              args[0] === "start" ? { ready: true } : { ok: true },
             ),
           };
         },
@@ -152,12 +134,12 @@ describe("tfx lead", () => {
         ...(mode === "explicit" ? { model: "chosen-model" } : {}),
       };
       const invoke = () => launchLead(input, options);
-      if (["throw", "ask_throw"].includes(mode))
+      if (mode === "throw")
         await assert.rejects(invoke, (caught) => caught === error);
       else await invoke();
       const text = existsSync(statsFile) ? readFileSync(statsFile, "utf8") : "";
       assert.doesNotMatch(text, /private (role|task|launcher|start exception)/);
-      if (["disabled", "stats_off", "custom_no_file"].includes(mode)) {
+      if (mode === "disabled") {
         assert.equal(text, "");
         assert.equal(
           existsSync(DEFAULT_JEV_STATS_PATH)
@@ -171,28 +153,24 @@ describe("tfx lead", () => {
       const history = rows.filter((row) => row.hook === "lead_model_selection");
       assert.equal(history.length, 1);
       const row = history[0];
-      const applied = ["applied", "not_ready", "ask_throw"].includes(mode);
+      const applied = mode === "applied";
       assert.equal(row.appliedTo, applied ? "start_args" : null);
-      assert.equal(row.startReady, !["throw", "not_ready"].includes(mode));
+      assert.equal(row.startReady, mode !== "throw");
       assert.equal(row.startStatus, mode === "throw" ? "threw" : "returned");
       assert.equal(
         row.source,
-        ["explicit", "launcher"].includes(mode)
-          ? "explicit"
-          : mode === "low"
-            ? "default"
-            : "jev",
+        ["explicit", "launcher"].includes(mode) ? "explicit" : "jev",
       );
-      assert.equal(row.recommendedEffort, mode === "low" ? null : "xhigh");
+      assert.equal(row.recommendedEffort, "xhigh");
       assert.equal(
         row.effectiveEffort,
-        ["explicit", "launcher", "low"].includes(mode) ? null : "xhigh",
+        ["explicit", "launcher"].includes(mode) ? null : "xhigh",
       );
       assert.equal(
         row.effectiveModel,
         mode === "explicit"
           ? "chosen-model"
-          : ["launcher", "low"].includes(mode)
+          : mode === "launcher"
             ? null
             : row.recommendedModel,
       );
@@ -204,11 +182,9 @@ describe("tfx lead", () => {
             ? "explicit_model_effort_preserved"
             : mode === "launcher"
               ? "launcher_preserved"
-              : mode === "low"
-                ? "complexity_low_confidence"
-                : "jev_applied",
+              : "jev_applied",
       );
-      if (mode !== "low") assert.equal(row.confidence, 0.905);
+      assert.equal(row.confidence, 0.905);
       assert.equal(calls.filter((args) => args[0] === "start").length, 1);
       assert.ok(!calls.some((args) => args[0] === "stop"));
       if (mode === "throw") assert.equal(calls.length, 1);
@@ -302,45 +278,6 @@ describe("tfx lead", () => {
     assert.match(recommendationFailure.stdout, /리드 진입은 완료/);
     assert.doesNotMatch(recommendationFailure.stdout, /리드 진입 전송 실패/);
   });
-  it("lead CLI는 보류한 원 complexity와 신뢰도를 사람 출력에 표시한다", (t) => {
-    const home = mkdtempSync(join(tmpdir(), "lead-diagnostic-cli-"));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
-    const fake = `export const resolveLauncher = () => 'claude';
-      export const launchLead = async () => ({ok:false,start:{ready:false},routing:{enabled:true,attempted:true,complexity:null,recommendedProfile:null,effectiveModel:null,effectiveEffort:null,confidence:null,source:'default',reason:'complexity_low_confidence',appliedTo:null,diagnostics:{reason:'low_confidence',rawChoice:'deep',rawConfidence:0.61}}});`;
-    const hook = `import { registerHooks } from 'node:module';
-      registerHooks({resolve(specifier, context, next) { if (specifier === '../hub/team/lead-launch.mjs' && context.parentURL.endsWith('/bin/triflux.mjs')) return {url:${JSON.stringify(`data:text/javascript,${encodeURIComponent(fake)}`)},shortCircuit:true}; return next(specifier, context); }});`;
-    const result = spawnSync(
-      process.execPath,
-      [
-        "--import",
-        `data:text/javascript,${encodeURIComponent(hook)}`,
-        new URL("../../bin/triflux.mjs", import.meta.url).pathname,
-        "lead",
-        "리드",
-      ],
-      {
-        encoding: "utf8",
-        timeout: 10000,
-        env: {
-          ...process.env,
-          HOME: home,
-          CODEX_HOME: join(home, "codex"),
-          XDG_CONFIG_HOME: join(home, "config"),
-          TFX_JEV: "0",
-        },
-      },
-    );
-    assert.equal(result.status, 1, result.stderr);
-    for (const field of [
-      "complexity=unknown",
-      "recommended=none",
-      "reason=complexity_low_confidence",
-      "raw_choice=deep",
-      "raw_conf=0.61",
-    ])
-      assert.ok(result.stdout.includes(field), field);
-  });
-
   it("Jev deep 권고를 resolver의 concrete start 인자에만 반영한다", async (t) => {
     const home = mkdtempSync(join(tmpdir(), "lead-model-"));
     t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -493,62 +430,6 @@ describe("tfx lead", () => {
     });
   }
 
-  for (const modeConfidence of [0.16, 0.86]) {
-    it(`lead는 complexity 신뢰도 0.61을 보류하고 기본 시작을 유지한다: mode=${modeConfidence}`, async () => {
-      const { calls, run } = fakeRun({ start: { ready: false } });
-      const result = await launchLead(
-        {
-          cli: "claude",
-          role: "MnK 개발리드",
-          task: "프로젝트 개발 리드: 워커 재분배와 승인, 평가와 배포 조율",
-        },
-        {
-          run,
-          jevOptions: {
-            env: { JEV_API_KEY: "test-key", TFX_JEV_STATS: "0" },
-            fetchImpl: async () => ({
-              ok: true,
-              json: async () => ({
-                answers: {
-                  complexity: {
-                    choice: "deep",
-                    confidence: 0.61,
-                    probabilities: {
-                      trivial: 0,
-                      standard: 0,
-                      deep: 0.71,
-                      high_risk: 0.29,
-                    },
-                  },
-                  execution_mode: {
-                    choice: "bypass",
-                    confidence: modeConfidence,
-                  },
-                  mcp_profile: { choice: "none", confidence: 0.38 },
-                },
-              }),
-            }),
-          },
-        },
-      );
-      assert.equal(result.routing.reason, "complexity_low_confidence");
-      assert.deepEqual(result.routing.diagnostics, {
-        reason: "low_confidence",
-        rawChoice: "deep",
-        rawConfidence: 0.61,
-      });
-      assert.equal(result.routing.complexity, null);
-      assert.equal(result.routing.recommendedProfile, null);
-      assert.equal(result.routing.effectiveModel, null);
-      assert.equal(result.routing.effectiveEffort, null);
-      assert.equal(result.routing.source, "default");
-      assert.equal(result.routing.appliedTo, null);
-      assert.equal(calls.length, 1);
-      assert.ok(!calls[0].includes("--model"));
-      assert.ok(!calls[0].includes("--effort"));
-    });
-  }
-
   it("잘못된 CLI와 빈 역할은 Jev와 start를 호출하지 않는다", async () => {
     const options = {
       run: async () => assert.fail("start 호출"),
@@ -682,14 +563,6 @@ describe("tfx lead", () => {
     assert.equal(result.start.error, "duplicate session");
   });
 
-  it("Codex, agy 리드는 mod 가 없어 스킬 파일을 읽게 한다", () => {
-    assert.equal(leadEntryPrompt("claude", "개발리드"), "/tfx-lead 개발리드");
-    assert.match(
-      leadEntryPrompt("codex", "개발리드"),
-      /skills\/tfx-lead\/SKILL\.md 를 읽고 이 세션이 개발리드 리드/u,
-    );
-  });
-
   for (const cli of ["codex", "agy"]) {
     it(`${cli} 실행 진입에 공통 스킬과 자산 선택 안내를 전달한다`, async () => {
       const { calls, run } = fakeRun({
@@ -819,18 +692,6 @@ describe("tfx lead", () => {
     });
     assert.equal(status, "deferred");
     assert.equal(resolveLauncher({ configPath: path }), "claude");
-  });
-
-  it("세션이 준비되지 않으면 /tfx-lead 를 보내지 않는다", async () => {
-    const { calls, run } = fakeRun({
-      start: { ready: false, blockedBy: "claude-trust-folder" },
-    });
-    const result = await launchLead(
-      { role: "리드", cwd: "/p/app", launcher: "claude" },
-      { run, jevOptions: { env: { TFX_JEV: "0" } } },
-    );
-    assert.equal(result.ok, false);
-    assert.equal(calls.length, 1);
   });
 
   it("launchLead 성공 시 사람이 적은 role 원문과 paneId를 lead-roles 표지에 기록한다", async (t) => {

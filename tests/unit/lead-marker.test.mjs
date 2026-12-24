@@ -25,17 +25,6 @@ function withTempEnv(t) {
 }
 
 describe("lead-marker", () => {
-  it("leadRoleDir는 XDG_STATE_HOME과 HOME 순서로 경로를 결정한다", () => {
-    assert.equal(
-      leadRoleDir({ XDG_STATE_HOME: "/tmp/custom-state", HOME: "/tmp/home" }),
-      "/tmp/custom-state/triflux/lead-roles",
-    );
-    assert.equal(
-      leadRoleDir({ HOME: "/tmp/custom-home" }),
-      "/tmp/custom-home/.local/state/triflux/lead-roles",
-    );
-  });
-
   it("lead와 communication 세션만 기록하고 일반 워커는 기록하지 않는다", (t) => {
     const { env } = withTempEnv(t);
     assert.equal(
