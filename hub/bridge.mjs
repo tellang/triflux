@@ -11,7 +11,6 @@ import {
   readSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs as nodeParseArgs } from "node:util";
 
@@ -20,6 +19,7 @@ import {
   profileFromModelEffort,
   resolveAgyModelEffort,
 } from "../scripts/lib/model-effort.mjs";
+import { privateTmpDir } from "./lib/private-tmp.mjs";
 import {
   createRetryStateMachine,
   loadSnapshot,
@@ -847,7 +847,7 @@ const PROGRESSING_GRACE_MEM = new Map();
 function progressingGraceFilePath() {
   return (
     process.env.TFX_JEV_GRACE_FILE ||
-    join(tmpdir(), "tfx-jev-progressing-grace.json")
+    join(privateTmpDir("tfx-jev"), "progressing-grace.json")
   );
 }
 
@@ -881,7 +881,10 @@ function recordProgressingGrace(targetKey, logSignature) {
         delete store[oldKey];
       }
     }
-    writeFileSync(progressingGraceFilePath(), JSON.stringify(store), "utf8");
+    writeFileSync(progressingGraceFilePath(), JSON.stringify(store), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
   } catch {}
 }
 
