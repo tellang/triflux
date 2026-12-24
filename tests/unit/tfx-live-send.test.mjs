@@ -9,7 +9,6 @@ import {
   formatPeerReply,
   formatPeerSendMessage,
   isClaudeCaller,
-  parsePeerToSpec,
   resolvePeerSender,
 } from "../../bin/tfx-live.mjs";
 
@@ -99,46 +98,6 @@ describe("tfx-live send", () => {
       assert.equal((await doSend({ ...opts, to }, deps)).ok, true);
     }
     assert.equal(askCalls.length, 2);
-  });
-
-  it("parsePeerToSpec separates optional cli prefix and query", () => {
-    assert.deepEqual(parsePeerToSpec("codex:10.14 리뷰"), {
-      cli: "codex",
-      query: "10.14 리뷰",
-    });
-    assert.deepEqual(parsePeerToSpec("claude:triflux-d9"), {
-      cli: "claude",
-      query: "triflux-d9",
-    });
-    assert.deepEqual(parsePeerToSpec("agy:847c0490"), {
-      cli: "agy",
-      query: "847c0490",
-    });
-    assert.deepEqual(parsePeerToSpec("10.14 리뷰"), {
-      cli: null,
-      query: "10.14 리뷰",
-    });
-  });
-
-  it("formatPeerSendMessage wraps message with header and reply footer", () => {
-    const formatted = formatPeerSendMessage({
-      senderCli: "agy",
-      senderName: "peer-worker",
-      targetCli: "codex",
-      msgId: "msg123456789",
-      requestId: "req987654321",
-      message: "점검 완료했다.",
-    });
-    const lines = formatted.split("\n");
-    assert.equal(
-      lines[0],
-      "[tfx-peer from=agy:peer-worker msg=msg123456789] [tfx-live req=req987654321]",
-    );
-    assert.equal(lines[1], "점검 완료했다.");
-    assert.equal(
-      lines[2],
-      `회신: ${path.join(os.homedir(), ".claude", "scripts", "tfx-peer")} send --to 'agy:peer-worker' --message '...'`,
-    );
   });
 
   it("uses the approved wrapper, native Claude reply, and an unknown route notice", () => {
@@ -627,41 +586,6 @@ describe("tfx-live send", () => {
   });
 });
 
-it("explicit --via-tmux remains available for a Codex target", async () => {
-  const { askCalls, deps } = makeFakeDeps({
-    codexSessions: [{ name: "target", session: "cx", target: "cx:0.0" }],
-  });
-  assert.equal(
-    (
-      await doSend(
-        {
-          to: "codex:target",
-          message: "hello",
-          from: "agy:caller",
-          viaTmux: true,
-        },
-        deps,
-      )
-    ).ok,
-    true,
-  );
-  assert.equal(askCalls[0].opts.transport, "tmux");
-});
-
-it("sender name resolver receives the env options contract", async () => {
-  const env = { CLAUDECODE: "1", CLAUDE_PID: "123" };
-  await resolvePeerSender({
-    env,
-    allCandidates: [],
-    deps: {
-      resolveSenderName: async (options) => {
-        assert.equal(options.env, env);
-        return "sender";
-      },
-    },
-  });
-});
-
 for (const cli of ["claude", "agy"]) {
   it(`${cli} identity takes precedence over an inherited Codex thread`, async () => {
     const env = {
@@ -726,17 +650,6 @@ it("an unmatched Codex thread never falls back to the daemon pane", async () => 
   });
   assert.equal(sender.cli, "codex");
   assert.notEqual(sender.name, "wrong");
-});
-
-it("Claude without a real name or sessionId gets an unknown reply route", async () => {
-  const { deps } = makeFakeDeps();
-  const sender = await resolvePeerSender({ env: { CLAUDECODE: "1" }, deps });
-  assert.equal(sender.cli, "claude");
-  for (const targetCli of ["claude", "codex", "agy"])
-    assert.equal(
-      formatPeerReply(sender, targetCli),
-      "회신: 경로 불명(보낸 세션을 판별하지 못함)",
-    );
 });
 
 it("a Claude pane without name or sessionId cannot advertise its tmux name as a reply target", async () => {

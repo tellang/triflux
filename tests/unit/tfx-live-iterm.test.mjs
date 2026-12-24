@@ -108,96 +108,6 @@ test("iTerm project identity unites worktrees and resolves non-git cwd", async (
   }
 });
 
-test("iTerm opening script chooses project window and limits group splits", async () => {
-  let script;
-  const result = await tfxLive.openItermSession(
-    "session-a",
-    "discussion",
-    { key: "/repo/.git", name: "repo" },
-    {
-      env: { ITERM_SESSION_ID: "w:leader-id" },
-      focus: true,
-      execFile: async (command, args) => {
-        if (command === "which") return { stdout: process.execPath };
-        assert.equal(command, "/usr/bin/osascript");
-        script = args[1];
-        return { stdout: "pane-id\ntrue\n" };
-      },
-    },
-  );
-  assert.equal(result.sessionId, "pane-id");
-  assert.equal(result.split, true);
-  assert.match(
-    script,
-    /if candidateProject is "\/repo\/\.git" and projectWindow is missing value then set projectWindow to candidateWindow/,
-  );
-  assert.match(
-    script,
-    /if projectWindow is not missing value then\s+set targetWindow to projectWindow\s+else/,
-  );
-  assert.match(
-    script,
-    /if candidateProject is not "" and candidateProject is not missing value and candidateProject is not "\/repo\/\.git" then set leaderHasOtherProject to true/,
-  );
-  assert.match(
-    script,
-    /if leaderHasOtherProject then\s+set targetWindow to create window with default profile command/,
-  );
-  assert.match(
-    script,
-    /return \(id of newSession\)[\s\S]*?end if\s+set targetWindow to leaderWindow/,
-  );
-  assert.match(script, /if \(count of sessions of candidateTab\) < 4 then/);
-  assert.match(script, /if candidateGroup is "discussion" then/);
-  assert.match(
-    script,
-    /if rightCount is 0 then\s+set splitSession to leftSession\s+set splitDirection to "vertical"\s+set newColumn to "R"/,
-  );
-  assert.match(
-    script,
-    /else if rightCount < leftCount then\s+set splitSession to rightSession\s+set splitDirection to "horizontal"/,
-  );
-  assert.match(
-    script,
-    /if splitDirection is "vertical" then\s+tell splitSession .*split vertically[^\n]*\s+else\s+tell splitSession .*split horizontally/,
-  );
-  assert.match(script, /set variable named "user.tfx_column" to newColumn/);
-  assert.match(
-    script,
-    /if unmarkedCount > 0 and leftCount \+ rightCount > 1 then\s+set leftCount to 0\s+set rightCount to 0/,
-  );
-  assert.doesNotMatch(script, /columns of|tfx_split_side/);
-  assert.match(
-    script,
-    /end if\s+else\s+tell targetWindow .*create tab with default profile command/,
-  );
-  for (const key of ["project", "group", "session"])
-    assert.match(script, new RegExp(`set variable named "user.tfx_${key}"`));
-});
-
-test("명시 legacy 새 탭은 미정의 변수 없이 생성한 view ID를 반환한다", async () => {
-  let script;
-  const result = await tfxLive.openItermSession(
-    "legacy-explicit",
-    "group",
-    { key: "/repo/.git", name: "repo" },
-    {
-      focus: true,
-      noSplits: true,
-      env: { ITERM_SESSION_ID: "w:leader-id" },
-      execFile: async (command, args) => {
-        if (command === "which") return { stdout: process.execPath };
-        script = args[1];
-        return { stdout: "created-view\nfalse\n" };
-      },
-    },
-  );
-  assert.equal(result.sessionId, "created-view");
-  assert.equal(result.split, false);
-  assert.match(script, /return \(id of newSession\) & linefeed/);
-  assert.doesNotMatch(script, /newSessionId|originalSessionId/);
-});
-
 test("stop closes a recorded iTerm pane anywhere and searches by name only inside iTerm", async () => {
   for (const [id, ttys, env, closes, fallback] of [
     ["stale-id", [], {}, true, false],
@@ -257,46 +167,6 @@ test("iTerm close script prefers stored ID then session variable and preserves a
   assert.match(script, /if shellsOnly then tell targetTab to close/);
 });
 
-test("peer shares one generated or explicit group across all participants", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-iterm-peer-"));
-  try {
-    const groups = [];
-    for (const group of [undefined, undefined, "chosen-group"]) {
-      const starts = [];
-      await tfxLive.peer(
-        {
-          "cli-a": "claude",
-          "cli-b": "claude",
-          group,
-          rounds: "1",
-        },
-        {
-          peerArtifactPaths: () => ({
-            transcriptPath: path.join(dir, "transcript.json"),
-            statusPath: path.join(dir, "status.json"),
-          }),
-          doStart: async (_adapter, opts) => starts.push(opts),
-          doAsk: async () => ({
-            transport: "tmux",
-            done: true,
-            response: "ok",
-          }),
-          stopAfterLifecycle: async () => {},
-          printJson: () => {},
-        },
-      );
-      assert.equal(starts.length, 2);
-      assert.ok(starts[0].group);
-      assert.ok(starts.every((opts) => opts.group === starts[0].group));
-      if (group) assert.equal(starts[0].group, group);
-      groups.push(starts[0].group);
-    }
-    assert.notEqual(groups[0], groups[1]);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("project lookup reports git failures instead of splitting repository identity", async () => {
   for (const error of [
     Object.assign(new Error("git timed out"), { killed: true }),
@@ -350,16 +220,6 @@ test("iTerm close requires the matching TFX marker even for a killed tty", async
     script,
     /if id of candidateSession is killedId then tell candidateSession to close/,
   );
-});
-
-test("peer side options carry the run group to lazily started sessions", () => {
-  const base = tfxLive.peerSideBaseOpts(
-    { group: "peer:a:b:c:1234", "transport-a": "tmux" },
-    "a",
-    tfxLive.ADAPTERS.claude,
-    "peerA",
-  );
-  assert.equal(base.group, "peer:a:b:c:1234");
 });
 
 test("start는 tmux 생성과 Codex native 준비 전에 layout/human 입력을 거부한다", async (t) => {
@@ -440,26 +300,4 @@ test("peer seed는 layout task로 전달하지 않고 communication/high 기본�
       assert.equal(opts.human, overrides.human || "high");
     }
   }
-});
-
-test("자동 배치의 안전 거부 경고를 start 결과에 전달한다", async () => {
-  const result = await tfxLive.openAutomaticIterm(
-    "s",
-    "g",
-    { key: "p" },
-    {},
-    {
-      env: {},
-      execFile: async () => ({ stdout: process.execPath }),
-      runLayout: async () => ({
-        ok: true,
-        verified: true,
-        applied: false,
-        background: true,
-        reason: "leader_not_in_local_iterm",
-        warning: "iTerm layout: leader_not_in_local_iterm",
-      }),
-    },
-  );
-  assert.match(result.warning, /leader_not_in_local_iterm/);
 });

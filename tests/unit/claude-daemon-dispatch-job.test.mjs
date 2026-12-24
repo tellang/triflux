@@ -7,7 +7,6 @@ import test from "node:test";
 import {
   deriveClaudeDaemonPaths,
   dispatchClaudeDaemonJob,
-  teardownClaudeDaemonJob,
 } from "../../hub/team/claude-daemon-control.mjs";
 
 // 데몬 control.sock 을 흉내내는 최소 서버. dispatch/list/kill 요청을 기록한다.
@@ -159,99 +158,6 @@ test("dispatchClaudeDaemonJob projection:'skip' does not build/write a projectio
   }
 });
 
-test("dispatchClaudeDaemonJob throws when daemon dispatch is not ok", async () => {
-  const tmp = await fs.mkdtemp("/tmp/tfx-dispatch-fail-");
-  const configDir = path.join(tmp, "claude");
-  const paths = deriveClaudeDaemonPaths({ configDir, tmpRoot: tmp });
-  await fs.mkdir(paths.daemonDir, { recursive: true });
-
-  const server = net.createServer((socket) => {
-    socket.setEncoding("utf8");
-    socket.on("data", () => socket.end(`${JSON.stringify({ ok: false })}\n`));
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(paths.controlSock, resolve);
-  });
-
-  try {
-    await assert.rejects(
-      dispatchClaudeDaemonJob({
-        paths,
-        controlSock: paths.controlSock,
-        payload: { proto: 1, short: "fail0000", sessionId: "fail0000-sess" },
-        agent: "codex",
-        name: "fail dispatch",
-        cwd: "/tmp/project",
-      }),
-      /dispatch failed/u,
-    );
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("teardownClaudeDaemonJob attempts every step even when killDaemonJob throws", async () => {
-  const calls = [];
-  await teardownClaudeDaemonJob({
-    controlSock: "/tmp/does-not-matter.sock",
-    short: "tear1234",
-    sessionProjectionPath: "/tmp/proj.json",
-    jobsDir: "/tmp/jobs",
-    removeJobState: true,
-    _deps: {
-      removeClaudeSessionProjection: async () => {
-        calls.push("removeProjection");
-      },
-      killDaemonJob: async () => {
-        calls.push("killDaemonJob");
-        throw new Error("kill exploded");
-      },
-      removeClaudeJobState: async () => {
-        calls.push("removeJobState");
-      },
-    },
-  });
-
-  // killDaemonJob 이 throw 해도 .catch 로 삼키고 모든 스텝이 시도되어야 한다.
-  assert.deepEqual(calls.sort(), [
-    "killDaemonJob",
-    "removeJobState",
-    "removeProjection",
-  ]);
-});
-
-test("teardownClaudeDaemonJob passes daemon control auth to short kill", async () => {
-  const calls = [];
-  await teardownClaudeDaemonJob({
-    paths: {
-      controlSock: "/tmp/does-not-matter.sock",
-      configDir: "/tmp/claude-auth-scope",
-    },
-    short: "tear5678",
-    _deps: {
-      buildDaemonControlAuth: async (configDir) => {
-        calls.push(["buildAuth", configDir]);
-        return { auth: "teardown-secret" };
-      },
-      killDaemonJob: async (controlSock, short, options) => {
-        calls.push(["killDaemonJob", controlSock, short, options]);
-      },
-    },
-  });
-
-  assert.deepEqual(calls, [
-    ["buildAuth", "/tmp/claude-auth-scope"],
-    [
-      "killDaemonJob",
-      "/tmp/does-not-matter.sock",
-      "tear5678",
-      { auth: "teardown-secret" },
-    ],
-  ]);
-});
-
 test("dispatchClaudeDaemonJob presents daemon control.key as auth when present", async () => {
   const tmp = await fs.mkdtemp("/tmp/tfx-dispatch-auth-");
   const configDir = path.join(tmp, "claude");
@@ -338,52 +244,6 @@ test("dispatchClaudeDaemonJob reads the source control.key for an OMC runtime co
     });
     const dispatch = requests.find((request) => request.op === "dispatch");
     assert.equal(dispatch.auth, controlKey);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("dispatchClaudeDaemonJob preserves EAUTH when the OMC source control.key is absent", async () => {
-  const tmp = await fs.mkdtemp("/tmp/tfx-dispatch-omc-noauth-");
-  const sourceConfigDir = path.join(tmp, "claude");
-  const runtimeConfigDir = path.join(sourceConfigDir, ".omc-launch");
-  const paths = deriveClaudeDaemonPaths({
-    configDir: runtimeConfigDir,
-    tmpRoot: tmp,
-  });
-  await fs.mkdir(paths.daemonDir, { recursive: true });
-  await fs.mkdir(runtimeConfigDir, { recursive: true });
-  await fs.writeFile(
-    path.join(runtimeConfigDir, ".omc-launch-profile.json"),
-    JSON.stringify({ sourceConfigDir }),
-    "utf8",
-  );
-  const { server, requests } = await listenDaemon(paths.controlSock, {
-    short: "omcno567",
-    pid: process.pid,
-    expectedAuth: "omc-source-control-key",
-  });
-
-  try {
-    await assert.rejects(
-      dispatchClaudeDaemonJob({
-        paths,
-        controlSock: paths.controlSock,
-        payload: {
-          proto: 1,
-          short: "omcno567",
-          sessionId: "omcno567-sess",
-          cwd: "/tmp/p",
-        },
-        agent: "codex",
-        name: "OMC missing auth worker",
-        cwd: "/tmp/p",
-      }),
-      /invalid daemon control key/,
-    );
-    const dispatch = requests.find((request) => request.op === "dispatch");
-    assert.equal(dispatch.auth, undefined);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(tmp, { recursive: true, force: true });

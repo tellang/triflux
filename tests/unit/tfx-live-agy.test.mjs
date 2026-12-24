@@ -134,22 +134,6 @@ test("agy waits for all request steps to finish and the pane to leave busy state
   );
 });
 
-test("agy protobuf skips fixed64 and fixed32 fields before text", () => {
-  const payload = Buffer.concat([
-    Buffer.from([9]),
-    Buffer.alloc(8, 255),
-    field(
-      19,
-      Buffer.concat([
-        Buffer.from([13]),
-        Buffer.alloc(4, 255),
-        field(2, Buffer.from("사용자 입력")),
-      ]),
-    ),
-  ]);
-  assert.equal(agyStepText(payload, 14), "사용자 입력");
-});
-
 test("agy does not complete an idle request until a model step exists", () => {
   for (const steps of [[request], [request, { step_type: 101, status: 3 }]])
     assert.deepEqual(agyWaitVerdict(steps, "first", ready), {

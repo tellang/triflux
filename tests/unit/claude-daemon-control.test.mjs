@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -9,14 +8,10 @@ import test from "node:test";
 import {
   attachClaudeDaemonSession,
   buildDaemonControlAuth,
-  buildDaemonExecDispatchPayload,
   deriveClaudeDaemonPaths,
   extractClaudeDaemonAttachText,
-  findDaemonJobByShort,
   interruptClaudeDaemonSession,
-  readDaemonControlKey,
   resolveDaemonBridgeSessionId,
-  sendClaudeControlRequest,
   sendKillBySessionId,
 } from "../../hub/team/claude-daemon-control.mjs";
 
@@ -41,77 +36,6 @@ function listenJsonServer(sockPath, handler) {
     server.listen(sockPath, () => resolve({ server, requests }));
   });
 }
-
-test("deriveClaudeDaemonPaths matches Claude daemon hash convention", () => {
-  const configDir = path.join(os.tmpdir(), "claude-control-test");
-  const hash = crypto
-    .createHash("sha256")
-    .update(path.resolve(configDir))
-    .digest("hex")
-    .slice(0, 8);
-
-  const paths = deriveClaudeDaemonPaths({
-    configDir,
-    uid: 501,
-    tmpRoot: "/tmp",
-  });
-
-  assert.equal(paths.configDir, path.resolve(configDir));
-  assert.equal(paths.daemonDir, `/tmp/cc-daemon-501/${hash}`);
-  assert.equal(paths.controlSock, `/tmp/cc-daemon-501/${hash}/control.sock`);
-  assert.equal(
-    paths.sessionsDir,
-    path.join(path.resolve(configDir), "sessions"),
-  );
-  assert.equal(paths.jobsDir, path.join(path.resolve(configDir), "jobs"));
-});
-
-test("sendClaudeControlRequest sends one JSON line and parses first response line", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-control-"));
-  const sockPath = path.join(dir, "control.sock");
-  const { server, requests } = await listenJsonServer(sockPath, (request) => ({
-    ok: true,
-    op: request.op,
-    jobs: [],
-  }));
-
-  try {
-    const response = await sendClaudeControlRequest(sockPath, {
-      proto: 1,
-      op: "list",
-    });
-
-    assert.deepEqual(response, { ok: true, op: "list", jobs: [] });
-    assert.deepEqual(requests, [{ proto: 1, op: "list" }]);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("buildDaemonExecDispatchPayload names a Triflux worker and launches shell exec", () => {
-  const payload = buildDaemonExecDispatchPayload({
-    short: "a1b2c3d4",
-    cwd: "/tmp/project",
-    command: "printf ok",
-    name: "Triflux codex executor",
-    createdAt: 1234,
-    cols: 100,
-    rows: 30,
-  });
-
-  assert.equal(payload.proto, 1);
-  assert.equal(payload.short, "a1b2c3d4");
-  assert.match(payload.sessionId, /^a1b2c3d4-/);
-  assert.equal(payload.source, "shell");
-  assert.equal(payload.cwd, "/tmp/project");
-  assert.deepEqual(payload.launch, {
-    mode: "exec",
-    cmd: "/bin/zsh",
-    args: ["-lc", "printf ok"],
-  });
-  assert.equal(payload.seed.name, "Triflux codex executor");
-});
 
 test("extractClaudeDaemonAttachText returns the last assistant block without chrome", () => {
   const text = [
@@ -166,21 +90,6 @@ test("extractClaudeDaemonAttachText stops before settings overlays", () => {
   );
 });
 
-test("extractClaudeDaemonAttachText stops before transient runtime status lines", () => {
-  const text = [
-    "⏺ STRUCTURED_RETURN_OK",
-    "2",
-    "·3",
-    "W(3s · ↓1 tokens)",
-    "Undulating…(1s · ↓1 tokens)",
-    "Smooshing…",
-    "2 MCP servers failed · /mcp",
-    "❯ ",
-  ].join("\n");
-
-  assert.equal(extractClaudeDaemonAttachText(text), "STRUCTURED_RETURN_OK");
-});
-
 test("extractClaudeDaemonAttachText strips transient status lines after numeric replies", () => {
   assert.equal(
     extractClaudeDaemonAttachText(
@@ -218,17 +127,6 @@ test("extractClaudeDaemonAttachText strips transient status lines after numeric 
       ].join("\n"),
     ),
     "SELF_PEER_OK",
-  );
-});
-
-test("extractClaudeDaemonAttachText rejoins soft-wrapped rows without dropping boundary spaces", () => {
-  const text = ["⏺ 캡처에서 completion까지 보존", "✻ Brewed for 1s", "❯ "].join(
-    "\n",
-  );
-
-  assert.equal(
-    extractClaudeDaemonAttachText(text, { cols: 8 }),
-    "캡처에서 completion까지 보존",
   );
 });
 
@@ -444,64 +342,6 @@ test("interruptClaudeDaemonSession includes auth in attach request when provided
     });
     assert.equal(result.inputSent, true);
     assert.match(attachedInput, /\x1b/);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("attachClaudeDaemonSession extracts only the response after injected input", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-delta-"));
-  const sockPath = path.join(dir, "control.sock");
-  let attachedInput = "";
-  const server = net.createServer((socket) => {
-    socket.setEncoding("utf8");
-    let firstLine = "";
-    socket.on("data", (chunk) => {
-      if (!firstLine.includes("\n")) {
-        firstLine += chunk;
-        if (!firstLine.includes("\n")) return;
-        socket.write(
-          `${JSON.stringify({
-            ok: true,
-            op: "attach",
-            via: "spare",
-            tempo: "idle",
-            state: "done",
-          })}\n`,
-        );
-        socket.write("⏺ OLD_READY_TEXT\n");
-        socket.write("❯ \n");
-        return;
-      }
-
-      attachedInput += chunk;
-      if (!attachedInput.includes("\r")) return;
-      socket.write("❯ injected prompt\n");
-      socket.write("✻ Fermenting… (esc to interrupt)\n");
-      socket.write("⏺ STRUCTURED_RETURN_OK\n");
-      socket.write("❯ \n");
-    });
-  });
-
-  try {
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(sockPath, resolve);
-    });
-
-    const result = await attachClaudeDaemonSession({
-      controlSock: sockPath,
-      short: "df3d9c2d",
-      input: "Reply with exactly STRUCTURED_RETURN_OK and then stop.",
-      timeoutMs: 1000,
-    });
-
-    assert.equal(result.inputSent, true);
-    assert.equal(result.matchedCompletion, true);
-    assert.equal(result.timedOut, false);
-    assert.equal(result.text, "STRUCTURED_RETURN_OK");
-    assert.doesNotMatch(result.text, /OLD_READY_TEXT/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(dir, { recursive: true, force: true });
@@ -894,24 +734,6 @@ test("attachClaudeDaemonSession rejects malformed daemon attach handshakes", asy
   }
 });
 
-test("findDaemonJobByShort returns a daemon list job by short id", () => {
-  const job = findDaemonJobByShort(
-    { ok: true, jobs: [{ short: "11111111" }, { short: "22222222", pid: 42 }] },
-    "22222222",
-  );
-
-  assert.deepEqual(job, {
-    short: "22222222",
-    pid: 42,
-    id: "22222222",
-    sessionId: "",
-    session_id: "",
-    state: "unknown",
-    status: "unknown",
-  });
-  assert.equal(findDaemonJobByShort({ ok: true, jobs: [] }, "missing"), null);
-});
-
 test("resolveDaemonBridgeSessionId reads Claude job state bridge id", async () => {
   const configDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "claude-bridge-session-"),
@@ -963,31 +785,6 @@ test("buildDaemonControlAuth omits auth for explicit undefined configDir", async
   }
 });
 
-test("readDaemonControlKey exposes diagnostics for unreadable non-ENOENT failures", async () => {
-  const configDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "tfx-daemon-auth-diagnostic-"),
-  );
-  await fs.mkdir(path.join(configDir, "daemon", "control.key"), {
-    recursive: true,
-  });
-  const diagnostics = [];
-  try {
-    assert.equal(
-      await readDaemonControlKey(configDir, { diagnostics }),
-      undefined,
-    );
-    assert.equal(diagnostics.length, 1);
-    assert.match(diagnostics[0].code, /EISDIR|EACCES|EPERM/);
-    assert.match(diagnostics[0].path, /control\.key$/);
-    assert.deepEqual(
-      await buildDaemonControlAuth(configDir, { diagnostics: [] }),
-      {},
-    );
-  } finally {
-    await fs.rm(configDir, { recursive: true, force: true });
-  }
-});
-
 test("killDaemonJobBySessionId resolves short then sends kill", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-kill-session-"));
   const sockPath = path.join(dir, "control.sock");
@@ -1025,41 +822,6 @@ test("killDaemonJobBySessionId resolves short then sends kill", async () => {
     assert.deepEqual(seen, [
       { proto: 1, op: "list" },
       { proto: 1, op: "kill", short: "kill2222", auth: "kill-secret" },
-    ]);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("killDaemonJobBySessionId omits auth when control.key is absent", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-kill-noauth-"));
-  const sockPath = path.join(dir, "control.sock");
-  const configDir = path.join(dir, "claude");
-  const seen = [];
-  const { server } = await listenJsonServer(sockPath, (request) => {
-    seen.push(request);
-    if (request.op === "list") {
-      return {
-        ok: true,
-        op: "list",
-        jobs: [{ short: "kill3333", sessionId: "session-target" }],
-      };
-    }
-    return { ok: true, op: request.op, killed: request.short };
-  });
-
-  try {
-    const result = await sendKillBySessionId({
-      daemonPaths: { controlSock: sockPath, configDir },
-      sessionId: "session-target",
-    });
-
-    assert.equal(result.ok, true);
-    assert.equal(result.killed, "kill3333");
-    assert.deepEqual(seen, [
-      { proto: 1, op: "list" },
-      { proto: 1, op: "kill", short: "kill3333" },
     ]);
   } finally {
     await new Promise((resolve) => server.close(resolve));

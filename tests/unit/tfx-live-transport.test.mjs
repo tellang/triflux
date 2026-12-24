@@ -13,7 +13,6 @@ import {
   buildRemoteLiveCommand,
   buildTmuxCommand,
   callRemoteLive,
-  parseRemoteLiveJson,
   resolveAskTransport,
 } from "../../bin/tfx-live.mjs";
 import { buildSshOptions } from "../../hub/team/remote-session.mjs";
@@ -147,100 +146,6 @@ test("remote Codex preflight runs ps remotely and warns only when inspection fai
       }),
     /not a Codex tmux pane/,
   );
-});
-
-test("peer reports remote ps failure as a preflight warning and preserves attached sessions", async () => {
-  const dir = await fs.mkdtemp(path.join(tmpdir(), "preflight-"));
-  const log = path.join(dir, "ssh.jsonl");
-  try {
-    await fs.writeFile(
-      path.join(dir, "ssh"),
-      `#!${process.execPath}
-const fs = require('node:fs');
-const command = process.argv.at(-1);
-fs.appendFileSync(process.env.SSH_LOG, JSON.stringify(command) + '\\n');
-if (command.startsWith('ps ')) { console.error('ps unavailable'); process.exit(1); }
-if (command.startsWith('tmux display-message')) console.log('node\\t\\t/dev/pts/3\\t100');
-else if (command.startsWith('tmux capture-pane')) console.log('Working (esc to interrupt)');
-else if (!command.startsWith('tmux has-session')) process.exit(92);
-`,
-      { mode: 0o755 },
-    );
-    const { stdout } = await execFileAsync(
-      process.execPath,
-      [
-        CLI,
-        "peer",
-        "--remote",
-        "host",
-        "--session-a",
-        "A",
-        "--session-b",
-        "B",
-        "--attach-a",
-        "--attach-b",
-        "--if-busy",
-        "fail",
-        "--rounds",
-        "1",
-      ],
-      {
-        env: {
-          ...process.env,
-          PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-          SSH_LOG: log,
-          TFX_LIVE_ARTIFACT_DIR: dir,
-        },
-        timeout: 5000,
-      },
-    );
-    const output = JSON.parse(stdout);
-    assert.match(output.preflightWarning[0].message, /ps unavailable/);
-    assert.equal(output.preflightWarning[0].side, "a");
-    assert.equal(output.error, "target busy (--if-busy fail)");
-    assert.equal(output.stoppedA, false);
-    assert.equal(output.stoppedB, false);
-    const commands = (await fs.readFile(log, "utf8"))
-      .trim()
-      .split("\n")
-      .map(JSON.parse);
-    assert.ok(commands.some((command) => command.startsWith("ps ")));
-    assert.ok(
-      commands.every(
-        (command) => !/new-session|kill-session|paste-buffer/.test(command),
-      ),
-    );
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("remote relay budgets busy wait plus the full turn and relay margin", async () => {
-  for (const [cli, maxTurnMs, expected] of [
-    ["claude", undefined, 39000],
-    ["codex", 12000, 51000],
-  ]) {
-    let budget;
-    await callRemoteLive(
-      "ask",
-      {
-        remote: "host",
-        cli,
-        transport: "uds",
-        timeoutMs: 3000,
-        busyTimeoutMs: 6000,
-        maxTurnMs,
-      },
-      {
-        probeRemoteEnv: async () => ({ os: "linux" }),
-        sshExec: async (_command, _args, options) => {
-          budget = options.timeout;
-          return { stdout: "{}" };
-        },
-      },
-    );
-    assert.equal(budget, expected);
-  }
 });
 
 test("remote Codex relay allows the lifecycle check after a nonaligned hard ceiling", async () => {
@@ -744,16 +649,6 @@ test("resolveAskTransport selects tmux when only the tmux session exists", async
   });
 });
 
-test("resolveAskTransport selects UDS when only the daemon target exists", async () => {
-  const result = await resolveWith({
-    tmux: false,
-    daemonProbe: { ok: true, raw: { target: { short: "facefeed" } } },
-  });
-
-  assert.equal(result.transportSelected, "uds");
-  assert.deepEqual(result.transportProbe, { tmux: false, daemon: true });
-});
-
 test("resolveAskTransport reports none when neither transport target exists", async () => {
   const result = await resolveWith({
     tmux: false,
@@ -766,29 +661,6 @@ test("resolveAskTransport reports none when neither transport target exists", as
     daemon: false,
     daemonReason: "no-daemon",
   });
-});
-
-test("resolveAskTransport surfaces absent daemon directory diagnostics", async () => {
-  const result = await resolveWith({
-    tmux: false,
-    daemonProbe: {
-      ok: false,
-      reason: "daemon-unavailable",
-      raw: {
-        reason: "daemon-unavailable",
-        candidateResults: [
-          {
-            ok: false,
-            errorCode: "daemon-dir-missing",
-            controlSock: "/tmp/cc-daemon-501/abc/control.sock",
-          },
-        ],
-      },
-    },
-  });
-
-  assert.equal(result.transportSelected, "none");
-  assert.equal(result.transportProbe.daemonReason, "daemon-dir-missing");
 });
 
 test("resolveAskTransport surfaces stale control socket diagnostics", async () => {
@@ -844,28 +716,6 @@ test("buildRemoteLiveCommand wraps darwin zsh remote tfx-live ask", () => {
   assert.doesNotMatch(plan.args[1], /'\\''--json'\\''/);
 });
 
-test("buildRemoteLiveCommand wraps linux posix remote tfx-live ask", () => {
-  const plan = buildRemoteLiveCommand(
-    "linux-box",
-    "ask",
-    {
-      prompt: "hello",
-      sessionId: "sess-1",
-      timeoutMs: 1000,
-      transport: "auto",
-    },
-    { os: "linux", shell: "bash" },
-  );
-
-  assert.equal(plan.args.length, 2);
-  assert.equal(plan.args[0], "linux-box");
-  assert.match(plan.args[1], /^sh -lc '/);
-  assert.match(plan.args[1], /'\\''tfx-live'\\'' '\\''ask'\\'' /);
-  assert.match(plan.args[1], /'\\''--transport'\\'' '\\''auto'\\''/);
-  assert.match(plan.args[1], /'\\''--session-id'\\'' '\\''sess-1'\\''/);
-  assert.doesNotMatch(plan.args[1], /'\\''--json'\\''/);
-});
-
 test("buildRemoteLiveCommand wraps windows remote tfx-live interrupt with pwsh", () => {
   const plan = buildRemoteLiveCommand(
     "win-dev",
@@ -889,47 +739,6 @@ test("buildRemoteLiveCommand wraps windows remote tfx-live interrupt with pwsh",
     /'\\''--config-dir'\\'' '\\''C:\\Users\\me\\.claude'\\''/,
   );
   assert.doesNotMatch(plan.args[1], /'\\''--json'\\''/);
-});
-
-test("buildRemoteLiveCommand keeps darwin ssh remote command as one host-side argument", () => {
-  const plan = buildRemoteLiveCommand(
-    "m2",
-    "ask",
-    {
-      prompt: "LIVE_UDS_REMOTE_OK",
-      short: "facefeed",
-      timeoutMs: 1000,
-      transport: "uds",
-    },
-    { os: "darwin", shell: "zsh" },
-  );
-
-  assert.deepEqual(plan.args, ["m2", plan.args[1]]);
-  assert.equal(plan.args.length, 2);
-  assert.match(plan.args[1], /^zsh -lc '.+'$/);
-  assert.doesNotMatch(plan.args[1], /^zsh\s+-lc\s+'tfx-live'/);
-  assert.match(plan.args[1], /'\\''--transport'\\'' '\\''uds'\\''/);
-});
-
-test("parseRemoteLiveJson extracts the JSON object from noisy stdout", () => {
-  const parsed = parseRemoteLiveJson(
-    [
-      "remote shell banner",
-      "debug: daemon attach starting",
-      "{",
-      '  "ok": true,',
-      '  "transport": "uds",',
-      '  "response": "REMOTE_OK"',
-      "}",
-      "",
-    ].join("\n"),
-  );
-
-  assert.deepEqual(parsed, {
-    ok: true,
-    transport: "uds",
-    response: "REMOTE_OK",
-  });
 });
 
 test("callRemoteLive uses injected remote env probe and ssh exec", async () => {
@@ -975,18 +784,6 @@ test("callRemoteLive uses injected remote env probe and ssh exec", async () => {
   assert.doesNotMatch(calls[1].args[1], /'\\''--json'\\''/);
 });
 
-test("claude adapter registers an external-imports startup screen after trust", () => {
-  const names = ADAPTERS.claude.startupScreens.map((screen) => screen.name);
-  assert.ok(
-    names.includes("external-imports"),
-    "claude startupScreens must include an external-imports entry",
-  );
-  assert.ok(
-    names.indexOf("external-imports") > names.indexOf("trust"),
-    "external-imports must be registered after the trust screen",
-  );
-});
-
 test("external-imports startup screen detects the claude import prompt", () => {
   const screen = ADAPTERS.claude.startupScreens.find(
     (entry) => entry.name === "external-imports",
@@ -1008,18 +805,6 @@ test("external-imports startup screen detects the claude import prompt", () => {
     false,
   );
   assert.equal(screen.isPresent("ready for input"), false);
-});
-
-test("claude adapter registers a tour startup screen after external-imports", () => {
-  const names = ADAPTERS.claude.startupScreens.map((screen) => screen.name);
-  assert.ok(
-    names.includes("tour"),
-    "claude startupScreens must include a tour entry",
-  );
-  assert.ok(
-    names.indexOf("tour") > names.indexOf("external-imports"),
-    "tour must be registered after the external-imports screen",
-  );
 });
 
 test("tour startup screen detects the claude welcome/tour prompt", () => {

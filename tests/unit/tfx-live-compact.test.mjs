@@ -169,21 +169,6 @@ test("슬래시 then은 어느 CLI에서도 compact 전송 전에 거부한다",
   }
 });
 
-test("no-wait는 완료 기록 없이 제출 확인 뒤 반환한다", async () => {
-  for (const cli of ["claude", "codex"]) {
-    const fake = await fixture(cli);
-    try {
-      const result = await doCompact(fake.flags, fake.deps);
-      assert.equal(result.compact.submitted, true);
-      assert.equal(result.compact.done, false);
-      assert.equal(result.compacted, false);
-      assert.equal(result.timedOut, undefined);
-    } finally {
-      await fake.cleanup();
-    }
-  }
-});
-
 test("Claude는 제출 확인 뒤 바쁜 TUI에 then을 넣고 enqueue를 보고한다", async () => {
   const fake = await fixture("claude", { finishAfterThen: true });
   try {

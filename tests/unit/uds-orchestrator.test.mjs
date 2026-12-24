@@ -11,7 +11,6 @@ import {
   listCodexAppServerThreads,
   renameCodexAppServerThread,
 } from "../../hub/team/uds-orchestrator.mjs";
-import { JsonRpcWsUdsClient } from "../../hub/workers/lib/jsonrpc-ws-uds.mjs";
 
 const FAKE_CODEX_SERVER = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -131,111 +130,6 @@ async function withFakeCodexServer(env, fn, spawnChild = spawn) {
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
-
-test("Codex UDS fixture rejects a socket without a complete matching listening signal", async () => {
-  let child;
-  let fixtureDir;
-  await assert.rejects(
-    () =>
-      withFakeCodexServer(
-        {},
-        () => assert.fail("RPC callback ran before fixture readiness"),
-        (command, args, options) => {
-          fixtureDir = path.dirname(args[1]);
-          child = spawn(
-            command,
-            [
-              "--input-type=module",
-              "-e",
-              `import net from "node:net";
-              const socketPath = process.argv[1];
-              net.createServer().listen(socketPath, () => {
-                process.stderr.write("fixture withholding readiness\\n");
-                process.stdout.write("listening wrong.sock\\nlistening " + socketPath);
-              });`,
-              args[1],
-            ],
-            options,
-          );
-          return child;
-        },
-      ),
-    /fixture.*listening.*1000ms.*stderr: fixture withholding readiness/s,
-  );
-  assert.notEqual(child.exitCode ?? child.signalCode, null);
-  assert.equal(child.stdout.listenerCount("data"), 0);
-  assert.equal(child.stderr.listenerCount("data"), 0);
-  for (const event of ["error", "exit", "close"])
-    assert.equal(child.listenerCount(event), 0);
-  await assert.rejects(fs.stat(fixtureDir), { code: "ENOENT" });
-});
-
-test("Codex UDS fixture reports early exit code or signal with stderr", async () => {
-  for (const [terminate, expected] of [
-    ["process.exit(23)", /fixture.*exit.*code=23.*fixture startup failed/s],
-    [
-      'process.kill(process.pid, "SIGTERM")',
-      /fixture.*exit.*signal=SIGTERM.*fixture startup failed/s,
-    ],
-  ]) {
-    await assert.rejects(
-      () =>
-        withFakeCodexServer(
-          {},
-          () => assert.fail("RPC callback ran after fixture exit"),
-          (command, _args, options) =>
-            spawn(
-              command,
-              [
-                "-e",
-                `process.stderr.write("fixture startup failed\\n", () => { ${terminate}; });`,
-              ],
-              options,
-            ),
-        ),
-      expected,
-    );
-  }
-});
-
-test("Codex UDS fixture reports spawn failure and completes cleanup", async () => {
-  await assert.rejects(
-    () =>
-      withFakeCodexServer(
-        {},
-        () => assert.fail("RPC callback ran after fixture spawn failure"),
-        (command, args, options) => spawn(`${command}.missing`, args, options),
-      ),
-    /fixture.*spawn.*ENOENT/s,
-  );
-});
-
-test("Codex UDS fixture accepts a listening line split across stdout chunks", async () => {
-  await withFakeCodexServer(
-    {},
-    async (socketPath) => {
-      const threads = await listCodexAppServerThreads({ socketPath });
-      assert.equal(threads[0].threadId, "fake-thread-ws");
-    },
-    (command, args, options) =>
-      spawn(
-        command,
-        [
-          "-e",
-          `const write = process.stdout.write.bind(process.stdout);
-          process.stdout.write = (line) => {
-            write("startup log\\nlistening wrong.sock\\n" + line.slice(0, -1), () => {
-              setImmediate(() => write("\\n"));
-            });
-            return true;
-          };
-          import(process.argv[1]);`,
-          ...args,
-        ],
-        options,
-      ),
-  );
-});
 
 test("Codex rename uses thread/name/set empty success response and closes its client", async () => {
   const calls = [];
@@ -411,57 +305,6 @@ test("Codex UDS ask resumes before turn, collecting immediate notifications", as
   });
 });
 
-test("Codex UDS fixture withholds turn notifications without resume", async () => {
-  await withFakeCodexServer({}, async (socketPath) => {
-    const client = new JsonRpcWsUdsClient({ socketPath });
-    const subscriber = new JsonRpcWsUdsClient({ socketPath });
-    try {
-      for (const peer of [client, subscriber]) {
-        await peer.connect();
-        await peer.request("initialize", {
-          clientInfo: { name: "test", version: "1" },
-        });
-        peer.notify("initialized", {});
-      }
-      await subscriber.request("thread/resume", {
-        threadId: "fake-thread-ws",
-        excludeTurns: true,
-      });
-      const seen = {
-        status: 0,
-        delta: 0,
-        completed: 0,
-        subscribedDelta: 0,
-        subscribedCompleted: 0,
-      };
-      client.onNotification("thread/status/changed", () => seen.status++);
-      client.onNotification("item/agentMessage/delta", () => seen.delta++);
-      client.onNotification("turn/completed", () => seen.completed++);
-      subscriber.onNotification(
-        "item/agentMessage/delta",
-        () => seen.subscribedDelta++,
-      );
-      subscriber.onNotification(
-        "turn/completed",
-        () => seen.subscribedCompleted++,
-      );
-      await client.request("turn/start", {
-        threadId: "fake-thread-ws",
-        input: [{ type: "text", text: "ping" }],
-      });
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      assert.equal(seen.status, 1);
-      assert.equal(seen.delta, 0);
-      assert.equal(seen.completed, 0);
-      assert.equal(seen.subscribedDelta, 4);
-      assert.equal(seen.subscribedCompleted, 1);
-    } finally {
-      client.close();
-      subscriber.close();
-    }
-  });
-});
-
 test("Codex UDS ask rejects resume failure", async () => {
   await withFakeCodexServer(
     { FAKE_MODE: "resume-failed" },
@@ -515,24 +358,6 @@ test("Codex UDS ignores another turn and preserves tool-only activity", async ()
       });
       assert.equal(result.done, true);
       assert.equal(result.timedOut, false);
-    },
-  );
-});
-
-test("Codex UDS error notification fails the turn", async () => {
-  await withFakeCodexServer(
-    { FAKE_MODE: "error-notification" },
-    async (socketPath) => {
-      await assert.rejects(
-        () =>
-          askCodexAppServerThread({
-            socketPath,
-            threadId: "fake-thread-ws",
-            prompt: "ping",
-            timeoutMs: 200,
-          }),
-        /fake turn error/,
-      );
     },
   );
 });

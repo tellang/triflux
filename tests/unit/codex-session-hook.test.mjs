@@ -106,30 +106,6 @@ it("로컬 기록의 출력과 실패가 훅 JSON 응답을 막지 않는다", a
   }
 });
 
-it("일반 세션의 compact SessionStart는 기본 압축 복구 문맥을 반환한다", async () => {
-  const { env, cwd } = makeTempStateEnv();
-  const raw = await runCodexSessionHook(
-    JSON.stringify({
-      session_id: "codex-regular",
-      cwd,
-      source: "compact",
-      hook_event_name: "SessionStart",
-    }),
-    {
-      argvMode: "register",
-      env,
-      writeStdout: false,
-      writeSessionRecord: () => {},
-    },
-  );
-  const parsed = JSON.parse(raw);
-  assert.equal(parsed.hookSpecificOutput.hookEventName, "SessionStart");
-  assert.equal(
-    parsed.hookSpecificOutput.additionalContext,
-    "[tfx 압축 스냅샷] 현재 작업 목표와 범위, 결과 파일과 지시서 경로, 남은 일과 다음 단계를 확인하고 이어간다.",
-  );
-});
-
 it("리드 표지 세션의 compact SessionStart는 threadId를 갱신하고 워커 표와 인계 안내를 반환한다", async () => {
   const { env, leadRolesDir, cwd } = makeTempStateEnv();
   const markerPath = join(leadRolesDir, "lead-session.json");

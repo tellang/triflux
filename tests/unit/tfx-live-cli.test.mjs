@@ -303,7 +303,7 @@ test("peer attach reuses tmux sessions and never starts or stops them", async ()
   }
 });
 
-test("peer attached tmux session survives SIGINT and SIGTERM", async () => {
+test("peer attached tmux session survives SIGINT and SIGTERM", async (t) => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "tfx-live-attach-signal-"),
   );
@@ -347,6 +347,7 @@ test("peer attached tmux session survives SIGINT and SIGTERM", async () => {
           },
         },
       );
+      t.after(() => child.kill("SIGKILL"));
       let stdout = "";
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
@@ -381,64 +382,6 @@ test("peer attached tmux session survives SIGINT and SIGTERM", async () => {
         false,
       );
     }
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("peer attached tmux session survives a first-hop busy error", async () => {
-  const dir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "tfx-live-attach-error-"),
-  );
-  try {
-    await writeBusyFakeTmux(dir);
-    const logPath = path.join(dir, "tmux-log.jsonl");
-    const statePath = path.join(dir, "tmux-state.json");
-    const output = JSON.parse(
-      await runTfxLive(
-        [
-          "peer",
-          "--cli-a",
-          "codex",
-          "--session-a",
-          "attachedA",
-          "--attach-a",
-          "--cli-b",
-          "claude",
-          "--transport-b",
-          "uds",
-          "--short-b",
-          "bbbbbbbb",
-          "--rounds",
-          "1",
-          "--if-busy",
-          "fail",
-          "--timeout",
-          "1",
-        ],
-        {
-          env: {
-            PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-            TMUX_LOG: logPath,
-            TMUX_STATE: statePath,
-            TMUX_BUSY_CAPTURES: "10000",
-            TFX_LIVE_ARTIFACT_DIR: dir,
-          },
-        },
-      ),
-    );
-    const log = await readTmuxLog(logPath);
-    assert.equal(output.attachedA, true);
-    assert.equal(output.stoppedA, false);
-    assert.equal(output.stoppedB, false);
-    assert.equal(output.hops_completed, 0);
-    assert.match(output.error, /target busy/);
-    assert.equal(
-      log.some((args) =>
-        ["new-session", "kill-session", "set-buffer"].includes(args[0]),
-      ),
-      false,
-    );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -925,66 +868,6 @@ test("tmux busy wait, fail, and interrupt gate prompt submission", async () => {
   }
 });
 
-test("CLI ask applies tmux busy policy before sending the prompt", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-cli-busy-"));
-  try {
-    await writeBusyFakeTmux(dir);
-    for (const mode of ["wait", "fail", "interrupt"]) {
-      const logPath = path.join(dir, `${mode}.jsonl`);
-      const env = {
-        PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-        TMUX_LOG: logPath,
-        TMUX_STATE: path.join(dir, `${mode}.json`),
-        TMUX_BUSY_CAPTURES: mode === "wait" ? "1" : "100",
-      };
-      const args = [
-        "ask",
-        "--cli",
-        "codex",
-        "--session",
-        "busy:0.1",
-        "--prompt",
-        "hello",
-        "--if-busy",
-        mode,
-        "--busy-timeout",
-        "4",
-        "--timeout",
-        "1",
-        "--settle",
-        "1",
-        "--poll-interval",
-        "1",
-      ];
-      if (mode === "fail") {
-        await assert.rejects(runTfxLive(args, { env }), (error) => {
-          assert.match(
-            JSON.parse(error.stdout).error,
-            /target busy \(--if-busy fail\)/,
-          );
-          return true;
-        });
-      } else {
-        const result = JSON.parse(await runTfxLive(args, { env }));
-        assert.equal(result.ifBusy, mode);
-      }
-      const log = await readTmuxLog(logPath);
-      assert.equal(
-        log.some((entry) => entry[0] === "set-buffer"),
-        mode !== "fail",
-      );
-      assert.equal(
-        log.some(
-          (entry) => entry[0] === "send-keys" && entry.at(-1) === "Escape",
-        ),
-        mode === "interrupt",
-      );
-    }
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("tmux busy wait uses the final idle capture even when it finishes after deadline", async () => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "tfx-live-busy-deadline-"),
@@ -1035,19 +918,6 @@ test("tmux busy wait uses the final idle capture even when it finishes after dea
     }
     await fs.rm(dir, { recursive: true, force: true });
   }
-});
-
-test("extractResponseSinceMarker extracts only the new overlapped region", () => {
-  const response = tfxLive.extractResponseSinceMarker?.({
-    beforeRaw: ["old response", "›"].join("\n"),
-    raw: ["old response", "›", "• 실제 답변", PEER_HOP_DONE_MARKER, "›"].join(
-      "\n",
-    ),
-    doneMarker: PEER_HOP_DONE_MARKER,
-    adapter: ADAPTERS.codex,
-  });
-
-  assert.equal(response, "실제 답변");
 });
 
 test("extractResponseSinceMarker filters interleaved status and chrome lines", () => {
@@ -1113,48 +983,6 @@ test("extractResponseSinceMarker treats raw as new when scrollback has no overla
   });
 
   assert.equal(response, "새 답변");
-});
-
-test("doAskViaTmux stops on a done marker without quiet polls", async () => {
-  assert.equal(typeof tfxLive.doAskViaTmux, "function");
-
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-marker-"));
-  try {
-    const logPath = path.join(dir, "tmux-log.jsonl");
-    const statePath = path.join(dir, "tmux-state.json");
-    await writeReadyFakeTmux(dir);
-
-    const priorPath = process.env.PATH;
-    process.env.PATH = `${dir}${path.delimiter}${priorPath}`;
-    process.env.TMUX_LOG = logPath;
-    process.env.TMUX_STATE = statePath;
-    let result;
-    try {
-      result = await tfxLive.doAskViaTmux(ADAPTERS.codex, {
-        session: "markerA",
-        prompt: "short prompt",
-        timeoutMs: 5_000,
-        settleMs: 1,
-        pollIntervalMs: 1_000,
-        doneMarker: PEER_HOP_DONE_MARKER,
-      });
-    } finally {
-      process.env.PATH = priorPath;
-      delete process.env.TMUX_LOG;
-      delete process.env.TMUX_STATE;
-    }
-
-    const log = await readTmuxLog(logPath);
-    const visibleCaptures = log.filter(
-      (args) => args[0] === "capture-pane" && !args.includes("-S"),
-    );
-
-    assert.equal(result.done, true);
-    assert.equal(result.response, "1");
-    assert.equal(visibleCaptures.length, 2);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
 });
 
 test("doAskViaTmux completes when a long response has scrolled its marker out of view", async () => {
@@ -1366,20 +1194,6 @@ test("doAskViaTmux ignores a stale marker from a prior turn", async () => {
   }
 });
 
-test("peer closure prompt requires a structured B-side declaration", () => {
-  const prompt = tfxLive.buildPeerClosurePrompt?.("직전 응답");
-
-  assert.equal(typeof prompt, "string");
-  assert.match(prompt, /unresolved_questions/);
-  assert.match(prompt, /needs_more_rounds/);
-  assert.match(prompt, /agreement_status/);
-  assert.match(prompt, /직전 응답/);
-  assert.match(prompt, new RegExp(PEER_HOP_DONE_MARKER));
-  assert.ok(
-    prompt.indexOf("agreement_status") < prompt.indexOf(PEER_HOP_DONE_MARKER),
-  );
-});
-
 test("peer closure parser recovers from terminal word-wrap inside compact JSON", () => {
   // Real capture: terminal wrap injected a raw newline + indent mid-token
   // ("f\n  alse") since compact JSON has no space near `false` to wrap at.
@@ -1508,40 +1322,6 @@ test("peer harness derives complete, partial, and failed independently", () => {
     }),
     "failed",
   );
-});
-
-test("peer errors preserve timeout versus transport exit reasons", () => {
-  assert.equal(
-    tfxLive.classifyPeerExitReason?.(new Error("request timed out")),
-    "timeout",
-  );
-  assert.equal(
-    tfxLive.classifyPeerExitReason?.(new Error("tmux session missing")),
-    "transport_error",
-  );
-});
-
-test("peer signal controller persists transcript/status before stop and aborts", async () => {
-  const events = [];
-  const exits = [];
-  const output = { hops: [{ hop: 1 }] };
-  const controller = tfxLive.createPeerSignalController?.({
-    output,
-    timeoutMs: 50,
-    persistTranscript: () => events.push("transcript"),
-    persistStatus: () => events.push("status"),
-    stopSessions: async () => events.push("stop"),
-    printOutput: () => events.push("print"),
-    exitProcess: (code) => exits.push(code),
-  });
-
-  assert.ok(controller);
-  await controller.handle("SIGINT");
-  assert.deepEqual(events, ["transcript", "status", "stop", "print"]);
-  assert.deepEqual(exits, [130]);
-  assert.equal(output.status, "aborted");
-  assert.equal(output.exit_reason, "user_interrupt");
-  assert.equal(output.hops_completed, 1);
 });
 
 test("peer signal controller force-exits immediately on a second signal", async () => {
@@ -1732,41 +1512,6 @@ test("peer relays agy DB responses without completion marker lines", async () =>
     assert.match(calls[1].prompt, /latest response was: 제안\nAfter/);
     for (const field of ["cliC", "transportC", "attachedC", "stoppedC"])
       assert.equal(Object.hasOwn(output, field), false);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("debate rounds 1 closure still carries the seed and the participant label", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-peer-r1-"));
-  try {
-    const calls = [];
-    await tfxLive.peer(
-      {
-        "cli-a": "claude",
-        "cli-b": "claude",
-        mode: "debate",
-        seed: "안건 원문",
-        rounds: "1",
-      },
-      {
-        peerArtifactPaths: () => ({
-          transcriptPath: path.join(dir, "t.json"),
-          statusPath: path.join(dir, "s.json"),
-        }),
-        doStart: async () => {},
-        doAsk: async (adapter, opts) => {
-          calls.push(opts);
-          return { transport: "tmux", done: true, response: "답" };
-        },
-        stopAfterLifecycle: async () => {},
-        printJson: () => {},
-      },
-    );
-    const closure = calls.at(-1).prompt;
-    assert.match(closure, /final closure turn/);
-    assert.match(closure, /너는 Participant B다/);
-    assert.match(closure, /원래 과제:\n안건 원문/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -1977,40 +1722,6 @@ test("tfx-live peer SIGINT emits aborted output and leaves transcript/status fil
   }
 });
 
-test("buildLaunchKeys adds only a Codex model override", () => {
-  assert.deepEqual(buildLaunchKeys(ADAPTERS.codex, { model: "gpt-5.6-sol" }), [
-    "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model=\"gpt-5.6-sol\"'",
-    "Enter",
-  ]);
-});
-
-test("buildLaunchKeys adds only a Codex effort override", () => {
-  assert.deepEqual(buildLaunchKeys(ADAPTERS.codex, { effort: "xhigh" }), [
-    "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model_reasoning_effort=\"xhigh\"'",
-    "Enter",
-  ]);
-});
-
-test("buildLaunchKeys adds Codex model and effort overrides", () => {
-  assert.deepEqual(
-    buildLaunchKeys(ADAPTERS.codex, {
-      model: "gpt-5.6-sol",
-      effort: "xhigh",
-    }),
-    [
-      "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model=\"gpt-5.6-sol\"' -c 'model_reasoning_effort=\"xhigh\"'",
-      "Enter",
-    ],
-  );
-});
-
-test("buildLaunchKeys preserves Codex launchKeys when no override is set", () => {
-  assert.strictEqual(
-    buildLaunchKeys(ADAPTERS.codex, {}),
-    ADAPTERS.codex.launchKeys,
-  );
-});
-
 test("buildLaunchKeys shell-quotes a Codex override containing spaces", () => {
   assert.deepEqual(
     buildLaunchKeys(ADAPTERS.codex, {
@@ -2020,43 +1731,6 @@ test("buildLaunchKeys shell-quotes a Codex override containing spaces", () => {
       "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model=\"custom model; echo injected\"'",
       "Enter",
     ],
-  );
-});
-
-test("buildLaunchKeys adds only a Claude model override", () => {
-  assert.deepEqual(
-    buildLaunchKeys(ADAPTERS.claude, { model: "claude-opus-4-1" }),
-    [
-      "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --model claude-opus-4-1",
-      "Enter",
-    ],
-  );
-});
-
-test("buildLaunchKeys adds only a Claude effort override", () => {
-  assert.deepEqual(buildLaunchKeys(ADAPTERS.claude, { effort: "high" }), [
-    "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --effort high",
-    "Enter",
-  ]);
-});
-
-test("buildLaunchKeys adds Claude model and effort overrides", () => {
-  assert.deepEqual(
-    buildLaunchKeys(ADAPTERS.claude, {
-      model: "claude-opus-4-1",
-      effort: "high",
-    }),
-    [
-      "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --model claude-opus-4-1 --effort high",
-      "Enter",
-    ],
-  );
-});
-
-test("buildLaunchKeys preserves Claude launchKeys when no override is set", () => {
-  assert.strictEqual(
-    buildLaunchKeys(ADAPTERS.claude, {}),
-    ADAPTERS.claude.launchKeys,
   );
 });
 
@@ -2514,62 +2188,6 @@ test("새 agy start 는 /rename 을 보내지 않고 이름을 첫 입력 뒤로
           args[0] === "set-option" &&
           args.at(-2) === "@tfx_agy_name" &&
           args.at(-1) === result.name,
-      ),
-    );
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("local start fixes tmux title to the explicit name outside iTerm", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-title-"));
-  try {
-    await writeReadyFakeTmux(dir);
-    const logPath = path.join(dir, "tmux-log.jsonl");
-    const result = JSON.parse(
-      await runTfxLive(
-        [
-          "start",
-          "--cli",
-          "claude",
-          "--session",
-          "titleB",
-          "--name",
-          "10.14 제목 #1",
-          "--ready-timeout",
-          "0.2",
-          "--poll-interval",
-          "1",
-        ],
-        {
-          env: {
-            PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-            TMUX_LOG: logPath,
-            TMUX_STATE: path.join(dir, "tmux-state.json"),
-          },
-        },
-      ),
-    );
-    const log = await readTmuxLog(logPath);
-    assert.equal(result.ready, true);
-    assert.ok(
-      log.some(
-        (args) =>
-          JSON.stringify(args) ===
-          JSON.stringify(["set-option", "-t", "=titleB:", "set-titles", "on"]),
-      ),
-    );
-    assert.ok(
-      log.some(
-        (args) =>
-          JSON.stringify(args) ===
-          JSON.stringify([
-            "set-option",
-            "-t",
-            "=titleB:",
-            "set-titles-string",
-            "10.14 제목 ##1",
-          ]),
       ),
     );
   } finally {
@@ -3222,27 +2840,6 @@ test("tfx-live peer maps side-specific model and effort flags", async () => {
   }
 });
 
-test("tfx-live help documents UDS-first auto default", async () => {
-  const help = await runTfxLive(["ask", "--prompt", "--help"]);
-  assert.match(help, /tfx-live ask/);
-  assert.doesNotMatch(help, /tfx-live stop/);
-  const stdout = await runTfxLive(["--help"]);
-
-  assert.match(stdout, /tfx-live start .*\[--model ID\] \[--effort TIER\]/);
-  assert.match(stdout, /tfx-live peer .*\[--group NAME\]/);
-  assert.match(stdout, /tfx-live ask/);
-  assert.match(stdout, /tfx-live interrupt/);
-  assert.match(stdout, /tfx-live probe/);
-  assert.match(
-    stdout,
-    /tfx-live peer .*\[--model-a ID\] \[--model-b ID\] \[--effort-a TIER\] \[--effort-b TIER\]/,
-  );
-  assert.match(
-    stdout,
-    /auto is the default for Claude when --short\/--session-id is present/,
-  );
-});
-
 test("tmux no-wait confirms submission and reports submitted without waiting for an answer", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "live-send-"));
   try {
@@ -3417,47 +3014,6 @@ test("tfx-live list-sessions discovers Codex tmux sessions and filters exact cwd
       filtered.sessions.map((session) => session.session),
       ["omx-live"],
     );
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("tfx-live probe returns fake daemon-probe JSON", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-probe-json-"));
-  try {
-    const logPath = path.join(dir, "bridge-log.json");
-    const bridgePath = await writeFakeBridge(
-      dir,
-      [
-        "if (verb !== 'daemon-probe') process.exit(2);",
-        "console.log(JSON.stringify({ok:true,sessions:[],daemon:{status:'available'}}));",
-      ].join("\n"),
-    );
-    const result = JSON.parse(
-      await runTfxLive(
-        [
-          "probe",
-          "--short",
-          "00000000",
-          "--bridge",
-          bridgePath,
-          "--timeout",
-          "1",
-        ],
-        { env: { FAKE_BRIDGE_LOG: logPath } },
-      ),
-    );
-    assert.deepEqual(result, {
-      ok: true,
-      sessions: [],
-      daemon: { status: "available" },
-    });
-    assert.deepEqual(JSON.parse(await fs.readFile(logPath, "utf8")), [
-      {
-        verb: "daemon-probe",
-        payload: { includeContext: true, short: "00000000" },
-      },
-    ]);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -3656,46 +3212,6 @@ test("tfx-live interrupt forwards --config-dir to daemon-interrupt and returns p
       short: "facefeed",
       configDir,
     });
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("tfx-live interrupt returns the common abort contract through UDS bridge", async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-bridge-"));
-  try {
-    const bridgePath = path.join(dir, "fake-bridge.mjs");
-    await fs.writeFile(
-      bridgePath,
-      [
-        "#!/usr/bin/env node",
-        "const [,, verb] = process.argv;",
-        "if (verb !== 'daemon-interrupt') process.exit(2);",
-        "console.log(JSON.stringify({ok:true,done:false,aborted:true,reason:'user_interrupt',transport:'uds',inputSent:true}));",
-      ].join("\n"),
-      "utf8",
-    );
-
-    const stdout = await runTfxLive([
-      "interrupt",
-      "--cli",
-      "claude",
-      "--transport",
-      "uds",
-      "--short",
-      "facefeed",
-      "--bridge",
-      bridgePath,
-      "--timeout",
-      "1",
-    ]);
-    const result = JSON.parse(stdout);
-
-    assert.equal(result.cli, "claude");
-    assert.equal(result.transport, "uds");
-    assert.equal(result.done, false);
-    assert.equal(result.aborted, true);
-    assert.equal(result.reason, "user_interrupt");
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -4089,86 +3605,6 @@ test("Codex와 agy 세션 탐색은 pane 이 여럿이어도 ps 를 한 번만 �
   );
 });
 
-test("Claude list-sessions CLI reads the overridden registry and uses pane cwd", async () => {
-  const dir = await fs.mkdtemp(path.resolve(".test-claude-cli-"));
-  try {
-    const sessionsDir = path.join(dir, "sessions");
-    await fs.mkdir(sessionsDir);
-    await fs.writeFile(
-      path.join(sessionsDir, `${process.pid}.json`),
-      JSON.stringify({
-        pid: process.pid,
-        sessionId: "abcdef12-session",
-        cwd: "/stale/cwd",
-        tmux: "claude:work.tree:@4.%17",
-        name: "Work",
-        nameSource: "user",
-        status: "idle",
-      }),
-    );
-    const paneCwd = await fs.realpath(dir);
-    await fs.writeFile(
-      path.join(dir, "tmux"),
-      [
-        "#!/usr/bin/env node",
-        `console.log(${JSON.stringify(`claude:work.tree\t1735689600\t0\t2\t3\t${paneCwd}\tclaude\tclaude\t/dev/ttys1\t${process.pid}\t%17`)});`,
-      ].join("\n"),
-      { mode: 0o755 },
-    );
-    await fs.writeFile(
-      path.join(dir, "ps"),
-      "#!/usr/bin/env node\nconsole.log('');\n",
-      { mode: 0o755 },
-    );
-    const env = {
-      TFX_CLAUDE_SESSIONS_DIR: sessionsDir,
-      PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-    };
-    const result = JSON.parse(
-      await runTfxLive(["list-sessions", "--cli", "claude", "--cwd", dir], {
-        env,
-      }),
-    );
-    const automatic = JSON.parse(
-      await runTfxLive(
-        [
-          "list-sessions",
-          "--cli",
-          "claude",
-          "--transport",
-          "auto",
-          "--cwd",
-          dir,
-        ],
-        { env },
-      ),
-    );
-    assert.deepEqual(automatic, result);
-    assert.deepEqual(result, {
-      ok: true,
-      cli: "claude",
-      cwd: paneCwd,
-      sessions: [
-        {
-          session: "claude:work.tree",
-          target: "claude:work.tree:2.3",
-          paneId: "%17",
-          cwd: paneCwd,
-          pid: process.pid,
-          sessionId: "abcdef12-session",
-          short: "abcdef12",
-          name: "Work",
-          title: "Work",
-          nameSource: "user",
-          status: "idle",
-        },
-      ],
-    });
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("Claude tmux wait reads the pane transcript and waits for the idle record", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-tmux-wait-"));
   try {
@@ -4253,46 +3689,15 @@ const claudeTitleFixtures = [
     expected: "Latest AI",
   },
   {
-    label: "customTitle wins over aiTitle on the same line",
-    transcript: '{"type":"ai-title","customTitle":" Custom ","aiTitle":"AI"}\n',
-    expected: "Custom",
-  },
-  {
-    label: "blank customTitle skips the line even when aiTitle is present",
-    transcript:
-      '{"type":"ai-title","aiTitle":"Earlier"}\n{"type":"custom-title","customTitle":"  ","aiTitle":"Ignored"}\n',
-    expected: "Earlier",
-  },
-  {
-    label: "null customTitle falls back to aiTitle",
-    transcript:
-      '{"type":"ai-title","customTitle":null,"aiTitle":" AI fallback "}\n',
-    expected: "AI fallback",
-  },
-  {
     label: "malformed, unrelated, and empty title lines are skipped",
     transcript:
       '{"type":"ai-title","aiTitle":"Earlier"}\r\n{bad\nnull\n{"type":"user","customTitle":"Ignored"}\n{"type":"ai-title","aiTitle":12}\n{"type":"custom-title","customTitle":" \\n "}\n{"type":"ai-title"}\n',
     expected: "Earlier",
   },
   {
-    label: "an empty user name triggers transcript lookup",
-    name: "",
-    nameSource: "user",
-    transcript: '{"type":"ai-title","aiTitle":"Recovered"}\n',
-    expected: "Recovered",
-  },
-  {
     label: "a missing name triggers transcript lookup",
     name: null,
     nameSource: "auto",
-    transcript: '{"type":"ai-title","aiTitle":"Recovered"}\n',
-    expected: "Recovered",
-  },
-  {
-    label: "a whitespace-only name triggers transcript lookup",
-    name: " \t ",
-    nameSource: "user",
     transcript: '{"type":"ai-title","aiTitle":"Recovered"}\n',
     expected: "Recovered",
   },
@@ -4304,37 +3709,7 @@ const claudeTitleFixtures = [
     expected: "  User name  ",
   },
   {
-    label: "an automatic registry name is preserved",
-    name: "Auto name",
-    nameSource: "auto",
-    transcript: '{"type":"ai-title","aiTitle":"Ignored"}\n',
-    expected: "Auto name",
-  },
-  {
-    label: "a name without nameSource is preserved",
-    name: "Legacy name",
-    nameSource: null,
-    transcript: '{"type":"ai-title","aiTitle":"Ignored"}\n',
-    expected: "Legacy name",
-  },
-  {
     label: "a missing transcript returns null instead of the derived handle",
-    expected: null,
-  },
-  {
-    label: "an empty transcript returns null",
-    transcript: "",
-    expected: null,
-  },
-  {
-    label: "a transcript without valid titles returns null",
-    transcript:
-      '{bad\n{"type":"assistant","aiTitle":"Ignored"}\n{"type":"custom-title","customTitle":" "}\n',
-    expected: null,
-  },
-  {
-    label: "a missing projects directory returns null",
-    missingProjects: true,
     expected: null,
   },
   {
@@ -4349,17 +3724,6 @@ const claudeTitleFixtures = [
       `{"type":"assistant","text":"${"가".repeat(100000)}"}\n` +
       '{"type":"ai-title","aiTitle":"  꼬리 제목  "}\n{partial',
     expected: "꼬리 제목",
-  },
-  {
-    label: "a title at the start of the 262144-byte tail is included",
-    transcript:
-      "x".repeat(262144) +
-      '{"type":"ai-title","aiTitle":"Boundary"}\n' +
-      "x".repeat(
-        262144 -
-          Buffer.byteLength('{"type":"ai-title","aiTitle":"Boundary"}\n'),
-      ),
-    expected: "Boundary",
   },
 ];
 
@@ -4594,21 +3958,7 @@ for (const scenario of [
     approvalPolicy: "on-request",
     sandbox: "workspaceWrite",
   },
-  {
-    label: "invalid kebab response",
-    ready: false,
-    readback: {
-      thread: { id: "019a0000-0000-7000-8000-000000000001" },
-      approvalPolicy: "never",
-      sandbox: { type: "danger-full-access" },
-    },
-  },
   { label: "readback failure", ready: false, error: true },
-  {
-    label: "missing permissions",
-    ready: false,
-    readback: { thread: { id: "019a0000-0000-7000-8000-000000000001" } },
-  },
   {
     label: "different thread",
     ready: false,

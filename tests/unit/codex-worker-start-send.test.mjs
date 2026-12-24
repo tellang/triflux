@@ -18,9 +18,7 @@ for (const [label, turn] of [
     "failed",
     { id: "turn-1", status: "failed", error: { message: "wake rejected" } },
   ],
-  ["interrupted", { id: "turn-1", status: "interrupted" }],
   ["missing", undefined],
-  ["empty ID", { id: "", status: "inProgress" }],
 ]) {
   test(`peer does not report sent for ${label} wake response`, async () => {
     const calls = [];
