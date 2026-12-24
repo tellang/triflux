@@ -5,11 +5,11 @@ import { filePaths } from '../hooks/report-limit.ts'
 
 const leadMark = { 'tfx.lead.lead-1': { role: '개발리드', since: '2026-10-23T00:00:00.000Z' } }
 
-function fixture(on: On, { write = () => {}, installExit = 0 }: { write?: () => void; installExit?: number } = {}) {
+function fixture(on: On, { write = () => {}, chmodExit = 0 }: { write?: () => void; chmodExit?: number } = {}) {
   mock.store(on, leadMark)
   mock.env(on, { HOME: '/home/test' })
   mock.clock(on)
-  on('process.run', () => ({ value: { exitCode: installExit, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', () => ({ value: { exitCode: chmodExit, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   const saved: { path: string; text: string }[] = []
   on('fs.write', (_, e) => { write(); saved.push({ path: e.path, text: e.text }); return { value: undefined } })
   on('session.id', () => ({ value: 'lead-1' }))
@@ -63,7 +63,7 @@ test('원문을 저장하지 못하면 경로가 있어도 자르지 않고 경�
 })
 
 test('저장 디렉터리 권한을 맞추지 못하면 원문을 저장하지 않고 그대로 전달한다', async ($, on) => {
-  const f = fixture(on, { installExit: 1 })
+  const f = fixture(on, { chmodExit: 1 })
   on('session.receive', (_, e) => ({ text: e.text }))
   const text = '나'.repeat(5000)
   const result = await $.session.receive({ origin: { kind: 'peer' }, text })
