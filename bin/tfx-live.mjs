@@ -2740,11 +2740,6 @@ function parseBridgeJson(stdout) {
 }
 
 async function callBridgeVerb(bridgePath, verb, payload, timeoutMs) {
-  if (!bridgePath) {
-    throw new Error(
-      "no bridge path resolved (set --bridge, TFX_BRIDGE, or TFX_REPO_ROOT)",
-    );
-  }
   const json = JSON.stringify(payload ?? {});
   const execTimeout =
     (timeoutMs ?? DEFAULT_ANSWER_TIMEOUT_MS) + BRIDGE_TIMEOUT_BUFFER_MS;
@@ -2788,9 +2783,6 @@ async function callBridgeVerb(bridgePath, verb, payload, timeoutMs) {
 }
 
 async function probeDaemon(bridgePath, ref, timeoutMs) {
-  if (!bridgePath) {
-    return { ok: false, reason: "no-bridge-path" };
-  }
   try {
     const payload = {};
     if (ref?.short) payload.short = ref.short;
@@ -3055,10 +3047,7 @@ async function openAutomaticIterm(
     };
   const legacy = deps.openLegacy || openItermSession;
   const legacyPlacement = async (reason) => {
-    const view = await legacy(session, group, project, {
-      noSplits: true,
-      focus: true,
-    });
+    const view = await legacy(session, group, project, { focus: true });
     return {
       ...view,
       applied: Boolean(view),
@@ -3224,101 +3213,26 @@ async function openItermSession(session, group, project, deps = {}) {
         set variable named "user.tfx_project" to ${projectLiteral}
         set variable named "user.tfx_group" to ${groupLiteral}
         set variable named "user.tfx_session" to ${sessionLiteral}
-        set variable named "user.tfx_column" to "L"
       end tell
-      return (id of newSession) & linefeed & "false"
+      return id of newSession
     end if
     set targetWindow to leaderWindow
   end if
-  -- 패인마다 열(L, R)을 표시하고 열별 개수로 나눌 곳을 정한다. 창 비율과 무관하게 1개에서 4개까지 2x2 가 되고,
-  -- 2x2 에서 하나를 닫은 뒤 다시 늘려도 빈 칸을 채운다. 표시가 없는 옛 패인은 혼자일 때만 L 로 보고,
-  -- 여럿이면 실제 열을 알 수 없어 그 탭을 나누지 않는다.
-  set splitSession to missing value
-  set splitDirection to ""
-  set newColumn to "L"
-  repeat with candidateTab in tabs of targetWindow
-    if ${deps.noSplits ? "false" : "(count of sessions of candidateTab) < 4"} then
-      set leftSession to missing value
-      set rightSession to missing value
-      set leftCount to 0
-      set rightCount to 0
-      set unmarkedCount to 0
-      repeat with candidateSession in sessions of candidateTab
-        try
-          tell candidateSession to set candidateGroup to variable named "user.tfx_group"
-          if candidateGroup is ${groupLiteral} then
-            set candidateColumn to ""
-            try
-              tell candidateSession to set candidateColumn to variable named "user.tfx_column"
-            end try
-            if candidateColumn is "R" then
-              set rightCount to rightCount + 1
-              set rightSession to candidateSession
-            else
-              if candidateColumn is not "L" then set unmarkedCount to unmarkedCount + 1
-              set leftCount to leftCount + 1
-              set leftSession to candidateSession
-            end if
-          end if
-        end try
-      end repeat
-      if unmarkedCount > 0 and leftCount + rightCount > 1 then
-        set leftCount to 0
-        set rightCount to 0
-      else if unmarkedCount > 0 then
-        tell leftSession to set variable named "user.tfx_column" to "L"
-      end if
-      if leftCount + rightCount > 0 then
-        if rightCount is 0 then
-          set splitSession to leftSession
-          set splitDirection to "vertical"
-          set newColumn to "R"
-        else if leftCount is 0 then
-          set splitSession to rightSession
-          set splitDirection to "vertical"
-          set newColumn to "L"
-        else if rightCount < leftCount then
-          set splitSession to rightSession
-          set splitDirection to "horizontal"
-          set newColumn to "R"
-        else
-          set splitSession to leftSession
-          set splitDirection to "horizontal"
-          set newColumn to "L"
-        end if
-        exit repeat
-      end if
-    end if
-  end repeat
-  set didSplit to splitSession is not missing value
-  if didSplit then
-    if splitDirection is "vertical" then
-      tell splitSession to set newSession to split vertically with default profile command ${command}
-    else
-      tell splitSession to set newSession to split horizontally with default profile command ${command}
-    end if
-  else
-    tell targetWindow to set newTab to create tab with default profile command ${command}
-    set newSession to current session of newTab
-    set newColumn to "L"
-  end if
+  tell targetWindow to set newTab to create tab with default profile command ${command}
+  set newSession to current session of newTab
   tell newSession
     set variable named "user.tfx_project" to ${projectLiteral}
     set variable named "user.tfx_group" to ${groupLiteral}
     set variable named "user.tfx_session" to ${sessionLiteral}
-    set variable named "user.tfx_column" to newColumn
   end tell
-  return (id of newSession) & linefeed & (didSplit as text)
+  return id of newSession
 end tell`;
   const { stdout } = await exec("/usr/bin/osascript", ["-e", script], {
     timeout: 5000,
     maxBuffer: 64 * 1024,
   });
   if (!stdout.trim()) return null;
-  const [sessionId, split] = stdout.trim().split("\n");
-  if (!sessionId || !["true", "false"].includes(split))
-    throw new Error("iTerm did not return a session ID and split status");
-  return { sessionId, group, split: split === "true" };
+  return { sessionId: stdout.trim(), group };
 }
 
 async function closeItermSession(
@@ -4647,11 +4561,6 @@ async function dispatchAsk(adapter, opts) {
   }
 
   if (transport === "uds") {
-    if (!opts.bridgePath) {
-      throw new Error(
-        "--transport uds requires a bridge path (--bridge, TFX_BRIDGE, or TFX_REPO_ROOT)",
-      );
-    }
     return doAskViaDaemon(opts);
   }
 
@@ -5474,11 +5383,6 @@ async function doInterrupt(adapter, opts) {
   }
   if (opts.remote) {
     return doInterruptViaRemoteLive(adapter, opts);
-  }
-  if (!opts.bridgePath) {
-    throw new Error(
-      `--transport ${transport} requires a bridge path (--bridge, TFX_BRIDGE, or TFX_REPO_ROOT)`,
-    );
   }
   if (transport === "uds") {
     return doInterruptViaDaemon(opts);
@@ -6835,11 +6739,6 @@ async function readCodexRolloutSettings(threadId, deps = {}) {
         typeof p.sandbox_policy === "object"
           ? p.sandbox_policy?.type
           : p.sandbox_policy;
-      const sandbox =
-        sandboxType === "workspace-write" ||
-        sandboxType === "read-only" ||
-        sandboxType === "workspaceWrite" ||
-        sandboxType === "readOnly";
       const hasCustomSandboxRestrictions =
         typeof p.sandbox_policy === "object" &&
         p.sandbox_policy !== null &&
@@ -6850,7 +6749,6 @@ async function readCodexRolloutSettings(threadId, deps = {}) {
         approvalPolicy: p.approval_policy ?? null,
         sandboxType: sandboxType ?? null,
         hasCustomSandboxRestrictions,
-        sandbox,
         cwd: typeof p.cwd === "string" && p.cwd ? p.cwd : undefined,
       };
     } catch {

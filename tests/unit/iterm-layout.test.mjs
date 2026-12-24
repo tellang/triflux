@@ -295,7 +295,7 @@ test("background/off/legacy/실패/부분 적용의 실행 연결과 안전한 �
     { layout: "legacy", focus: true },
     deps,
   );
-  assert.deepEqual(calls[0][3], { noSplits: true, focus: true });
+  assert.deepEqual(calls[0][3], { focus: true });
   const partial = await openAutomaticIterm(
     "s",
     "g",
