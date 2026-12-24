@@ -651,26 +651,6 @@ const LEGACY_CODEX_PROFILE_NAMES = [
 ];
 
 const HUD_SYNC_EXCLUDES = new Set(["omc-hud.mjs", "omc-hud.mjs.bak"]);
-const SETUP_USER_STATE_FILES = new Set(["hosts.json"]);
-const WORKER_PACKAGE_SPECS = [
-  {
-    packageName: "@triflux/core",
-    workspacePath: ["packages", "core"],
-    workspaceSibling: "core",
-    modulePath: ["@triflux", "core"],
-  },
-  {
-    packageName: "@triflux/remote",
-    workspacePath: ["packages", "remote"],
-    workspaceSibling: "remote",
-    modulePath: ["@triflux", "remote"],
-  },
-];
-
-function isSetupUserStateFile(fileName) {
-  return SETUP_USER_STATE_FILES.has(fileName);
-}
-
 // 설치본은 ~/.claude 를 패키지 루트처럼 쓴다(scripts/ 와 hub/ 가 형제).
 // 설치본에서 실행되는 진입 파일과, 그 파일이 상대 import 로 끌어오는 파일만 같은 상대 경로로 복사한다.
 // Dirent.parentPath 는 Node 20.12 부터라 재귀는 직접 한다.
@@ -773,64 +753,6 @@ function shouldSyncTextFile(src, dst) {
   }
 }
 
-function findFirstExistingDir(candidates) {
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
-function isWorkerPackageCopyCandidate(source) {
-  const name = source.replace(/\\/g, "/").split("/").pop();
-  return name !== "node_modules" && name !== ".git" && name !== ".DS_Store";
-}
-
-function getWorkerPackageSyncEntries({
-  pluginRoot = PLUGIN_ROOT,
-  workerNodeModules = join(CLAUDE_DIR, "scripts", "node_modules"),
-} = {}) {
-  const entries = [];
-
-  for (const spec of WORKER_PACKAGE_SPECS) {
-    const src = findFirstExistingDir([
-      join(pluginRoot, ...spec.workspacePath),
-      join(pluginRoot, "..", spec.workspaceSibling),
-      join(pluginRoot, "node_modules", ...spec.modulePath),
-      join(pluginRoot, "..", ...spec.modulePath),
-      join(pluginRoot, "..", "..", ...spec.modulePath),
-    ]);
-
-    if (!src) continue;
-
-    const dst = join(workerNodeModules, ...spec.modulePath);
-    if (resolve(src) === resolve(dst)) continue;
-
-    entries.push({
-      src,
-      dst,
-      label: `${spec.packageName} worker package`,
-    });
-  }
-
-  return entries;
-}
-
-function syncWorkerPackages(options = {}) {
-  let count = 0;
-
-  for (const { src, dst } of getWorkerPackageSyncEntries(options)) {
-    mkdirSync(dirname(dst), { recursive: true });
-    rmSync(dst, { recursive: true, force: true });
-    cpSync(src, dst, {
-      recursive: true,
-      filter: isWorkerPackageCopyCandidate,
-    });
-    count++;
-  }
-
-  return count;
-}
-
 function getPackageVersion() {
   try {
     return JSON.parse(readFileSync(join(PLUGIN_ROOT, "package.json"), "utf8"))
@@ -883,11 +805,6 @@ function _normalizeErrorMessage(error, fallback = "unknown error") {
   return fallback;
 }
 
-function hasProfileSection(tomlContent, profileName) {
-  const section = `^\\[profiles\\.${escapeRegExp(profileName)}\\]\\s*$`;
-  return new RegExp(section, "m").test(tomlContent);
-}
-
 // Codex 0.134+ 마이그레이션: config.toml 의 inline [profiles.NAME] 테이블을 제거한다.
 // (프로필은 별도 파일 ~/.codex/NAME.config.toml 로 이동했고, inline 테이블은 0.134 에서
 //  `--profile NAME` 사용 시 거부되므로 잔존 inline 을 정리해야 한다.)
@@ -925,15 +842,6 @@ function extractProfileLines(tomlContent, profileName) {
     .filter((line) => line.length > 0 && !line.startsWith("#"));
 }
 
-// 패키지에서 빠진 옛 별칭 스킬. v10 전환 기간에는 기존 설치본을 cleanup 에서 보호한다.
-const LEGACY_ALIAS_TOMBSTONES = new Set([
-  "tfx-autopilot",
-  "tfx-persist",
-  "tfx-fullcycle",
-]);
-// 위 tombstone 은 설치본을 cleanup 에서 *보호*한다. 기능째 지운 스킬(tfx-ralph, tfx-qa 등)은 여기에 넣지 않는다. 넣으면 낡은 설치본이 영구히 남는다.
-
-const DEPRECATED_SKILLS = ["tfx-codex-route", "tfx-gemini-route"];
 const LOCAL_DEV_SKILL_MARKER = ".triflux-local-skill";
 const MANAGED_CODEX_SKILL_MARKER = ".triflux-managed-skill";
 // ADR-0020 제거 직전(612b1e91^)과 이번 제거 직전 원본의 SKILL.md 단독/전체 트리 지문.
@@ -1069,8 +977,6 @@ function cleanupStaleSkills(
         pkgNames.add(n);
     }
   }
-  for (const alias of LEGACY_ALIAS_TOMBSTONES) pkgNames.add(alias);
-  for (const dep of DEPRECATED_SKILLS) pkgNames.add(dep);
 
   for (const name of readdirSync(installedDir)) {
     if (
@@ -1313,7 +1219,6 @@ export function syncSkills({
   function syncDirectory(src, dst) {
     mkdirSync(dst, { recursive: true });
     for (const entry of readdirSync(src, { withFileTypes: true })) {
-      if (isSetupUserStateFile(entry.name)) continue;
       const from = join(src, entry.name);
       const to = join(dst, entry.name);
       if (entry.isDirectory()) syncDirectory(from, to);
@@ -2317,84 +2222,16 @@ function reapLegacyTrayProcesses({
   return reaped;
 }
 
-function ensureCriticalSetup(io) {
-  const settings = loadSettings();
-  let settingsChanged = false;
-  for (const apply of [
-    () =>
-      applyStatusLine(settings, {
-        warn: (message) => io.warn("statusline", message),
-      }),
-    () => applyAgentTeams(settings),
-    () => applyRemoteControl(settings),
-  ]) {
-    try {
-      if (apply()) settingsChanged = true;
-    } catch (error) {
-      io.warn("settings", error.message);
-    }
-  }
-  if (settingsChanged) {
-    try {
-      persistSettings(settings);
-      io.report.alreadyInGoalState = false;
-    } catch (error) {
-      io.warn("settings", error.message);
-    }
-  }
-  try {
-    const pkgRootForward = PLUGIN_ROOT.replace(/\\/g, "/");
-    const currentBreadcrumb = existsSync(BREADCRUMB_PATH)
-      ? readFileSync(BREADCRUMB_PATH, "utf8").trim()
-      : "";
-    if (currentBreadcrumb !== pkgRootForward) {
-      mkdirSync(dirname(BREADCRUMB_PATH), { recursive: true });
-      writeFileSync(BREADCRUMB_PATH, pkgRootForward + "\n", "utf8");
-      io.report.alreadyInGoalState = false;
-    }
-  } catch (error) {
-    io.warn("breadcrumb", error.message);
-  }
-  const codex = ensureCodexProfiles({
-    notice: (message) => addNotice(io.report, message),
-  });
-  if (!codex.ok)
-    io.warn("codex-profiles", `Codex profiles 설정 실패: ${codex.message}`);
-  if (codex.changed) io.report.alreadyInGoalState = false;
-  let hooks;
-  try {
-    hooks = ensureCodexHooks();
-    if (hooks.changedHooks || hooks.changedConfig)
-      io.report.alreadyInGoalState = false;
-    if (!hooks.skipped && !hooks.trusted)
-      addNotice(io.report, "Codex 훅 승인 전. tfx setup 에서 승인한다");
-  } catch (error) {
-    io.warn("codex-hooks", `Codex hooks 등록 실패: ${error.message}`);
-  }
-  setupTargets(io.report, {
-    codex,
-    skills: readdirSync(join(PLUGIN_ROOT, "skills")).filter((name) =>
-      existsSync(join(CLAUDE_DIR, "skills", name, "SKILL.md")),
-    ).length,
-    hooks: hooks?.skipped ? "skipped" : hooks ? "registered" : "failed",
-    files: SYNC_MAP.filter(({ dst }) => existsSync(dst)).length,
-  });
-}
-
 export {
   BREADCRUMB_PATH,
   CLAUDE_DIR,
   cleanupStaleSkills,
   collectLegacyTrayProcesses,
-  DEPRECATED_SKILLS,
   detectDevMode,
   ensureCodexHooks,
   ensureCodexProfiles,
   extractProfileLines,
   getVersion,
-  getWorkerPackageSyncEntries,
-  hasProfileSection,
-  isSetupUserStateFile,
   isSkillSupportedOnPlatform,
   LEGACY_CODEX_MODELS,
   LEGACY_CODEX_PROFILE_NAMES,
@@ -2407,30 +2244,11 @@ export {
   reapLegacyTrayProcesses,
   removeProfileSection,
   SETUP_MARKER_PATH,
-  SETUP_USER_STATE_FILES,
   SYNC_MAP,
   syncCodexHarnessAdapter,
   syncCodexManagedSkills,
-  syncWorkerPackages,
   writeMarker,
 };
-
-export async function runCritical(stdinData) {
-  const io = createCommandIo(stdinData);
-  if (writesRealHomeInTest()) {
-    io.report.outcome = "skipped";
-    io.report.message = "테스트가 홈을 격리하지 않아 건너뜀";
-    return io.result(0);
-  }
-  readMarker();
-  try {
-    ensureCriticalSetup(io);
-  } catch (error) {
-    io.report.message = `settings.json 읽기 실패: ${error.message}`;
-    return io.result(1);
-  }
-  return io.result(0);
-}
 
 export async function runDeferred(stdinData) {
   const io = createCommandIo(stdinData);
@@ -2538,15 +2356,6 @@ async function runDeferredWithIo(stdinData, io) {
       }
     }
     recordFile(io.report, label, change);
-  }
-
-  try {
-    synced += syncWorkerPackages();
-  } catch (error) {
-    io.warn(
-      "worker-packages",
-      `worker package sync 실패: ${_normalizeErrorMessage(error)}`,
-    );
   }
 
   // tfx-route.sh 가 hub/bridge.mjs 를 찾도록 패키지 루트 경로를 기록한다.

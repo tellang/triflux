@@ -13,12 +13,12 @@ import { describe, it } from "node:test";
 
 const SETUP_URL = new URL("../../scripts/setup.mjs", import.meta.url).href;
 
-function runCriticalWithHome(home) {
+function runSetupWithHome(home) {
   const repoRoot = join(home, "repo");
   mkdirSync(repoRoot, { recursive: true });
   const script = `
     import(${JSON.stringify(SETUP_URL)}).then(async (m) => {
-      const result = await m.runCritical({ argv: [] });
+      const result = await m.runDeferred({ argv: ["--sync", "--force"] });
       process.stdout.write(JSON.stringify(result));
     }).catch((err) => {
       process.stderr.write(String(err?.stack || err?.message || err));
@@ -101,7 +101,7 @@ describe("setup stable node command (#253)", () => {
     );
 
     try {
-      const result = runCriticalWithHome(home);
+      const result = runSetupWithHome(home);
       assert.equal(
         result.status,
         0,
@@ -112,7 +112,7 @@ describe("setup stable node command (#253)", () => {
       const commands = [settings.statusLine.command];
 
       assert.ok(
-        commands.some((command) => command.includes("hud-qos-status.mjs")),
+        commands.some((command) => command.includes("hud-statusline.sh")),
         "statusLine command must still point at the HUD script",
       );
       assert.ok(
@@ -135,7 +135,7 @@ it("setup이 다른 statusLine과 깨진 설정을 보존한다", () => {
     for (const command of ["node /my/status.mjs", "echo hud-qos-status.mjs"]) {
       const statusLine = { type: "command", command, padding: 2 };
       writeFileSync(settingsPath, JSON.stringify({ statusLine }));
-      const result = runCriticalWithHome(home);
+      const result = runSetupWithHome(home);
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(
         JSON.parse(readFileSync(settingsPath, "utf8")).statusLine,
@@ -143,7 +143,7 @@ it("setup이 다른 statusLine과 깨진 설정을 보존한다", () => {
       );
     }
     writeFileSync(settingsPath, "{broken");
-    const result = runCriticalWithHome(home);
+    const result = runSetupWithHome(home);
     assert.equal(JSON.parse(result.stdout).code, 1);
     assert.equal(readFileSync(settingsPath, "utf8"), "{broken");
   } finally {
