@@ -611,31 +611,29 @@ function which(cmd) {
 
 const shellLookups = new Map();
 
-// 로그인 셸은 rc 파일을 읽느라 느리다. 같은 조회는 한 번만 하고, 먼저 불러 두면 여러 조회가 함께 돈다.
-function whichInShell(cmd, shell) {
-  const key = `${shell}\0${cmd}`;
+// 로그인 셸은 rc 파일을 읽느라 느리다. 셸마다 한 번만 띄워 두 CLI 를 함께 찾고, 먼저 불러 두면 여러 조회가 함께 돈다.
+const LOGIN_SHELL_CLIS = ["codex", "agy"];
+async function whichInShell(cmd, shell) {
+  const isLoginShell = shell === "bash" || shell === "zsh";
+  const key = isLoginShell ? shell : `${shell}\0${cmd}`;
   if (!shellLookups.has(key)) shellLookups.set(key, lookupInShell(cmd, shell));
-  return shellLookups.get(key);
+  const stdout = await shellLookups.get(key);
+  if (!isLoginShell) return stdout?.trim().split(/\r?\n/)[0] || null;
+  const found = stdout
+    ?.split(/\r?\n/)
+    .find((line) => line.startsWith(`${cmd}=`));
+  return found?.slice(cmd.length + 1) || null;
 }
 
 function lookupInShell(cmd, shell) {
-  const escapedCmd = cmd.replace(/(["\\$`])/g, "\\$1");
+  const findClis = `for c in ${LOGIN_SHELL_CLIS.join(" ")}; do echo "$c=$(command -v "$c" 2>/dev/null)"; done`;
   const shellArgs = {
     bash: [
       "bash",
-      [
-        "-lc",
-        `source ~/.bashrc 2>/dev/null || true; command -v "${escapedCmd}" 2>/dev/null`,
-      ],
+      ["-lc", `source ~/.bashrc 2>/dev/null || true; ${findClis}`],
     ],
     cmd: ["cmd", ["/c", "where", cmd]],
-    zsh: [
-      "zsh",
-      [
-        "-lc",
-        `source ~/.zshrc 2>/dev/null || true; command -v "${escapedCmd}" 2>/dev/null`,
-      ],
-    ],
+    zsh: ["zsh", ["-lc", `source ~/.zshrc 2>/dev/null || true; ${findClis}`]],
     pwsh: [
       "pwsh",
       [
@@ -653,9 +651,9 @@ function lookupInShell(cmd, shell) {
       windowsHide: true,
     });
     let stdout = "";
-    const finish = (path) => {
+    const finish = (output) => {
       clearTimeout(timer);
-      resolve(path);
+      resolve(output);
     };
     // rc 파일이 띄운 백그라운드 프로세스가 stdout 을 붙잡아도 끝없이 기다리지 않는다.
     const timer = setTimeout(() => {
@@ -668,13 +666,18 @@ function lookupInShell(cmd, shell) {
     child.stdout?.setEncoding("utf8").on("data", (chunk) => {
       stdout += chunk;
     });
-    child.on("close", (code) =>
-      finish(code === 0 ? stdout.trim().split(/\r?\n/)[0] || null : null),
-    );
+    child.on("close", (code) => finish(code === 0 ? stdout : null));
   });
 }
 
+const shellAvailability = new Map();
 function checkShellAvailable(shell) {
+  if (!shellAvailability.has(shell))
+    shellAvailability.set(shell, runsShell(shell));
+  return shellAvailability.get(shell);
+}
+
+function runsShell(shell) {
   const cmds = {
     bash: "bash --version",
     zsh: "zsh --version",
@@ -2072,8 +2075,8 @@ async function cmdDoctor(options = {}) {
     // --fix 단계에서 실패했거나 바뀐 조회를 최종 진단에 다시 쓰지 않는다.
     shellLookups.clear();
     if (process.platform !== "win32")
-      for (const cli of ["codex", "agy"])
-        for (const shell of ["bash", "zsh"]) whichInShell(cli, shell);
+      for (const shell of ["bash", "zsh"])
+        whichInShell(LOGIN_SHELL_CLIS[0], shell);
     const mods = await modsInspection;
     addDoctorCheck(report, { name: "triflux-mods", ...mods });
     if (mods.status === "current")
