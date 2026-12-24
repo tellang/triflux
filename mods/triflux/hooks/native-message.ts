@@ -77,17 +77,16 @@ export function registerNativeMessage(on: On) {
     const original = await next(e)
     if (original.deny || original.isError || typeof original.result?.listing !== 'string') return original
     try {
-      const rows: string[] = []
-      for (const cli of ['codex', 'agy']) {
+      // 한쪽이 실패하면 다른 쪽을 기다리지 않고 바로 원래 목록을 반환한다.
+      const rows = (await Promise.all(['codex', 'agy'].map(async cli => {
         const process = await $.process.run(['tfx-live', 'list-sessions', '--cli', cli], { stdin: '', timeoutMs: 10_000 })
-        if (process.exitCode !== 0 || process.isStdoutTruncated) return original
-        const data = JSON.parse(process.stdout)
-        if (!data?.ok || !Array.isArray(data.sessions)) return original
-        for (const session of data.sessions) {
-          const name = session.name || session.panes?.[0]?.name || session.session
-          if (typeof name === 'string' && name) rows.push(`${cli}:${name}`)
-        }
-      }
+        const data = process.exitCode === 0 && !process.isStdoutTruncated && JSON.parse(process.stdout)
+        if (!data?.ok || !Array.isArray(data.sessions)) throw new Error(`${cli} 세션 목록 조회 실패`)
+        return data.sessions
+          .map((session: any) => session.name || session.panes?.[0]?.name || session.session)
+          .filter((name: unknown) => typeof name === 'string' && name)
+          .map((name: string) => `${cli}:${name}`)
+      }))).flat()
       if (!rows.length) return original
       // ref 와 text 를 남기면 core 가 원래 표시를 재사용하므로 바꾼 결과를 다시 그리게 한다.
       return { result: { ...original.result, listing: `${original.result.listing}\n\n${rows.join('\n')}` }, context: original.context, isReadOnly: original.isReadOnly }

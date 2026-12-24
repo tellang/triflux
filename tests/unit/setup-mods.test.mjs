@@ -111,7 +111,12 @@ test("보호 환경, 옛 CLI, claude 없음은 아무것도 하지 않고 실패
       install: true,
     });
     assert.equal(status, "failed");
-    assert.equal(calls.at(-1), failAt);
+    const writes = [ADD, INSTALL];
+    assert.ok(calls.includes(failAt));
+    assert.deepEqual(
+      calls.filter((call) => !READS.includes(call)),
+      writes.slice(0, writes.indexOf(failAt) + 1),
+    );
     assert.equal(warnings.length, 1);
   }
 });
@@ -200,7 +205,7 @@ test("설치됨: 같은 버전이나 버전을 모르면 묻지 않고, 다르�
   assert.deepEqual(projectOnly.calls, [...READS, INSTALL]);
 });
 
-test("doctor 판정은 읽기만 하고 상태와 두 버전을 돌려준다", () => {
+test("doctor 판정은 읽기만 하고 상태와 두 버전을 돌려준다", async () => {
   const run = (plugins) => (args) => {
     const call = args.join(" ");
     if (call === "--version") return "2.1.292 (Claude Code)";
@@ -211,11 +216,11 @@ test("doctor 판정은 읽기만 하고 상태와 두 버전을 돌려준다", (
   };
   const env = { HOME: home };
   assert.equal(
-    inspectTrifluxMods({ env, pkgVersion: PKG, run: run([]) }).status,
+    (await inspectTrifluxMods({ env, pkgVersion: PKG, run: run([]) })).status,
     "missing",
   );
   assert.deepEqual(
-    inspectTrifluxMods({
+    await inspectTrifluxMods({
       env,
       pkgVersion: PKG,
       run: run(installedAt("10.50.2")),

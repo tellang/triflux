@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { setTimeout as delay } from "node:timers/promises";
-import { execFileSync, execSync, spawnSync } from "child_process";
+import { execFileSync, execSync, spawn, spawnSync } from "child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -610,7 +610,16 @@ function which(cmd) {
   }
 }
 
+const shellLookups = new Map();
+
+// 로그인 셸은 rc 파일을 읽느라 느리다. 같은 조회는 한 번만 하고, 먼저 불러 두면 여러 조회가 함께 돈다.
 function whichInShell(cmd, shell) {
+  const key = `${shell}\0${cmd}`;
+  if (!shellLookups.has(key)) shellLookups.set(key, lookupInShell(cmd, shell));
+  return shellLookups.get(key);
+}
+
+function lookupInShell(cmd, shell) {
   const escapedCmd = cmd.replace(/(["\\$`])/g, "\\$1");
   const shellArgs = {
     bash: [
@@ -638,18 +647,32 @@ function whichInShell(cmd, shell) {
     ],
   };
   const entry = shellArgs[shell];
-  if (!entry) return null;
-  try {
-    const result = execFileSync(entry[0], entry[1], {
-      encoding: "utf8",
-      timeout: 8000,
-      stdio: ["pipe", "pipe", "ignore"],
+  if (!entry) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const child = spawn(entry[0], entry[1], {
+      stdio: ["ignore", "pipe", "ignore"],
       windowsHide: true,
-    }).trim();
-    return result.split(/\r?\n/)[0] || null;
-  } catch {
-    return null;
-  }
+    });
+    let stdout = "";
+    const finish = (path) => {
+      clearTimeout(timer);
+      resolve(path);
+    };
+    // rc 파일이 띄운 백그라운드 프로세스가 stdout 을 붙잡아도 끝없이 기다리지 않는다.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      finish(null);
+    }, 8000);
+    child.on("error", () => finish(null));
+    // spawn 이 EMFILE 로 실패하면 stdout 이 없다.
+    child.stdout?.setEncoding("utf8").on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.on("close", (code) =>
+      finish(code === 0 ? stdout.trim().split(/\r?\n/)[0] || null : null),
+    );
+  });
 }
 
 function checkShellAvailable(shell) {
@@ -1149,7 +1172,7 @@ function describeSyncAction(src, dst, label) {
   };
 }
 
-function checkCliCrossShell(cmd, installHint) {
+async function checkCliCrossShell(cmd, installHint) {
   const shells =
     process.platform === "win32" ? ["bash", "cmd", "pwsh"] : ["bash", "zsh"];
   let anyFound = false;
@@ -1162,7 +1185,7 @@ function checkCliCrossShell(cmd, installHint) {
       shellResults.push({ shell, status: "unavailable", path: null });
       continue;
     }
-    const p = whichInShell(cmd, shell);
+    const p = await whichInShell(cmd, shell);
     if (p) {
       ok(`${shell}:  ${p}`);
       anyFound = true;
@@ -1909,8 +1932,8 @@ async function cmdDoctor(options = {}) {
         info("Codex Profiles: 이미 최신 상태");
       }
       const agyCandidateForFix =
-        whichInShell("agy", "bash") ||
-        whichInShell("agy", "zsh") ||
+        (await whichInShell("agy", "bash")) ||
+        (await whichInShell("agy", "zsh")) ||
         which("agy") ||
         join(homedir(), ".local", "bin", "agy");
       const agyWakeState = inspectAgyPeerWakePatch({
@@ -2050,7 +2073,13 @@ async function cmdDoctor(options = {}) {
 
     // mods 가 없으면 effort 없이 부른 서브에이전트가 리드 effort 를 물려받는다.
     section("Claude mods");
-    const mods = inspectTrifluxMods({ pkgVersion: PKG.version });
+    const modsInspection = inspectTrifluxMods({ pkgVersion: PKG.version });
+    // --fix 단계에서 실패했거나 바뀐 조회를 최종 진단에 다시 쓰지 않는다.
+    shellLookups.clear();
+    if (process.platform !== "win32")
+      for (const cli of ["codex", "agy"])
+        for (const shell of ["bash", "zsh"]) whichInShell(cli, shell);
+    const mods = await modsInspection;
     addDoctorCheck(report, { name: "triflux-mods", ...mods });
     if (mods.status === "current")
       ok(`설치됨 ${DIM}v${mods.installedVersion}${RESET}`);
@@ -2064,7 +2093,7 @@ async function cmdDoctor(options = {}) {
     else info(`건너뜀 (${mods.reason})`);
 
     section(`Codex CLI ${WHITE_BRIGHT}●${RESET}`);
-    const codexCli = checkCliCrossShell(
+    const codexCli = await checkCliCrossShell(
       "codex",
       "npm install -g @openai/codex",
     );
@@ -2207,7 +2236,7 @@ async function cmdDoctor(options = {}) {
     }
 
     section(`Antigravity CLI ${BLUE}●${RESET}`);
-    const antigravityCli = checkCliCrossShell(
+    const antigravityCli = await checkCliCrossShell(
       "agy",
       "Install Google Antigravity and ensure `agy` is on PATH",
     );

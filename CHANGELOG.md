@@ -6,6 +6,8 @@ All notable changes to triflux will be documented in this file.
 
 ### Changed
 - mods: 리드 세션으로 들어오는 4000자 초과 보고는 파일 경로가 없어도 줄인다. 원문을 `~/.local/state/triflux/reports/`에 저장하고 앞 800자와 경로만 남긴다. 저장하지 못하면 자르지 않고 경고한다.
+- `tfx-live list-sessions`와 피어 탐색이 pane마다 `ps`를 다시 실행하지 않고 결과를 나눠 쓴다. 피어 탐색과 ListAgents는 Claude, Codex, agy를 동시에 조회한다.
+- `tfx doctor`가 Claude 플러그인 조회와 셸별 CLI 조회를 동시에 실행한다.
 
 ### Fixed
 - mods: `tfx lead`로 시작한 Claude 세션을 리드로 자동 인식하지 못하던 문제를 고친다. 파일 목록 항목의 종류를 없는 필드(`type`)로 읽고 있었다.
