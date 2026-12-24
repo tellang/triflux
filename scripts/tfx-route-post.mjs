@@ -148,14 +148,14 @@ function appendCodexResumeHint(output, rawOutput, stderrContent = "") {
 function prepareCliOutput(
   rawOutput,
   cliType,
-  { cleanTui = true, stderrContent = "", sessionRawOutput = rawOutput } = {},
+  { cleanTui = true, stderrContent = "" } = {},
 ) {
   let prepared = cliType === "codex" ? filterCodexOutput(rawOutput) : rawOutput;
   if (cleanTui && process.env.TFX_CLEAN_TUI !== "0") {
     prepared = cleanTuiArtifacts(prepared, cliType);
   }
   if (cliType === "codex") {
-    prepared = appendCodexResumeHint(prepared, sessionRawOutput, stderrContent);
+    prepared = appendCodexResumeHint(prepared, rawOutput, stderrContent);
   }
   return prepared;
 }
@@ -491,13 +491,16 @@ function main() {
     exitCode === 0 ||
     exitCode === 124 ||
     Boolean(displayOutput);
-  const preparedBody = shouldEmitBody
-    ? prepareCliOutput(displayOutput, cliType, {
-        cleanTui: a.clean_tui !== "false",
-        stderrContent,
-        sessionRawOutput: rawOutput,
-      })
-    : "";
+  // 최종 답 파일에는 이벤트 줄도 TUI 장식도 없다. 필터를 거치면 답의 JSON 줄과 빈 줄이 사라진다.
+  let preparedBody = "";
+  if (shouldEmitBody && lastMessage) {
+    preparedBody = appendCodexResumeHint(lastMessage, rawOutput, stderrContent);
+  } else if (shouldEmitBody) {
+    preparedBody = prepareCliOutput(rawOutput, cliType, {
+      cleanTui: a.clean_tui !== "false",
+      stderrContent,
+    });
+  }
   const truncatedBody = shouldEmitBody
     ? truncateOutput(preparedBody, maxBytes)
     : "";
