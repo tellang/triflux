@@ -17,31 +17,17 @@ export function detectShell() {
       const path = execFileSync("where", ["pwsh.exe"], PIPE_OPTS)
         .trim()
         .split(/\r?\n/)[0];
-      let version = null;
-      try {
-        version = execFileSync(
-          path,
-          [
-            "-NoLogo",
-            "-NoProfile",
-            "-Command",
-            "$PSVersionTable.PSVersion.ToString()",
-          ],
-          PIPE_OPTS,
-        ).trim();
-      } catch {}
-      _shellCache = { name: "pwsh", path, version };
+      _shellCache = { name: "pwsh", path };
     } catch {
       try {
         const path = execFileSync("where", ["powershell.exe"], PIPE_OPTS)
           .trim()
           .split(/\r?\n/)[0];
-        _shellCache = { name: "powershell", path, version: null };
+        _shellCache = { name: "powershell", path };
       } catch {
         _shellCache = {
           name: "powershell",
           path: "",
-          version: null,
           installHint: "pwsh: winget install Microsoft.PowerShell",
         };
       }
@@ -51,11 +37,7 @@ export function detectShell() {
 
   const shellPath = process.env.SHELL || "/bin/sh";
   const name = shellPath.split("/").pop() || "sh";
-  let version = null;
-  try {
-    version = execFileSync(shellPath, ["--version"], PIPE_OPTS).trim();
-  } catch {}
-  _shellCache = { name, path: shellPath, version };
+  _shellCache = { name, path: shellPath };
   return _shellCache;
 }
 

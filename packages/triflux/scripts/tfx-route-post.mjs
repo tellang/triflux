@@ -369,7 +369,6 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
       msg: matched.msg,
       severity: matched.severity,
       snippet,
-      resolved: false,
     };
 
     appendFileSync(issuesFile, JSON.stringify(issueEntry) + "\n");

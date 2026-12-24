@@ -85,12 +85,6 @@ describe("hub/lib/env-detect.mjs", () => {
       if (argv === "where pwsh.exe") {
         return "C:\\Program Files\\PowerShell\\7\\pwsh.exe\r\n";
       }
-      if (
-        argv ===
-        "C:\\Program Files\\PowerShell\\7\\pwsh.exe -NoLogo -NoProfile -Command $PSVersionTable.PSVersion.ToString()"
-      ) {
-        return "7.5.0\r\n";
-      }
       if (argv === "where wt.exe") {
         return "C:\\Users\\example\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe\r\n";
       }
@@ -106,7 +100,6 @@ describe("hub/lib/env-detect.mjs", () => {
     assert.deepEqual(shell, {
       name: "pwsh",
       path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
-      version: "7.5.0",
     });
     assert.deepEqual(terminal, {
       name: "windows-terminal",
@@ -115,7 +108,7 @@ describe("hub/lib/env-detect.mjs", () => {
     assert.equal(env.platform, "win32");
     assert.equal(env.shell, shell);
     assert.equal(env.terminal, terminal);
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 2);
     for (const call of calls) {
       assert.equal(call.options.timeout, 3000);
       assert.equal(call.options.stdio, "pipe");
@@ -130,10 +123,6 @@ describe("hub/lib/env-detect.mjs", () => {
     mockExecFileSync((file, args) => {
       const argv = [file, ...args].join(" ");
 
-      if (argv === "/bin/zsh -c exit 0") return "";
-      if (argv === "/bin/zsh --version")
-        return "zsh 5.9 (arm64-apple-darwin)\n";
-
       throw new Error(`unexpected execFileSync call: ${argv}`);
     });
 
@@ -142,7 +131,6 @@ describe("hub/lib/env-detect.mjs", () => {
       shell: {
         name: "zsh",
         path: "/bin/zsh",
-        version: "zsh 5.9 (arm64-apple-darwin)",
       },
       terminal: {
         name: "iterm2",

@@ -25,11 +25,7 @@ function sameContent(path, content) {
 }
 
 // `<파일>.<label>-<시각>` 으로 백업하고, 같은 label 의 오래된 백업을 지운다.
-export function writeRotatedBackup(
-  path,
-  content,
-  { label, suffix, mode, keep = BACKUP_KEEP },
-) {
+export function writeRotatedBackup(path, content, { label, suffix, mode }) {
   const directory = dirname(path);
   const prefix = `${basename(path)}.${label}-`;
   // 같은 시각 이름에 다른 원문이 이미 있으면 번호를 붙여 따로 남긴다.
@@ -54,7 +50,7 @@ export function writeRotatedBackup(
       }
     })
     .sort((a, b) => b.mtime - a.mtime || b.name.localeCompare(a.name));
-  for (const { name } of backups.slice(keep))
+  for (const { name } of backups.slice(BACKUP_KEEP))
     rmSync(join(directory, name), { force: true });
   return backupPath;
 }

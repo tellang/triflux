@@ -2805,7 +2805,7 @@ async function probeDaemon(bridgePath, ref, timeoutMs) {
   }
 }
 
-async function hasTmuxSession(adapter, opts) {
+async function hasTmuxSession(opts) {
   if (!opts.session) return false;
   try {
     await runTmux(opts.remote, [
@@ -2838,7 +2838,7 @@ function daemonProbeUnavailableReason(probe, targetAttachable) {
   return "target-not-found";
 }
 
-async function resolveAskTransport(adapter, opts, deps = {}) {
+async function resolveAskTransport(opts, deps = {}) {
   const transport = opts.transport ?? "tmux";
   if (transport !== "auto") {
     return {
@@ -2851,7 +2851,7 @@ async function resolveAskTransport(adapter, opts, deps = {}) {
   const tmuxProbe = deps.hasTmuxSession ?? hasTmuxSession;
   const daemonProbe = deps.probeDaemon ?? probeDaemon;
   const [tmux, probe] = await Promise.all([
-    tmuxProbe(adapter, opts),
+    tmuxProbe(opts),
     daemonProbe(
       opts.bridgePath,
       {
@@ -5108,7 +5108,7 @@ async function runTmuxFallback(adapter, opts, reason, udsResult) {
 }
 
 async function doAskAuto(adapter, opts) {
-  const resolution = await resolveAskTransport(adapter, opts);
+  const resolution = await resolveAskTransport(opts);
   const probe = resolution.daemonProbe;
 
   if (resolution.transportSelected === "tmux") {

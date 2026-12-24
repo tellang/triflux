@@ -675,7 +675,6 @@ test("remote Codex UDS ask forwards its thread and socket without Claude refs", 
 
 async function resolveWith({ tmux, daemonProbe }) {
   return resolveAskTransport(
-    ADAPTERS.claude,
     {
       bridgePath: "/repo/hub/bridge.mjs",
       configDir: "/tmp/claude-config",

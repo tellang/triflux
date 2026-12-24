@@ -843,7 +843,6 @@ function toDelimited(policy) {
     policy.hint,
     policy.allowedServers.join(","),
     policy.codexConfigOverrides.flatMap((o) => ["-c", o]).join("\x1f"),
-    JSON.stringify(policy.codexConfig),
   ].join(RS);
 }
 

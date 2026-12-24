@@ -31,7 +31,6 @@ export const INTERVENTION_DEFAULTS = Object.freeze({
   interruptSettleMs: 3_000,
   reinstructInjectTimeoutMs: 8_000,
   reinstructWaitMs: 300_000,
-  resumeDispatchTimeoutMs: 60_000,
   resumeWaitMs: 300_000,
   activityPollMs: 5_000,
   sigtermGraceMs: 5_000,
@@ -527,6 +526,5 @@ export function createInterventionLadder({
 
   return Object.freeze({
     intervene,
-    getState: () => ({ step: state.step, attempts: [...state.attempts] }),
   });
 }

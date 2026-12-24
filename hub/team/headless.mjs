@@ -1322,7 +1322,7 @@ export function createHeadlessAutoAttachHandler(
         let attachResult;
         if (platform === "win32") {
           const attach = deps.autoAttachTerminal || autoAttachTerminal;
-          attachResult = attach(sessionName, {}, workerCount);
+          attachResult = attach(sessionName, workerCount);
         } else {
           const attach = deps.attachHeadlessTmuxPane || attachHeadlessTmuxPane;
           attachResult = attach(sessionName, {
@@ -1352,11 +1352,7 @@ export function createHeadlessAutoAttachHandler(
   };
 }
 
-export async function autoAttachTerminal(
-  sessionName,
-  _opts = {},
-  workerCount = 2,
-) {
+export async function autoAttachTerminal(sessionName, workerCount = 2) {
   if (process.platform !== "win32") return false;
   if (!process.env.WT_SESSION) return false;
 
@@ -1423,10 +1419,7 @@ export async function runHeadlessInteractive(
     leadTmux = null,
     ...runOpts
   } = opts;
-  const headlessOpts = { ...runOpts, leadPane, leadTmux };
-
   // autoAttach를 session_created 시점에 트리거 (CLI 실행 전에 터미널 열림)
-  const userOnProgress = headlessOpts.onProgress;
   const onProgress = createHeadlessAutoAttachHandler(
     sessionName,
     assignments.length,
@@ -1434,16 +1427,11 @@ export async function runHeadlessInteractive(
       autoAttach,
       leadPane,
       leadTmux,
-      onProgress: userOnProgress,
-      _deps: headlessOpts._deps,
+      onProgress: runOpts.onProgress,
+      _deps: runOpts._deps,
     },
   );
-  const interactiveRunOpts = {
-    ...headlessOpts,
-    autoAttach,
-    onProgress,
-  };
-  const deps = headlessOpts._deps || {};
+  const deps = runOpts._deps || {};
   const run = deps.runHeadless || runHeadless;
   let sessionOwnership = createHeadlessSessionOwnership(
     deps.killPsmuxSession || killPsmuxSession,
@@ -1452,7 +1440,8 @@ export async function runHeadlessInteractive(
 
   // Phase 1: 세션 생성 → 즉시 관찰 pane/tab attach → dispatch → 대기 → 결과 수집
   const runResult = await run(sessionName, assignments, {
-    ...interactiveRunOpts,
+    ...runOpts,
+    onProgress,
     _sessionOwnership: sessionOwnership,
     _agentsRows: agentsRows,
   });

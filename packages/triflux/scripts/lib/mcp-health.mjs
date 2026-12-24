@@ -523,7 +523,6 @@ export async function probeAll({
   timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
   ttlMs = DEFAULT_TTL_MS,
   useCache = true,
-  writeCacheFile = true,
   now = Date.now(),
 } = {}) {
   const servers = readMcpServers(configPath);
@@ -575,17 +574,14 @@ export async function probeAll({
 
   const allResults = { ...hits, ...freshResults };
 
-  if (writeCacheFile) {
-    const merged = { ...cachedResults, ...freshResults };
-    writeCache(
-      {
-        checkedAt: now,
-        ttlMs,
-        results: merged,
-      },
-      cachePath,
-    );
-  }
+  writeCache(
+    {
+      checkedAt: now,
+      ttlMs,
+      results: { ...cachedResults, ...freshResults },
+    },
+    cachePath,
+  );
 
   return { results: allResults, source: "probe" };
 }

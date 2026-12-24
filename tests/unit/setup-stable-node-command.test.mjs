@@ -18,7 +18,7 @@ function runSetupWithHome(home) {
   mkdirSync(repoRoot, { recursive: true });
   const script = `
     import(${JSON.stringify(SETUP_URL)}).then(async (m) => {
-      const result = await m.runDeferred({ argv: ["--sync", "--force"] });
+      const result = await m.runDeferred({ argv: ["--force"] });
       process.stdout.write(JSON.stringify(result));
     }).catch((err) => {
       process.stderr.write(String(err?.stack || err?.message || err));

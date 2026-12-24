@@ -4,7 +4,6 @@ set -euo pipefail
 
 _AGY_HEADLESS_BIN=""
 _AGY_HEADLESS_SUPPORTED=1
-_AGY_CLAUDE_FALLBACK=0
 
 # 신뢰 경계: 파일을 source/eval 하지 않고 allowlist literal만 읽는다.
 resolve_machine_profile_path() {
@@ -586,7 +585,6 @@ CODEX_LAST_MESSAGE_LOG="${TFX_TMP}/tfx-route-${AGENT_TYPE}-${RUN_ID}-last-messag
 TFX_TEAM_NAME="${TFX_TEAM_NAME:-}"
 TFX_TEAM_TASK_ID="${TFX_TEAM_TASK_ID:-}"
 TFX_TEAM_AGENT_NAME="${TFX_TEAM_AGENT_NAME:-${AGENT_TYPE}-worker-$$}"
-TFX_TEAM_LEAD_NAME="${TFX_TEAM_LEAD_NAME:-team-lead}"
 
 TFX_PKG_ROOT=""
 _tfx_breadcrumb="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.tfx-pkg-root"
@@ -1193,32 +1191,18 @@ if [[ -z "${TFX_PREFLIGHT_LOADED:-}" ]]; then
   fi
   unset _preflight_script
   # eval 대신 \x1e (ASCII 30) delimited read 로 인젝션 위험을 차단한다.
-  # 계정 tier/agent 이름에 `|` 가 포함될 때 필드 분리가 깨지지 않게 `\x1e` 를 쓴다.
-  IFS=$'\x1e' read -r _pf_codex _pf_antigravity _pf_plan _pf_agents _pf_antigravity_status _pf_antigravity_source _pf_antigravity_reason < <(
+  IFS=$'\x1e' read -r _pf_codex _pf_antigravity < <(
     "$NODE_BIN" -e '
       try {
         const c = JSON.parse(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","cache","tfx-preflight.json"),"utf8"));
-        const parts = [
-          c?.codex?.ok ? "1" : "0",
-          c?.antigravity?.ok ? "1" : "0",
-          (c?.codex_plan?.plan && c.codex_plan.plan !== "unknown" && c.codex_plan.plan !== "api") ? c.codex_plan.plan : "",
-          Array.isArray(c?.available_agents) ? c.available_agents.join(",") : "",
-          c?.antigravity?.status || "",
-          c?.antigravity?.auth_source || "",
-          c?.antigravity?.reason || ""
-        ];
-        process.stdout.write(parts.join("\x1e"));
-      } catch { process.stdout.write("0\x1e0\x1e\x1e\x1e\x1e\x1e"); }
+        process.stdout.write(`${c?.codex?.ok ? "1" : "0"}\x1e${c?.antigravity?.ok ? "1" : "0"}`);
+      } catch { process.stdout.write("0\x1e0"); }
     ' 2>/dev/null
   ) || true
   export TFX_CODEX_OK="${TFX_CODEX_OK:-${_pf_codex:-0}}"
   export TFX_ANTIGRAVITY_OK="${TFX_ANTIGRAVITY_OK:-${_pf_antigravity:-0}}"
-  [[ -n "${_pf_antigravity_status:-}" ]] && export TFX_ANTIGRAVITY_STATUS="$_pf_antigravity_status"
-  [[ -n "${_pf_antigravity_source:-}" ]] && export TFX_ANTIGRAVITY_AUTH_SOURCE="$_pf_antigravity_source"
-  [[ -n "${_pf_antigravity_reason:-}" ]] && export TFX_ANTIGRAVITY_REASON="$_pf_antigravity_reason"
-  [[ -n "${_pf_agents:-}" ]] && export TFX_AVAILABLE_AGENTS="$_pf_agents"
   export TFX_PREFLIGHT_LOADED=1
-  unset _pf_codex _pf_antigravity _pf_plan _pf_agents _pf_antigravity_status _pf_antigravity_source _pf_antigravity_reason
+  unset _pf_codex _pf_antigravity
 fi
 TFX_WORKER_INDEX="${TFX_WORKER_INDEX:-}"
 TFX_SEARCH_TOOL="${TFX_SEARCH_TOOL:-}"
@@ -1640,7 +1624,6 @@ apply_codex_profile_override() {
 
 MCP_CACHE="${HOME}/.claude/cache/mcp-inventory.json"
 MCP_FILTER_SCRIPT=""
-MCP_PROFILE_REQUESTED="auto"
 MCP_RESOLVED_PROFILE="default"
 MCP_HINT=""
 ALLOWED_MCP_SERVERS=()
@@ -1660,7 +1643,6 @@ resolve_mcp_policy() {
   local filter_script
   if ! filter_script=$(resolve_mcp_filter_script); then
     echo "[tfx-route] 경고: mcp-filter.mjs를 찾지 못해 기본 MCP 정책을 사용합니다." >&2
-    MCP_PROFILE_REQUESTED="$MCP_PROFILE"
     MCP_RESOLVED_PROFILE="$MCP_PROFILE"
     MCP_HINT=""
     ALLOWED_MCP_SERVERS=()
@@ -1689,10 +1671,10 @@ resolve_mcp_policy() {
 
   MCP_POLICY_ROW="$_raw"
 
-  # mcp-filter delimited 출력의 6필드. 필드 수가 바뀌면 마지막 변수에 나머지가 섞인다.
-  local _allowed_servers _codex_flags _codex_config_json
-  IFS=$'\x1e' read -r MCP_PROFILE_REQUESTED MCP_RESOLVED_PROFILE MCP_HINT \
-    _allowed_servers _codex_flags _codex_config_json <<< "$_raw"
+  # mcp-filter delimited 출력의 5필드. TFX_PKG_ROOT 의 옛 필터가 여섯째 필드를 내도 플래그에 섞이지 않게 버린다.
+  local _requested _allowed_servers _codex_flags
+  IFS=$'\x1e' read -r _requested MCP_RESOLVED_PROFILE MCP_HINT \
+    _allowed_servers _codex_flags _ <<< "$_raw"
   IFS=',' read -r -a ALLOWED_MCP_SERVERS <<< "$_allowed_servers"
   IFS=$'\x1f' read -r -a CODEX_CONFIG_FLAGS <<< "$_codex_flags"
 
@@ -1883,7 +1865,7 @@ heartbeat_monitor() {
         fi
       else
         if [[ "$stall_count" -ge 60 && "$stall_count" -lt "$stall_threshold" ]] && jev_enabled; then
-          local _jev_bridge="" _jev_out="" _jev_status=""
+          local _jev_bridge="" _jev_out=""
           if declare -f resolve_bridge_script >/dev/null 2>&1; then
             _jev_bridge="$(resolve_bridge_script 2>/dev/null || true)"
           fi
@@ -2082,7 +2064,6 @@ run_stream_worker() {
     "$runner_script"
     "--type" "$worker_type"
     "--timeout-ms" "$((HARD_CEILING_SEC * 1000))"
-    "--stall-ms" "$((STALL_THRESHOLD_SEC * 1000))"
     "--cwd" "$PWD"
     "$@"
   )

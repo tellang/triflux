@@ -535,7 +535,6 @@ export function resolveModelFamilies(provider, opts = {}) {
     sourceSignature,
     checked_at: checkedAt || null,
     profiles,
-    selectedProfiles,
     families,
   };
   if (opts.persist !== false) saveJson(recordPath, record);

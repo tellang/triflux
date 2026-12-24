@@ -2109,13 +2109,7 @@ async function cmdDoctor(options = {}) {
       for (const profile of REQUIRED_CODEX_PROFILES) {
         const profilePath = join(CODEX_DIR, `${profile.name}.config.toml`);
         if (existsSync(profilePath)) {
-          ok(
-            `${profile.name}: 정상${profile.proOnly ? ` ${DIM}(Pro 전용)${RESET}` : ""}`,
-          );
-        } else if (profile.proOnly) {
-          info(
-            `${profile.name}: 미설정 ${DIM}(Pro 전용 — Plus/기본에서는 불필요)${RESET}`,
-          );
+          ok(`${profile.name}: 정상`);
         } else {
           missingProfiles.push(profile.name);
           warn(
@@ -2667,9 +2661,8 @@ async function cmdDoctor(options = {}) {
             }
           })
           .filter(Boolean);
-        const unresolved = entries.filter((e) => !e.resolved);
 
-        if (unresolved.length === 0) {
+        if (entries.length === 0) {
           addDoctorCheck(report, {
             name: "cli-issues",
             status: "ok",
@@ -2679,7 +2672,7 @@ async function cmdDoctor(options = {}) {
           ok("미해결 이슈 없음");
         } else {
           const groups = {};
-          for (const e of unresolved) {
+          for (const e of entries) {
             const key = `${e.cli}:${e.pattern}`;
             if (!groups[key]) groups[key] = { ...e, count: 0 };
             groups[key].count++;
@@ -2736,20 +2729,18 @@ async function cmdDoctor(options = {}) {
               remaining.map((e) => JSON.stringify(e)).join("\n") +
                 (remaining.length ? "\n" : ""),
             );
-            if (purged > 0) {
-              ok(`${purged}개 stale 로그 항목 삭제 (7일 초과)`);
-              report.actions.push({
-                name: "purge-stale-logs",
-                status: "applied",
-                count: purged,
-              });
-            }
+            ok(`${purged}개 stale 로그 항목 삭제 (7일 초과)`);
+            report.actions.push({
+              name: "purge-stale-logs",
+              status: "applied",
+              count: purged,
+            });
           }
           addDoctorCheck(report, {
             name: "cli-issues",
-            status: unresolved.length === 0 ? "ok" : "issues",
+            status: "issues",
             path: issuesFile,
-            unresolved: unresolved.length,
+            unresolved: entries.length,
           });
         }
       } catch (e) {

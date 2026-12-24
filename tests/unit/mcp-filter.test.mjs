@@ -31,7 +31,7 @@ writeFileSync(
 after(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
 describe("mcp-filter", () => {
-  it("delimited 출력은 라우터가 읽는 6필드를 레코드 구분자로 잇는다", (t) => {
+  it("delimited 출력은 라우터가 읽는 5필드를 레코드 구분자로 잇는다", (t) => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-mcp-filter-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const inventoryFile = join(dir, "inventory.json");
@@ -81,15 +81,6 @@ describe("mcp-filter", () => {
         "-c",
         "mcp_servers.playwright.enabled=false",
       ].join("\x1f"),
-      JSON.stringify({
-        mcp_servers: {
-          context7: {
-            enabled: true,
-            enabled_tools: ["resolve-library-id", "query-docs"],
-          },
-          playwright: { enabled: false },
-        },
-      }),
     ]);
   });
 

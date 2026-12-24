@@ -71,7 +71,7 @@ describe("setup-sync: Codex tfx-harness adapter", () => {
   it("temp HOME에 Codex 관리 스킬 두 개를 동기화하고 재실행해도 idempotent하다", () => {
     execFileSync(
       process.execPath,
-      [join(PROJECT_ROOT, "scripts", "setup.mjs"), "--sync"],
+      [join(PROJECT_ROOT, "scripts", "setup.mjs")],
       {
         timeout: 15000,
         encoding: "utf8",

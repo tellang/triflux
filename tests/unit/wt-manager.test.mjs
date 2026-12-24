@@ -40,7 +40,7 @@ function createHarness(options = {}) {
   const killCalls = [];
   const sleepCalls = [];
   const environment = options.environment || {
-    shell: { name: "pwsh", path: "pwsh.exe", version: null },
+    shell: { name: "pwsh", path: "pwsh.exe" },
     terminal: { name: "windows-terminal", hasWt: true, installHint: null },
     platform: options.platform || "win32",
   };
@@ -186,7 +186,7 @@ describe("wt-manager: createTab", () => {
   it("WT 미설치면 graceful failure를 반환한다", async () => {
     const harness = createHarness({
       environment: {
-        shell: { name: "pwsh", path: "pwsh.exe", version: null },
+        shell: { name: "pwsh", path: "pwsh.exe" },
         terminal: {
           name: "unknown",
           hasWt: false,

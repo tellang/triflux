@@ -650,7 +650,6 @@ const LEGACY_CODEX_PROFILE_NAMES = [
   "mini54_high",
 ];
 
-const HUD_SYNC_EXCLUDES = new Set(["omc-hud.mjs", "omc-hud.mjs.bak"]);
 // 설치본은 ~/.claude 를 패키지 루트처럼 쓴다(scripts/ 와 hub/ 가 형제).
 // 설치본에서 실행되는 진입 파일과, 그 파일이 상대 import 로 끌어오는 파일만 같은 상대 경로로 복사한다.
 // Dirent.parentPath 는 Node 20.12 부터라 재귀는 직접 한다.
@@ -662,8 +661,7 @@ function listFiles(pluginRoot, dir, extensions) {
       const rel = `${dir}/${entry.name}`;
       if (entry.isDirectory()) return listFiles(pluginRoot, rel, extensions);
       return entry.isFile() &&
-        extensions.some((ext) => entry.name.endsWith(ext)) &&
-        !HUD_SYNC_EXCLUDES.has(entry.name)
+        extensions.some((ext) => entry.name.endsWith(ext))
         ? [rel]
         : [];
     })
@@ -2272,7 +2270,6 @@ async function runDeferredWithIo(stdinData, io) {
     return io.result(0);
   }
   const argv = getSetupArgv(stdinData);
-  const isSync = argv.includes("--sync");
   const isForce = argv.includes("--force");
   const machineProfileOnly = argv.includes("--machine-profile-only");
   const reconfigureMachineProfile =
@@ -2364,7 +2361,7 @@ async function runDeferredWithIo(stdinData, io) {
     const currentBreadcrumb = existsSync(BREADCRUMB_PATH)
       ? readFileSync(BREADCRUMB_PATH, "utf8").trim()
       : "";
-    if (currentBreadcrumb !== pkgRootForward || isSync) {
+    if (currentBreadcrumb !== pkgRootForward) {
       const breadcrumbDir = dirname(BREADCRUMB_PATH);
       if (!existsSync(breadcrumbDir))
         mkdirSync(breadcrumbDir, { recursive: true });

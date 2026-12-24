@@ -178,7 +178,6 @@ export function redactTraceEntry(entry) {
 function appendTrace(data) {
   const entry = redactTraceEntry({
     ts: nowIso(),
-    session_id: process.env.TRIFLUX_SESSION_ID ?? null,
     parent_pid: process.pid,
     ...data,
   });

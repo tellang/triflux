@@ -128,7 +128,7 @@ function normalizeProfileBody(lines) {
 
 export function sanitizeCodexProfileConfig(
   source = "",
-  { codexHome = null, migrateProfileFiles = true } = {},
+  { codexHome = null } = {},
 ) {
   const output = [];
   const removedProfiles = [];
@@ -169,7 +169,7 @@ export function sanitizeCodexProfileConfig(
     output.push(line);
   }
 
-  if (codexHome && migrateProfileFiles) {
+  if (codexHome) {
     mkdirSync(codexHome, { recursive: true });
     for (const [profileName, bodyLines] of captured.entries()) {
       if (!SAFE_PROFILE_FILE_RE.test(profileName)) {
@@ -222,11 +222,7 @@ export function privateFileMode(path) {
 
 export function sanitizeCodexProfileConfigFile(
   configPath,
-  {
-    codexHome = dirname(configPath),
-    backupPrefix = "bak-codex-profile-sanitize",
-    now = () => new Date(),
-  } = {},
+  { codexHome = dirname(configPath), now = () => new Date() } = {},
 ) {
   if (!configPath || !existsSync(configPath)) {
     return { changed: false, removedProfiles: [], migratedProfiles: [] };
@@ -236,7 +232,7 @@ export function sanitizeCodexProfileConfigFile(
   if (!sanitized.changed) return sanitized;
   const mode = privateFileMode(configPath);
   writeRotatedBackup(configPath, source, {
-    label: backupPrefix,
+    label: "bak-codex-profile-sanitize",
     suffix: stamp(now),
     mode,
   });

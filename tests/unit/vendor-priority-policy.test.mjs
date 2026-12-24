@@ -60,7 +60,7 @@ function makeSnapshot({
 }
 
 describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증", () => {
-  it("6개 역할군 모든 등록 역할이 유효한 등급과 단일값 설정을 반환하고 ultra 중첩 강등을 지킨다", () => {
+  it("6개 역할군 모든 등록 역할이 단일값 설정을 반환하고 ultra 중첩 강등을 지킨다", () => {
     const groupsSeen = new Set();
     for (const [role, spec] of Object.entries(ROLE_PRIORITY_TABLE)) {
       groupsSeen.add(spec.group);
@@ -74,7 +74,6 @@ describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증
       });
       assert.ok(res.candidates.length >= 2, `${role} 후보가 2개 이상이어야 함`);
       for (const c of res.candidates) {
-        assert.ok(["top", "high", "mid", "low"].includes(c.tier));
         assert.ok(c.timeoutSec > 0);
         assert.ok(typeof c.mcpHint === "string");
       }

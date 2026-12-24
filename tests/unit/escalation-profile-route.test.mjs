@@ -160,7 +160,6 @@ function runRoute({
     TFX_HARD_CEILING_SEC: "0",
     TFX_TEAM_TASK_ID: "",
     TFX_TEAM_AGENT_NAME: "",
-    TFX_TEAM_LEAD_NAME: "",
     TFX_PREFLIGHT_LOADED: "1",
     TFX_TMP: tfxTmp,
     TFX_CODEX_PROFILE: "auto",

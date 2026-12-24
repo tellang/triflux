@@ -7,8 +7,6 @@ import { privateTmpRoot } from "../hub/lib/private-tmp.mjs";
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7일
 const TRIFLUX_CLI_MAX_AGE_MS = 24 * 60 * 60 * 1000; // 1일
 
-// tfx-psmux-check.json은 guard가 TTL을 직접 관리하므로 제외
-const SKIP_FILES = new Set(["tfx-psmux-check.json"]);
 const TOP_LEVEL_RULES = Object.freeze([
   { prefix: "tfx-", maxAgeMs: MAX_AGE_MS },
   { prefix: "triflux-cli-", maxAgeMs: TRIFLUX_CLI_MAX_AGE_MS },
@@ -58,7 +56,6 @@ function cleanupRoot(tmp, now, protectedPaths) {
   for (const entry of topEntries) {
     const rule = TOP_LEVEL_RULES.find(({ prefix }) => entry.startsWith(prefix));
     if (!rule) continue;
-    if (SKIP_FILES.has(entry)) continue;
 
     const full = join(tmp, entry);
     if (protectedPaths.has(normalizeProtectedPath(full))) continue;
@@ -82,7 +79,6 @@ function cleanupRoot(tmp, now, protectedPaths) {
     }
 
     for (const entry of entries) {
-      if (SKIP_FILES.has(entry)) continue;
       const full = join(headlessDir, entry);
       try {
         const stat = statSync(full);

@@ -21,7 +21,6 @@ export function createActivityLifecycle({
   interventionMs = resolveStallInterventionMs(),
   hardCeilingMs = resolveHardCeilingMs(),
   stallKill = resolveStallKill(),
-  maxInterventions = 1,
   onIntervene,
   now = Date.now,
 } = {}) {
@@ -39,7 +38,7 @@ export function createActivityLifecycle({
 
   async function intervene(context = {}) {
     if (!enabled || typeof onIntervene !== "function") return false;
-    if (interventions >= maxInterventions || pendingIntervention) return false;
+    if (interventions >= 1 || pendingIntervention) return false;
 
     interventions += 1;
     const inactiveMs = Math.max(0, now() - lastActivityAt);
@@ -85,17 +84,11 @@ export function createActivityLifecycle({
       return timeoutReason;
     },
     intervene,
-    get enabled() {
-      return enabled;
-    },
     get hardCeilingMs() {
       return hardCeilingMs;
     },
     get interventionMs() {
       return interventionMs;
-    },
-    get interventions() {
-      return interventions;
     },
     get timeoutReason() {
       return timeoutReason;

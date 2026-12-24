@@ -12,42 +12,11 @@ import {
 } from "./model-effort.mjs";
 import { evaluateVendorQuota, readQuotaSnapshot } from "./quota-snapshot.mjs";
 
-export const TIER_RANK = Object.freeze({
-  top: 4,
-  high: 3,
-  mid: 2,
-  low: 1,
-});
-
-export const MODEL_TIERS = Object.freeze({
-  claude: Object.freeze({
-    fable: "top",
-    opus: "top",
-    sonnet: "high",
-    haiku: "low",
-  }),
-  codex: Object.freeze({
-    astra: "top",
-    sol: "high",
-    terra: "mid",
-    luna: "low",
-  }),
-  antigravity: Object.freeze({
-    carbon: "top",
-    neon: "top",
-    helium: "high",
-    hydrogen: "high",
-    argon: "mid",
-  }),
-});
-
 export const JEV_VENDOR_ADJUST_MIN_CONFIDENCE = 0.85;
 
 function cand(cli, familyOrModel, effort, profile = null, subcommand = null) {
-  const tier = MODEL_TIERS[cli]?.[familyOrModel] || "high";
   return Object.freeze({
     cli,
-    tier,
     familyOrModel,
     effort,
     profile,
@@ -167,7 +136,6 @@ const CLAUDE_PSEUDO_CANDIDATES = Object.freeze([
 export const ROLE_PRIORITY_TABLE = Object.freeze({
   explore: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     nativeClaudeEligible: true,
     timeoutSec: 600,
     mcpHint: "analyze",
@@ -175,42 +143,36 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
   }),
   spark: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "implement",
     candidates: EXPLORATION_CANDIDATES,
   }),
   summarizer: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "analyze",
     candidates: EXPLORATION_CANDIDATES,
   }),
   classifier: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "analyze",
     candidates: EXPLORATION_CANDIDATES,
   }),
   triage: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "analyze",
     candidates: EXPLORATION_CANDIDATES,
   }),
   translator: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "analyze",
     candidates: EXPLORATION_CANDIDATES,
   }),
   formatter: Object.freeze({
     group: "exploration",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "implement",
     candidates: EXPLORATION_CANDIDATES,
@@ -218,42 +180,36 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
 
   architect: Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     timeoutSec: 3600,
     mcpHint: "analyze",
     candidates: JUDGMENT_CANDIDATES,
   }),
   planner: Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     timeoutSec: 3600,
     mcpHint: "analyze",
     candidates: JUDGMENT_CANDIDATES,
   }),
   critic: Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     timeoutSec: 3600,
     mcpHint: "analyze",
     candidates: JUDGMENT_CANDIDATES,
   }),
   analyst: Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     timeoutSec: 3600,
     mcpHint: "analyze",
     candidates: JUDGMENT_CANDIDATES,
   }),
   debugger: Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     timeoutSec: 900,
     mcpHint: "implement",
     candidates: JUDGMENT_CANDIDATES,
   }),
   "deep-executor": Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     ultraEligible: true,
     timeoutSec: 3600,
     mcpHint: "implement",
@@ -261,7 +217,6 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
   }),
   "scientist-deep": Object.freeze({
     group: "judgment",
-    tierFloor: "top",
     ultraEligible: true,
     timeoutSec: 3600,
     mcpHint: "analyze",
@@ -270,63 +225,54 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
 
   executor: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 1080,
     mcpHint: "implement",
     candidates: EXECUTOR_CANDIDATES,
   }),
   codex: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 1080,
     mcpHint: "implement",
     candidates: EXECUTOR_CANDIDATES,
   }),
   "test-engineer": Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 1200,
     mcpHint: "implement",
     candidates: TEST_ENGINEER_CANDIDATES,
   }),
   verifier: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 1200,
     mcpHint: "review",
     candidates: VERIFIER_CANDIDATES,
   }),
   "qa-tester": Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 1200,
     mcpHint: "review",
     candidates: VERIFIER_CANDIDATES,
   }),
   scientist: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 1440,
     mcpHint: "analyze",
     candidates: SCIENTIST_CANDIDATES,
   }),
   "build-fixer": Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 540,
     mcpHint: "implement",
     candidates: BUILD_FIXER_CANDIDATES,
   }),
   cleanup: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 540,
     mcpHint: "implement",
     candidates: BUILD_FIXER_CANDIDATES,
   }),
   deslop: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 540,
     mcpHint: "implement",
     candidates: BUILD_FIXER_CANDIDATES,
@@ -334,7 +280,6 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
 
   "code-reviewer": Object.freeze({
     group: "verification",
-    tierFloor: "high",
     crossVendorDefault: true,
     timeoutSec: 1800,
     mcpHint: "review",
@@ -342,7 +287,6 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
   }),
   "quality-reviewer": Object.freeze({
     group: "verification",
-    tierFloor: "high",
     crossVendorDefault: true,
     timeoutSec: 1800,
     mcpHint: "review",
@@ -350,7 +294,6 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
   }),
   "security-reviewer": Object.freeze({
     group: "verification",
-    tierFloor: "top",
     noLower: true,
     crossVendorDefault: false,
     timeoutSec: 1800,
@@ -360,28 +303,24 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
 
   designer: Object.freeze({
     group: "writing_design",
-    tierFloor: "high",
     timeoutSec: 900,
     mcpHint: "implement",
     candidates: DESIGNER_CANDIDATES,
   }),
   writer: Object.freeze({
     group: "writing_design",
-    tierFloor: "mid",
     timeoutSec: 900,
     mcpHint: "implement",
     candidates: WRITER_CANDIDATES,
   }),
   researcher: Object.freeze({
     group: "writing_design",
-    tierFloor: "mid",
     timeoutSec: 900,
     mcpHint: "analyze",
     candidates: WRITER_CANDIDATES,
   }),
   "document-specialist": Object.freeze({
     group: "writing_design",
-    tierFloor: "mid",
     timeoutSec: 1440,
     mcpHint: "analyze",
     candidates: DOCUMENT_SPECIALIST_CANDIDATES,
@@ -389,28 +328,24 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
 
   lead: Object.freeze({
     group: "lead_communication",
-    tierFloor: "top",
     timeoutSec: 3600,
     mcpHint: "analyze",
     candidates: LEAD_CANDIDATES,
   }),
   "communication-relay": Object.freeze({
     group: "lead_communication",
-    tierFloor: "low",
     timeoutSec: 180,
     mcpHint: "none",
     candidates: EXPLORATION_CANDIDATES,
   }),
   "communication-report": Object.freeze({
     group: "lead_communication",
-    tierFloor: "mid",
     timeoutSec: 900,
     mcpHint: "writer",
     candidates: COMMUNICATION_REPORT_CANDIDATES,
   }),
   communication: Object.freeze({
     group: "lead_communication",
-    tierFloor: "mid",
     timeoutSec: 900,
     mcpHint: "writer",
     candidates: COMMUNICATION_CANDIDATES,
@@ -418,28 +353,24 @@ export const ROLE_PRIORITY_TABLE = Object.freeze({
 
   antigravity: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 900,
     mcpHint: "implement",
     candidates: AGY_PSEUDO_CANDIDATES,
   }),
   agy: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 900,
     mcpHint: "implement",
     candidates: AGY_PSEUDO_CANDIDATES,
   }),
   gemini: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     timeoutSec: 900,
     mcpHint: "implement",
     candidates: AGY_PSEUDO_CANDIDATES,
   }),
   claude: Object.freeze({
     group: "execution",
-    tierFloor: "high",
     nativeClaudeEligible: true,
     timeoutSec: 900,
     mcpHint: "analyze",
@@ -571,7 +502,6 @@ function buildRoleBaseCandidates(
     if (entry.ultraEligible && next.cli === "codex") {
       next = {
         ...next,
-        tier: "top",
         familyOrModel: "astra",
         effort: nested ? "max" : "ultra",
         profile: nested ? "astra_max" : "astra_ultra",
@@ -596,20 +526,18 @@ function buildRoleBaseCandidates(
     ) {
       next = {
         ...next,
-        tier: "top",
         familyOrModel: "fable",
         effort: "high",
       };
     }
 
     if (
-      TIER_RANK[authorTier] === TIER_RANK.top &&
+      authorTier === "top" &&
       (agent === "code-reviewer" || agent === "quality-reviewer")
     ) {
       if (next.cli === "codex") {
         next = {
           ...next,
-          tier: "top",
           familyOrModel: "astra",
           effort: "xhigh",
           profile: "astra_xhigh",
@@ -617,7 +545,6 @@ function buildRoleBaseCandidates(
       } else if (next.cli === "antigravity") {
         next = {
           ...next,
-          tier: "top",
           familyOrModel: "carbon",
           effort: "high",
           profile: "carbon_high",
@@ -669,7 +596,6 @@ function applyRightToLeftQuotaDemotion(list) {
     ) {
       const demoted = {
         ...list[i],
-        demotedByQuota: true,
         selectionReason: "quota_demoted",
       };
       list[i] = list[i + 1];
@@ -1029,7 +955,6 @@ export function resolveRoleCandidates({
             : qEval.status === "ok"
               ? "ok"
               : "unknown",
-        quotaPercent: qEval.usedPercent ?? null,
       },
     };
   };
@@ -1058,7 +983,6 @@ export function resolveRoleCandidates({
   }
 
   // 타 벤더 전멸 시 동일 벤더 새 세션 리뷰 최후 폴백
-  let sameVendorFallbackUsed = false;
   if (active.length === 0 && sameAuthorCandidate) {
     const res = evaluateCandidateGate(sameAuthorCandidate);
     if (res.excluded) {
@@ -1067,10 +991,8 @@ export function resolveRoleCandidates({
       active.push({
         ...res.candidate,
         freshSessionRequired: true,
-        sameVendorFallback: true,
         selectionReason: "same_vendor_fresh_session",
       });
-      sameVendorFallbackUsed = true;
     }
   }
 
@@ -1100,20 +1022,12 @@ export function resolveRoleCandidates({
     }
   }
 
-  const allowClaudeNative = Boolean(
-    entry.nativeClaudeEligible && !resolvedNoClaudeNative,
-  );
-
   return {
     agent: normalizedAgent,
-    roleGroup: entry.group,
     group: entry.group,
-    orderedFirstCli: ordered[0]?.cli || null,
     candidates: active,
     excluded,
     reviewAuthor: effectiveReviewAuthor,
     usageSwitch,
-    sameVendorFallbackUsed,
-    allowClaudeNative,
   };
 }
