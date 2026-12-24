@@ -1,3 +1,4 @@
+import "../helpers/without-jev-key.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
@@ -14,7 +15,6 @@ import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BASH_EXE, toBashPath } from "../helpers/bash-path.mjs";
-import "../helpers/without-jev-key.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const route = toBashPath(join(root, "scripts/tfx-route.sh"));
@@ -123,38 +123,42 @@ else {
   };
 }
 
-for (const [fallback, exit, stream] of [
-  ["claude", "0", "stdout"],
-  ["codex", "1", "stderr"],
-]) {
-  test(`agy quota (${stream}, exit ${exit}) immediately retries with ${fallback}`, (t) => {
-    const f = fixture(t);
-    const started = Math.floor(Date.now() / 1000);
-    const r = f.run({
-      role: "executor",
-      env: {
-        TFX_CLI_MODE: "antigravity",
-        TFX_ANTIGRAVITY_FALLBACK: fallback,
-        FAKE_AGY_EXIT: exit,
-        FAKE_AGY_STDERR: stream === "stderr" ? "1" : "0",
-      },
-    });
-    assert.equal(r.status, 0, r.output);
-    assert.deepEqual(f.calls(), [
-      { provider: "agy" },
-      { provider: fallback, from: "antigravity" },
-    ]);
-    const reset = Number(readFileSync(f.stateFile, "utf8"));
-    const delay = 118 * 3600 + 56 * 60 + 34;
-    assert.ok(reset >= started + delay);
-    assert.ok(reset <= Math.floor(Date.now() / 1000) + delay);
-    assert.match(r.stderr, new RegExp(`agy 쿼터 소진, .+까지 ${fallback}으로`));
-    assert.match(r.output, /rerouted_from=antigravity/);
-    if (process.platform !== "win32") {
-      assert.equal(statSync(f.stateDir).mode & 0o777, 0o700);
-      assert.equal(statSync(f.stateFile).mode & 0o777, 0o600);
+for (const fallback of ["claude", "codex"]) {
+  for (const exit of ["0", "1"]) {
+    for (const stream of ["stdout", "stderr"]) {
+      test(`agy quota (${stream}, exit ${exit}) immediately retries with ${fallback}`, (t) => {
+        const f = fixture(t);
+        const started = Math.floor(Date.now() / 1000);
+        const r = f.run({
+          role: "executor",
+          env: {
+            TFX_CLI_MODE: "antigravity",
+            TFX_ANTIGRAVITY_FALLBACK: fallback,
+            FAKE_AGY_EXIT: exit,
+            FAKE_AGY_STDERR: stream === "stderr" ? "1" : "0",
+          },
+        });
+        assert.equal(r.status, 0, r.output);
+        assert.deepEqual(f.calls(), [
+          { provider: "agy" },
+          { provider: fallback, from: "antigravity" },
+        ]);
+        const reset = Number(readFileSync(f.stateFile, "utf8"));
+        const delay = 118 * 3600 + 56 * 60 + 34;
+        assert.ok(reset >= started + delay);
+        assert.ok(reset <= Math.floor(Date.now() / 1000) + delay);
+        assert.match(
+          r.stderr,
+          new RegExp(`agy 쿼터 소진, .+까지 ${fallback}으로`),
+        );
+        assert.match(r.output, /rerouted_from=antigravity/);
+        if (process.platform !== "win32") {
+          assert.equal(statSync(f.stateDir).mode & 0o777, 0o700);
+          assert.equal(statSync(f.stateFile).mode & 0o777, 0o600);
+        }
+      });
     }
-  });
+  }
 
   test(`cooldown skips agy with ${fallback} and expires back to agy`, (t) => {
     const f = fixture(t);

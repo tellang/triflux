@@ -3,6 +3,28 @@ import { describe, it } from "node:test";
 import { parseClaudeUsageResponse } from "../../hud/providers/claude.mjs";
 
 describe("parseClaudeUsageResponse", () => {
+  it("returns null when both keys are missing", () => {
+    assert.equal(parseClaudeUsageResponse({}), null);
+  });
+
+  it("returns null for non-object input", () => {
+    assert.equal(parseClaudeUsageResponse(null), null);
+    assert.equal(parseClaudeUsageResponse("string"), null);
+  });
+
+  it("parses both buckets with valid utilization", () => {
+    const result = parseClaudeUsageResponse({
+      five_hour: { utilization: 42, resets_at: "2026-04-22T10:00:00Z" },
+      seven_day: { utilization: 13, resets_at: "2026-04-29T10:00:00Z" },
+    });
+    assert.equal(result.fiveHourPercent, 42);
+    assert.equal(result.weeklyPercent, 13);
+    assert.equal(result.fiveHourResetsAt, "2026-04-22T10:00:00Z");
+    assert.equal(result.weeklyResetsAt, "2026-04-29T10:00:00Z");
+    assert.equal(result.sonnetWeeklyPercent, undefined);
+    assert.equal(result.opusWeeklyPercent, undefined);
+  });
+
   it("ignores model-specific weekly buckets and keeps unified weekly usage", () => {
     const result = parseClaudeUsageResponse({
       five_hour: { utilization: 42, resets_at: "2026-04-22T10:00:00Z" },
@@ -45,5 +67,27 @@ describe("parseClaudeUsageResponse", () => {
     );
     assert.equal(result.weeklyPercent, 13);
     assert.equal(result.fiveHourResetsAt, null);
+  });
+
+  it("returns null percent when seven_day key is absent", () => {
+    const result = parseClaudeUsageResponse({
+      five_hour: { utilization: 30, resets_at: "2026-04-22T10:00:00Z" },
+    });
+    assert.equal(result.fiveHourPercent, 30);
+    assert.equal(
+      result.weeklyPercent,
+      null,
+      "missing key must surface as null, not 0%",
+    );
+    assert.equal(result.weeklyResetsAt, null);
+  });
+
+  it("clamps out-of-range utilization values", () => {
+    const result = parseClaudeUsageResponse({
+      five_hour: { utilization: 150 },
+      seven_day: { utilization: -5 },
+    });
+    assert.equal(result.fiveHourPercent, 100);
+    assert.equal(result.weeklyPercent, 0);
   });
 });

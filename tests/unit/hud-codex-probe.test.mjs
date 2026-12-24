@@ -92,6 +92,11 @@ test("normalizeAppServerRateLimits: byLimitId 없으면 top-level rateLimits 폴
   assert.equal(out[0].limitId, "codex");
 });
 
+test("normalizeAppServerRateLimits: null/빈 응답은 빈 배열", () => {
+  assert.deepEqual(normalizeAppServerRateLimits(null, "t"), []);
+  assert.deepEqual(normalizeAppServerRateLimits({}, "t"), []);
+});
+
 function writeFakeServer(body) {
   const dir = mkdtempSync(join(tmpdir(), "tfx-probe-test-"));
   const path = join(dir, "fake-app-server.mjs");

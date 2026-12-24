@@ -161,6 +161,24 @@ ${rerouteFunc}`;
       assert.match(out(result), /감지: 'quota exceeded'/);
     });
 
+    it('2. stderr에 "rate limit exceeded" 포함 시 감지 (exit 0)', () => {
+      fs.writeFileSync(tmpStdout, "");
+      fs.writeFileSync(tmpStderr, "Failed due to rate limit exceeded\n");
+      const script = `${detectFunc}\nCLI_TYPE=test detect_quota_exceeded "${tmpStdout}" "${tmpStderr}"`;
+      const result = runBash(script);
+      assert.equal(result.status, 0);
+      assert.match(out(result), /감지: 'rate limit exceeded'/i);
+    });
+
+    it('3. stdout에 "RESOURCE_EXHAUSTED" 포함 시 감지 (exit 0)', () => {
+      fs.writeFileSync(tmpStdout, '{"error": "RESOURCE_EXHAUSTED"}');
+      fs.writeFileSync(tmpStderr, "");
+      const script = `${detectFunc}\nCLI_TYPE=test detect_quota_exceeded "${tmpStdout}" "${tmpStderr}"`;
+      const result = runBash(script);
+      assert.equal(result.status, 0);
+      assert.match(out(result), /감지: 'RESOURCE_EXHAUSTED'/);
+    });
+
     it('4. stdout에 "implement rate limit middleware" (일반 코드) 포함 시 미감지 (exit 1) - 오탐 가능성 확인용', () => {
       fs.writeFileSync(
         tmpStdout,
@@ -178,9 +196,63 @@ ${rerouteFunc}`;
         "오탐 발생: 일반 코드 내용에서 쿼타 초과 패턴이 감지되었습니다.",
       );
     });
+
+    it("5. 빈 파일 시 미감지 (exit 1)", () => {
+      fs.writeFileSync(tmpStdout, "");
+      fs.writeFileSync(tmpStderr, "");
+      const script = `${detectFunc}\nCLI_TYPE=test detect_quota_exceeded "${tmpStdout}" "${tmpStderr}"`;
+      const result = runBash(script);
+      assert.equal(result.status, 1);
+    });
   });
 
   describe("auto_reroute 테스트", () => {
+    it("1. codex → antigravity 전환 시 TFX_CLI_MODE=antigravity 설정 확인", () => {
+      // auto_reroute는 exec bash "${BASH_SOURCE[0]}"로 프로세스 교체하므로
+      // BASH_SOURCE[0]을 더미 스크립트로 가리켜 exec 결과를 캡처한다
+      const wrapperScript = resolve(
+        os.tmpdir(),
+        `tfx-reroute-wrapper-1-${Date.now()}.sh`,
+      );
+      fs.writeFileSync(
+        wrapperScript,
+        `#!/usr/bin/env bash
+set -uo pipefail
+if [[ "\${1:-}" == "__rerouted_probe" ]]; then
+  echo "REROUTED: MODE=\${TFX_CLI_MODE:-unset} FROM=\${TFX_REROUTED_FROM:-unset}"
+  exit 0
+fi
+CODEX_BIN="echo"
+AGY_BIN="agy"
+AGENT_TYPE="__rerouted_probe"
+PROMPT="test"
+MCP_PROFILE="auto"
+CLI_TYPE="codex"
+TFX_ANTIGRAVITY_OK="1"
+TFX_TMP="${isolatedTmp}"
+${rerouteFixture}
+auto_reroute codex
+`,
+      );
+      fs.chmodSync(wrapperScript, 0o755);
+
+      // BASH_SOURCE[0]이 dummyBashSource를 가리키도록 source 대신 직접 실행
+      // exec가 dummyBashSource를 실행하면 REROUTED 메시지 출력
+      const result = spawnSync(BASH_EXE, [wrapperScript], {
+        cwd: PROJECT_ROOT,
+        encoding: "utf8",
+        env: {
+          ...routeCliPolicyEnv(),
+          PATH: `${FIXTURE_BIN}:${process.env.PATH || ""}`,
+        },
+      });
+      fs.unlinkSync(wrapperScript);
+
+      // exec로 프로세스가 교체되므로 전환 메시지만 확인
+      assert.match(out(result), /Codex → Antigravity 자동 전환/);
+      assert.match(out(result), /REROUTED: MODE=antigravity FROM=codex/);
+    });
+
     it("2. Antigravity readiness 미설정 시 codex 대체 CLI 미설치", () => {
       const wrapperScript = resolve(
         os.tmpdir(),
@@ -218,6 +290,60 @@ auto_reroute codex
       });
       fs.unlinkSync(wrapperScript);
 
+      assert.match(out(result), /codex 대체 CLI 미설치 — 자동 전환 불가/);
+    });
+
+    it("3. antigravity → codex 전환 시 TFX_CLI_MODE=codex 설정 확인", () => {
+      const wrapperScript = resolve(
+        os.tmpdir(),
+        `tfx-reroute-wrapper-4-${Date.now()}.sh`,
+      );
+      fs.writeFileSync(
+        wrapperScript,
+        `#!/usr/bin/env bash
+set -uo pipefail
+if [[ "\${1:-}" == "__rerouted_probe" ]]; then
+  echo "REROUTED: MODE=\${TFX_CLI_MODE:-unset} FROM=\${TFX_REROUTED_FROM:-unset}"
+  exit 0
+fi
+CODEX_BIN="codex"
+AGY_BIN="agy"
+TFX_CODEX_OK="1"
+AGENT_TYPE="__rerouted_probe"
+PROMPT="test"
+MCP_PROFILE="auto"
+CLI_TYPE="antigravity"
+TFX_TMP="${isolatedTmp}"
+${rerouteFixture}
+auto_reroute antigravity
+`,
+      );
+      fs.chmodSync(wrapperScript, 0o755);
+
+      const result = spawnSync(BASH_EXE, [wrapperScript], {
+        cwd: PROJECT_ROOT,
+        encoding: "utf8",
+        env: {
+          ...routeCliPolicyEnv(),
+          PATH: `${FIXTURE_BIN}:${process.env.PATH || ""}`,
+        },
+      });
+      fs.unlinkSync(wrapperScript);
+
+      assert.match(out(result), /Antigravity → Codex 자동 전환/);
+      assert.match(out(result), /REROUTED: MODE=codex FROM=antigravity/);
+    });
+
+    it("4. 허용되고 가용한 대체 CLI가 없으면 fail-loud 78", () => {
+      const script = `
+${rerouteFixture}
+export CODEX_BIN="nonexistent_codex_bin_123"
+export AGY_BIN="nonexistent_agy_bin_123"
+export TFX_CODEX_OK="0"
+auto_reroute codex
+`;
+      const result = runBash(script);
+      assert.equal(result.status, 78);
       assert.match(out(result), /codex 대체 CLI 미설치 — 자동 전환 불가/);
     });
   });
