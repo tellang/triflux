@@ -5,13 +5,13 @@ import { filePaths } from '../hooks/report-limit.ts'
 
 const leadMark = { 'tfx.lead.lead-1': { role: '개발리드', since: '2026-10-23T00:00:00.000Z' } }
 
-function fixture(on: On, write: (path: string, text: string) => void = () => {}) {
+function fixture(on: On, { write = () => {}, installExit = 0 }: { write?: () => void; installExit?: number } = {}) {
   mock.store(on, leadMark)
   mock.env(on, { HOME: '/home/test' })
   mock.clock(on)
-  on('process.run', () => { throw new Error('ENOENT') })
+  on('process.run', () => ({ value: { exitCode: installExit, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   const saved: { path: string; text: string }[] = []
-  on('fs.write', (_, e) => { write(e.path, e.text); saved.push({ path: e.path, text: e.text }); return { value: undefined } })
+  on('fs.write', (_, e) => { write(); saved.push({ path: e.path, text: e.text }); return { value: undefined } })
   on('session.id', () => ({ value: 'lead-1' }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => { toasts.push(e.text); return { value: undefined } })
@@ -53,13 +53,23 @@ test('파일 경로가 없는 긴 피어 메시지도 원문을 상태 디렉터
 })
 
 test('원문을 저장하지 못하면 경로가 있어도 자르지 않고 경고를 띄운다', async ($, on) => {
-  const f = fixture(on, () => { throw new Error('ENOSPC') })
+  const f = fixture(on, { write: () => { throw new Error('ENOSPC') } })
   on('session.receive', (_, e) => ({ text: e.text }))
   const text = `${'나'.repeat(5000)}\n회신: '/Users/a/.claude/scripts/tfx-peer' send`
   const result = await $.session.receive({ origin: { kind: 'peer' }, text })
   expect(result.text).toBe(text)
   expect(f.toasts).toHaveLength(1)
   expect(f.toasts[0]).toContain(`피어 메시지 ${text.length}자`)
+})
+
+test('저장 디렉터리 권한을 맞추지 못하면 원문을 저장하지 않고 그대로 전달한다', async ($, on) => {
+  const f = fixture(on, { installExit: 1 })
+  on('session.receive', (_, e) => ({ text: e.text }))
+  const text = '나'.repeat(5000)
+  const result = await $.session.receive({ origin: { kind: 'peer' }, text })
+  expect(result.text).toBe(text)
+  expect(f.saved).toEqual([])
+  expect(f.toasts).toHaveLength(1)
 })
 
 test('버전 문자열은 경로로 보지 않고 경로 끝의 조사와 문장부호는 뗀다', () => {

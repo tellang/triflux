@@ -77,10 +77,13 @@ async function saveAndShorten($: EngineInterface, source: string, long: LongRepo
     const base = await stateDir($)
     if (!base) throw new Error('상태 디렉터리를 정할 수 없다')
     const dir = `${base}/reports`
-    // fs.write 는 권한을 정하지 못한다. install 은 이미 있는 디렉터리도 700 으로 맞추고, 없는 Windows 에서는 fs.write 가 디렉터리를 만든다.
-    await $.process.run(['install', '-d', '-m', '700', dir], { stdin: '', timeoutMs: 2_000 }).catch(() => undefined)
+    // fs.write 는 권한을 정하지 못한다. install 은 이미 있는 디렉터리도 700 으로 맞춘다. Windows 에는 없어 사용자 프로필의 권한을 따른다.
+    if ((await $.env.get('OS')) !== 'Windows_NT') {
+      const { exitCode } = await $.process.run(['install', '-d', '-m', '700', dir], { stdin: '', timeoutMs: 2_000 })
+      if (exitCode !== 0) throw new Error('보고 디렉터리 권한을 정할 수 없다')
+    }
     const stamp = new Date(await $.clock.now()).toISOString().replace(/[:.]/g, '-')
-    const path = `${dir}/${stamp}-${crypto.randomUUID().slice(0, 8)}.md`
+    const path = `${dir}/${stamp}-${crypto.randomUUID()}.md`
     await $.fs.write(path, long.whole)
     return shortened(long, path)
   } catch {
