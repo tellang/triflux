@@ -206,7 +206,7 @@ function buildRouteBackedHeadlessCommand(
   const lifecycleEnv = [
     "TFX_HARD_CEILING_SEC",
     "TFX_STALL_THRESHOLD",
-    "TFX_STALL_INTERVENTION_SEC",
+    "TFX_STALL_KILL",
   ]
     .filter((key) => process.env[key])
     .map((key) => `${key}=${shellQuote(process.env[key])} `)

@@ -71,6 +71,31 @@ describe("headless route script resolution", () => {
   });
 });
 
+describe("headless 멈춤 처리 환경 전달", () => {
+  it("TFX_STALL_KILL 을 route 셸에 전달한다", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-headless-stall-env-"));
+    const saved = process.env.TFX_STALL_KILL;
+    t.after(() => {
+      if (saved === undefined) delete process.env.TFX_STALL_KILL;
+      else process.env.TFX_STALL_KILL = saved;
+      rmSync(dir, { recursive: true, force: true });
+    });
+    process.env.TFX_STALL_KILL = "classify";
+    const routeScript = join(dir, "tfx-route.sh");
+    const resultFile = join(dir, "result.txt");
+    writeFileSync(routeScript, 'printf "%s" "${TFX_STALL_KILL-unset}"\n');
+    const command = buildHeadlessCommand("codex", "test prompt", resultFile, {
+      handoff: false,
+      routeScript,
+    });
+    // 이미 떠 있는 tmux 서버의 pane 은 호출자 환경을 상속하지 않는다.
+    const env = { ...process.env };
+    delete env.TFX_STALL_KILL;
+    execFileSync("bash", ["-c", command], { env, stdio: "pipe" });
+    assert.equal(readFileSync(resultFile, "utf8"), "classify");
+  });
+});
+
 describe("headless hook trust 환경 전달", () => {
   for (const cli of ["codex", "antigravity", "code-reviewer"]) {
     for (const value of ["0", undefined, "not'zero", ""]) {
