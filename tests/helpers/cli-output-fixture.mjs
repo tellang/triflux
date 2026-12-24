@@ -17,7 +17,7 @@ export function cliFixture(t) {
   for (const dir of [home, pkg, temp, bin])
     fs.mkdirSync(dir, { recursive: true });
   const assets =
-    "bin scripts hub hud hooks config skills adapters .claude/rules package.json".split(
+    "bin scripts hub hud hooks skills adapters .claude/rules package.json".split(
       " ",
     );
   for (const path of assets)

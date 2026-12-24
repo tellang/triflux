@@ -6,7 +6,6 @@ paths:
   - "bin/**/*"
   - "hooks/**/*"
   - "hud/**/*"
-  - "config/**/*"
   - "skills/**/*"
   - "adapters/**/*"
   - "package.json"
@@ -82,7 +81,6 @@ triflux 는 root 와 `packages/{core,remote,triflux}/` 3개 published 레이어�
 - `scripts/release/*`, `scripts/__tests__/*` → `packages/triflux/scripts/`. `scripts/__tests__` 는 files 의 `!scripts/__tests__` 로 게시본에서 뺀다
 - `bin/*` → `packages/triflux/bin/`
 - `hooks/*`, `hud/*` → `packages/triflux/{hooks,hud}/` + `packages/core/{hooks,hud}/` (core 도 `package.json` files 에 `hooks`, `hud` 포함하므로 byte-identical cp 2곳)
-- `config/*` → `packages/triflux/config/` (core·remote 는 config 미러 안 함)
 
 **mirror 제외**:
 - `tests/` (root + `packages/{core,remote}/tests/`): npm files 에 없음. 만약 packages 쪽에 untracked tests 디렉토리가 만들어졌으면 그건 잘못된 mirror 시도다.
@@ -109,7 +107,7 @@ shard 가 `references/{codex,gemini}-snapshots/` 같은 경로에 100MB+ binary 
 
 | 단계 | 명령 | 기대 결과 |
 |------|------|----------|
-| 1 | `git diff --name-only origin/main..HEAD \| grep -E '^(hub/|scripts/lib/|scripts/__tests__/|scripts/release/|bin/|hooks/|hud/|config/)'` | mirror 가 필요한 root 변경 목록 |
+| 1 | `git diff --name-only origin/main..HEAD \| grep -E '^(hub/|scripts/lib/|scripts/__tests__/|scripts/release/|bin/|hooks/|hud/)'` | mirror 가 필요한 root 변경 목록 |
 | 2 | 위 목록의 각 파일이 packages/triflux 에 byte-identical 로 존재하는지 `diff -q` | exit 0 |
 | 3 | hub/lib, scripts/lib, hooks, hud 변경분이 packages/core 에 cp 됐는지 `diff -q` | exit 0 |
 | 4 | packages/remote/hub/team/ 가 변경됐다면 `grep "@triflux/core/" packages/remote/hub/team/*.mjs` | import 경로 살아있음 |

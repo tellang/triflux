@@ -45,7 +45,6 @@ import {
   resolveMachineProfilePath,
   resolveTrifluxHome,
 } from "./lib/machine-profile.mjs";
-import { pinRegistryMcpPackages } from "./lib/mcp-package-pin.mjs";
 import { CODEX_FAMILY_PROFILES } from "./lib/model-family-resolver.mjs";
 import { offerPeerPermission } from "./lib/native-peer-permissions.mjs";
 import { parseFrontmatter } from "./lib/skill-template.mjs";
@@ -2486,13 +2485,6 @@ async function runDeferredWithIo(stdinData, io) {
   for (const warning of machineProfileResult.warnings)
     io.warn("machine-profile", warning);
   if (machineProfileOnly) return io.result(0);
-
-  const mcpPins = pinRegistryMcpPackages({
-    home: _TFX_HOME,
-  });
-  for (const warning of mcpPins.warnings) io.warn("mcp-pins", warning);
-  if (mcpPins.pinned)
-    io.step(`MCP 패키지 고정 버전 반영: ${mcpPins.pinned}개 항목`);
 
   const pkgVersion = getPackageVersion();
   const marker = readMarker();

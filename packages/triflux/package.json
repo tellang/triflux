@@ -23,7 +23,6 @@
   "files": [
     "adapters",
     "bin",
-    "config",
     ".claude/rules/tfx-routing.md",
     ".claude/rules/tfx-psmux.md",
     "skills",

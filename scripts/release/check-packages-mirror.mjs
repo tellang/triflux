@@ -17,7 +17,6 @@ const DEFAULT_REPO_ROOT = join(SCRIPT_DIR, "..", "..");
 const MIRROR_TOPS = [
   "adapters",
   "bin",
-  "config",
   "hooks",
   "hub",
   "hud",

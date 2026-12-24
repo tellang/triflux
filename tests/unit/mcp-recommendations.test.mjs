@@ -340,7 +340,7 @@ test("Only Claude direct prepares in parent; route-backed workers never double-q
   const prompt = readFileSync(file, "utf8");
   assert.match(prompt, /원 작업/);
   assert.match(prompt, /"applied":false/);
-  assert.match(prompt, /mcp-server-catalog|mcp-registry/);
+  assert.match(prompt, /mcp-server-catalog/);
   assert.equal(prompt.split("[MCP recommendation]").length, 2);
   assert.doesNotMatch(command, /mcp add|mcp enable/);
 });

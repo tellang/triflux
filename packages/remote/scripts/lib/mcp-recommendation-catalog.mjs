@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { sanitizeJevInput } from "@triflux/core/hub/lib/jev-addon.mjs";
 import {
   MCP_SERVER_DOMAIN_TAGS,
@@ -21,12 +20,28 @@ import {
 
 const REGISTRY = "https://registry.modelcontextprotocol.io/v0.1/servers";
 const TTL_MS = 24 * 60 * 60 * 1000;
-const LOCAL_DESCRIPTIONS = {
-  context7: "Library documentation and code examples",
-  "brave-search": "Web and news search",
-  exa: "Semantic web and code search",
-  playwright: "Browser automation, screenshots and end-to-end testing",
-  "sequential-thinking": "Structured reasoning and planning",
+// 설명의 낱말은 후보 검색 순위에, 주소와 패키지 이름은 등록된 서버와 같은지 확인하는 데 쓴다.
+const LOCAL_SERVERS = {
+  context7: {
+    description: "Upstash Context7: 라이브러리 문서/코드 컨텍스트 (HTTP MCP)",
+    transports: ["http"],
+    url: "https://mcp.context7.com/mcp",
+  },
+  "brave-search": {
+    description: "Brave Search MCP: 직접 stdio 연결",
+    transports: ["stdio"],
+    requirements: ["BRAVE_API_KEY"],
+    packages: ["npm:@brave/brave-search-mcp-server"],
+  },
+  exa: {
+    description: "Exa neural/semantic web search: 학술/기술 깊이",
+    transports: ["http"],
+    url: "https://mcp.exa.ai/mcp",
+  },
+  playwright: {
+    description: "Browser automation, screenshots and end-to-end testing",
+  },
+  "sequential-thinking": { description: "Structured reasoning and planning" },
 };
 
 // 인증 쿼리와 헤더는 보관하지 않는다. URL 비교에는 되돌릴 수 없는 식별값만 쓴다.
@@ -57,55 +72,30 @@ export function mcpCatalogPath({
   );
 }
 
-function localEntries(options) {
-  const registryFile =
-    options.registryFile ||
-    (options.env || process.env).TFX_MCP_REGISTRY_PATH ||
-    fileURLToPath(new URL("../../config/mcp-registry.json", import.meta.url));
-  let servers = {};
-  try {
-    servers = JSON.parse(readFileSync(registryFile, "utf8")).servers || {};
-  } catch {
-    /* 내장 후보를 유지한다. */
-  }
-  return uniqueStrings([
-    ...Object.keys(MCP_SERVER_TOOL_CATALOG),
-    ...Object.keys(servers),
-  ]).map((name) => {
-    const entry = servers[name] || {};
-    const packages = (Array.isArray(entry.args) ? entry.args : [])
-      .filter(
-        (arg) =>
-          typeof arg === "string" && arg.startsWith("@") && !arg.includes(" "),
-      )
-      .map((arg) => `npm:${arg.replace(/@[^/@]+$/, "")}`);
+function localEntries() {
+  return Object.keys(MCP_SERVER_TOOL_CATALOG).map((name) => {
+    const entry = LOCAL_SERVERS[name] || {};
     return {
       id: `local:${name}`,
       sourceId: "local",
       serverId: name,
       name,
       description: sanitizeJevInput(
-        entry.description ||
-          LOCAL_DESCRIPTIONS[name] ||
-          "Configured local MCP server metadata",
+        entry.description || "Configured local MCP server metadata",
       ),
       version: "local",
       source: {
         id: "local",
-        url: servers[name]
-          ? pathToFileURL(registryFile).href
-          : new URL("./mcp-server-catalog.mjs", import.meta.url).href,
+        url: new URL("./mcp-server-catalog.mjs", import.meta.url).href,
       },
       collectedAt: null,
-      transports: entry.transport ? [entry.transport] : [],
-      requirements: uniqueStrings(Object.keys(entry.env || {})),
-      targets: Array.isArray(entry.targets)
-        ? entry.targets.map((cli) => (cli === "antigravity" ? "agy" : cli))
-        : ["claude", "codex", "agy"],
+      transports: entry.transports || [],
+      requirements: entry.requirements || [],
+      targets: ["claude", "codex", "agy"],
       tags: [...(MCP_SERVER_DOMAIN_TAGS[name] || [])],
       identity: {
         endpoints: [mcpEndpointId(entry.url)].filter(Boolean),
-        packages,
+        packages: entry.packages || [],
       },
     };
   });
@@ -248,7 +238,7 @@ export function readMcpCatalog(options = {}) {
     status,
     collectedAt: cache?.collectedAt || null,
     watermark: cache?.watermark || null,
-    entries: [...localEntries(options), ...(cache?.entries || [])],
+    entries: [...localEntries(), ...(cache?.entries || [])],
     diagnostics,
   };
 }

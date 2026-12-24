@@ -57,7 +57,6 @@ import {
   inspectAgyPeerWakePatch,
   inspectMacTimeoutDependency,
 } from "../scripts/lib/doctor-env-checks.mjs";
-import { pinRegistryMcpPackages } from "../scripts/lib/mcp-package-pin.mjs";
 import {
   formatPsmuxInstallGuidance,
   formatPsmuxUpdateGuidance,
@@ -1520,10 +1519,6 @@ async function cmdSetup(options = {}) {
         });
       }
     }
-    const mcpPins = pinRegistryMcpPackages();
-    mcpPins.warnings.forEach(warning("mcp-pins"));
-    if (mcpPins.pinned)
-      addStep(report, `MCP 패키지 고정 버전 반영: ${mcpPins.pinned}개 항목`);
     if (fromUpdate) refreshSetupCaches(report);
 
     for (const { src, dst, label } of SYNC_MAP) {

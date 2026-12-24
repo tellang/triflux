@@ -71,7 +71,7 @@ test("Claude direct backend receives recommendation on stdin with the original t
   assert.match(content, /원 작업/);
   assert.match(content, /"status":"recommended"/);
   assert.match(content, /"applied":false/);
-  assert.match(content, /mcp-registry|mcp-server-catalog/);
+  assert.match(content, /mcp-server-catalog/);
   assert.match(content, /리드에게 보고한다/);
   assert.match(
     content,
