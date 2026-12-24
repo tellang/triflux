@@ -625,8 +625,8 @@ function agyStepText(payload, stepType) {
 // 끝난 것으로 본다. 8(진행 중)과 2 는 아직 끝나지 않았다.
 const AGY_SETTLED_STEP_STATUSES = new Set([3, 6, 7]);
 
-function agyWaitVerdict(steps, requestId, visible) {
-  const request = steps.findLastIndex(
+function agyRequestIndex(steps, requestId) {
+  return steps.findLastIndex(
     (step) =>
       step.step_type === 14 &&
       (!requestId ||
@@ -634,6 +634,10 @@ function agyWaitVerdict(steps, requestId, visible) {
           `[tfx-live req=${requestId}]`,
         )),
   );
+}
+
+function agyWaitVerdict(steps, requestId, visible) {
+  const request = agyRequestIndex(steps, requestId);
   if (request < 0)
     return {
       status: isAgyQueuedCapture(visible) ? "queued" : "submitted",
@@ -698,11 +702,16 @@ async function waitAgy({
   const deadline = Date.now() + timeoutMs;
   try {
     const query = db.prepare(
-      "SELECT idx, step_type, status, step_payload FROM steps ORDER BY idx",
+      "SELECT idx, step_type, status, step_payload FROM steps WHERE idx >= ? ORDER BY idx",
     );
+    let requestStart = 0;
     for (;;) {
       const visible = await captureVisible(null, session);
-      const verdict = agyWaitVerdict(query.all(), requestId, visible);
+      const steps = query.all(requestStart);
+      // 요청을 찾은 뒤에는 앞선 대화의 본문을 다시 읽지 않는다.
+      requestStart =
+        steps[agyRequestIndex(steps, requestId)]?.idx ?? requestStart;
+      const verdict = agyWaitVerdict(steps, requestId, visible);
       const settled = verdict.done || verdict.status === "failed";
       const timedOut = !settled && Date.now() >= deadline;
       const result = {
@@ -1057,7 +1066,8 @@ async function inspectCodexTmuxPane(pane, deps = {}) {
   if (isCodexTmuxPane(pane.currentCommand, pane.startCommand))
     return { isCodex: true };
   if (!pane.panePid && !pane.paneTty) return { isCodex: false };
-  const args = ["-ax", "-o", "pid=,ppid=,tty=,args="];
+  // paneCliProcess 와 같은 인자를 써야 피어 탐색이 ps 결과 하나를 나눠 쓴다.
+  const args = ["-eo", "pid=,ppid=,stat=,tty=,args="];
   const command = pane.remote ? "ssh" : "ps";
   const commandArgs = pane.remote
     ? [
@@ -1082,7 +1092,7 @@ async function inspectCodexTmuxPane(pane, deps = {}) {
   const processes = String(stdout)
     .split(/\r?\n/)
     .flatMap((line) => {
-      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+      const match = line.match(/^\s*(\d+)\s+(\d+)\s+\S+\s+(\S+)\s+(.*)$/);
       return match
         ? [{ pid: match[1], ppid: match[2], tty: match[3], command: match[4] }]
         : [];
@@ -5738,7 +5748,9 @@ async function discoverPeerTargets({
     (deps.discoverCodexTmuxSessions ? null : codexThreadNames);
 
   const candidates = [];
-  const discover = (cli, run) => (clis.includes(cli) ? run({ cwd }) : null);
+  const psExec = sharedExec(deps.psExec);
+  const discover = (cli, run) =>
+    clis.includes(cli) ? run({ cwd }, { psExec }) : null;
   const [claudeResult, codexResult, agyResult] = await Promise.all([
     discover("claude", discoverClaude),
     discover("codex", discoverCodex),
