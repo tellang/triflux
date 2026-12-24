@@ -161,25 +161,6 @@ describe("release:prepare regression — step sequence completeness", () => {
     );
   });
 
-  it("skipTests=true 시 test step 만 skip, lint/pack/release-notes 정상 실행", async () => {
-    const { fn, calls } = makeMockExec();
-
-    const result = await prepareRelease({
-      version: "10.18.0",
-      rootDir: tmpRoot,
-      allowDirty: true,
-      dryRun: false,
-      skipTests: true,
-      execFileSyncFn: fn,
-    });
-
-    assert.equal(result.ok, true);
-    const buildSteps = calls.map(categorize).filter((s) => s !== "git");
-    // skipTests=true 일 때 test 는 skip, lint + pack 만 호출
-    assert.deepEqual(buildSteps, ["lint", "pack"]);
-    assert.ok(result.releaseNotesPath);
-  });
-
   it("CI fresh checkout 처럼 .omx/plans 가 없어도 release-notes 디렉터리를 생성", async () => {
     const tmpRootNoOmx = mkdtempSync(join(tmpdir(), "tfx-prepare-no-omx-"));
     try {

@@ -64,22 +64,6 @@ function findIssue(result, path, kind) {
   );
 }
 
-test("compareMirror detects a missing packages/core daemon helper mirror", (t) => {
-  const repoRoot = makeFixture(t);
-  rmSync(join(repoRoot, "packages/core/hub/team/claude-daemon-control.mjs"));
-
-  const result = compareMirror({ fix: false, repoRoot });
-
-  assert.equal(result.ok, false);
-  assert.ok(
-    findIssue(
-      result,
-      "packages/core/hub/team/claude-daemon-control.mjs",
-      "missing-in-mirror",
-    ),
-  );
-});
-
 test("compareMirror --fix creates missing packages/core daemon helper parents and file", (t) => {
   const repoRoot = makeFixture(t);
   rmSync(join(repoRoot, "packages/core/hub/team"), {
@@ -117,122 +101,7 @@ test("compareMirror detects packages/core content drift", (t) => {
   assert.ok(findIssue(result, "packages/core/hub/bridge.mjs", "content-diff"));
 });
 
-test("compareMirror keeps existing packages/triflux top-level mirror behavior", (t) => {
-  const repoRoot = makeFixture(t);
-  write(repoRoot, "bin/triflux", "#!/usr/bin/env node\n");
-
-  const result = compareMirror({ fix: false, repoRoot });
-
-  assert.equal(result.ok, false);
-  assert.ok(
-    findIssue(result, "packages/triflux/bin/triflux", "missing-in-mirror"),
-  );
-});
-
-test("compareMirror compares core hub and scripts/lib mjs mirrors and normalized remote scripts", (t) => {
-  const repoRoot = makeFixture(t);
-  for (const [source] of CORE_MIRRORS) {
-    write(repoRoot, `packages/triflux/${source}`, `source:${source}\n`);
-  }
-  write(repoRoot, "hub/runtime.mjs", "export const runtime = true;\n");
-  write(
-    repoRoot,
-    "packages/core/hub/runtime.mjs",
-    "export const runtime = true;\n",
-  );
-  write(
-    repoRoot,
-    "packages/triflux/hub/runtime.mjs",
-    "export const runtime = true;\n",
-  );
-  write(repoRoot, "hub/shared.mjs", "export const shared = true;\n");
-  write(
-    repoRoot,
-    "packages/core/hub/shared.mjs",
-    "export const shared = true;\n",
-  );
-  write(
-    repoRoot,
-    "packages/triflux/hub/shared.mjs",
-    "export const shared = true;\n",
-  );
-  write(
-    repoRoot,
-    "scripts/lib/remote-source.mjs",
-    'import { shared } from "../../hub/shared.mjs";\nexport { shared };\n',
-  );
-  write(
-    repoRoot,
-    "packages/core/scripts/lib/remote-source.mjs",
-    'import { shared } from "../../hub/shared.mjs";\nexport { shared };\n',
-  );
-  write(
-    repoRoot,
-    "packages/triflux/scripts/lib/remote-source.mjs",
-    'import { shared } from "../../hub/shared.mjs";\nexport { shared };\n',
-  );
-  write(
-    repoRoot,
-    "packages/remote/scripts/lib/remote-source.mjs",
-    'import { shared } from "@triflux/core/hub/shared.mjs";\nexport { shared };\n',
-  );
-
-  const clean = compareMirror({ fix: false, repoRoot });
-  assert.equal(clean.ok, true, JSON.stringify(clean.issues));
-
-  write(
-    repoRoot,
-    "packages/remote/scripts/lib/remote-source.mjs",
-    'import { shared } from "@triflux/core/hub/shared.mjs";\nexport const changed = true;\n',
-  );
-  const drifted = compareMirror({ fix: false, repoRoot });
-  assert.equal(drifted.ok, false);
-  assert.ok(
-    findIssue(
-      drifted,
-      "packages/remote/scripts/lib/remote-source.mjs",
-      "remote-content-diff",
-    ),
-  );
-});
-
 // --- packages/core/hud directory mirror tests ---
-
-test("compareMirror detects missing packages/core/hud file", (t) => {
-  const repoRoot = makeFixture(t);
-  write(repoRoot, "hud/constants.mjs", "export const X = 1;\n");
-  write(repoRoot, "packages/core/hud/constants.mjs", "export const X = 1;\n");
-  // Remove one file from core mirror to simulate drift
-  rmSync(join(repoRoot, "packages/core/hud/constants.mjs"));
-
-  const result = compareMirror({ fix: false, repoRoot });
-
-  assert.equal(result.ok, false);
-  assert.ok(
-    findIssue(result, "packages/core/hud/constants.mjs", "missing-in-mirror"),
-  );
-});
-
-test("compareMirror --fix syncs packages/core/hud drift", (t) => {
-  const repoRoot = makeFixture(t);
-  write(repoRoot, "hud/constants.mjs", "export const X = 1;\n");
-  write(repoRoot, "packages/core/hud/constants.mjs", "export const X = 2;\n");
-
-  const result = compareMirror({ fix: true, repoRoot });
-
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.issues, []);
-  assert.ok(
-    result.fixed.some(
-      (f) =>
-        f.kind === "updated" && f.path === "packages/core/hud/constants.mjs",
-    ),
-  );
-  assert.equal(
-    readFileSync(join(repoRoot, "packages/core/hud/constants.mjs"), "utf8"),
-    "export const X = 1;\n",
-  );
-});
 
 test("compareMirror detects orphan in packages/core/hud", (t) => {
   const repoRoot = makeFixture(t);

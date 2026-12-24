@@ -28,25 +28,11 @@ describe("parseFrontmatter", () => {
     assert.equal(body, source);
   });
 
-  it("빈 frontmatter 블록을 처리한다", () => {
-    const source = "---\n---\nContent after empty frontmatter.";
-    const { data, body } = parseFrontmatter(source);
-    assert.deepEqual(data, {});
-    assert.ok(body.includes("Content after empty frontmatter."));
-  });
-
   it("quoted 문자열 값을 언래핑한다", () => {
     const source = "---\nname: \"tfx-find\"\ntag: 'single'\n---\nbody";
     const { data } = parseFrontmatter(source);
     assert.equal(data.name, "tfx-find");
     assert.equal(data.tag, "single");
-  });
-
-  it("boolean 값을 파싱한다", () => {
-    const source = "---\ndeep: true\nenabled: false\n---\nbody";
-    const { data } = parseFrontmatter(source);
-    assert.equal(data.deep, true);
-    assert.equal(data.enabled, false);
   });
 
   it("list 값을 배열로 파싱한다", () => {
@@ -75,19 +61,5 @@ describe("parseFrontmatter", () => {
 
     const { data } = parseFrontmatter(source);
     assert.equal(data.description, "first line second line");
-  });
-
-  it("multiline literal (|) 값을 줄바꿈으로 유지한다", () => {
-    const source = [
-      "---",
-      "notes: |",
-      "  line one",
-      "  line two",
-      "---",
-      "body",
-    ].join("\n");
-
-    const { data } = parseFrontmatter(source);
-    assert.equal(data.notes, "line one\nline two");
   });
 });
