@@ -24,7 +24,7 @@ describe("ClaudeWorker", { timeout: 15000 }, () => {
     }
   });
 
-  it("여러 turn을 같은 세션으로 처리하고 history를 유지해야 한다", async () => {
+  it("여러 turn을 같은 세션으로 처리해야 한다", async () => {
     const worker = new ClaudeWorker({
       command: process.execPath,
       commandArgs: [CLAUDE_FIXTURE],
@@ -38,7 +38,6 @@ describe("ClaudeWorker", { timeout: 15000 }, () => {
     assert.equal(first.sessionId, "11111111-1111-1111-1111-111111111111");
     assert.equal(second.sessionId, first.sessionId);
     assert.match(second.response, /claude:second turn/);
-    assert.equal(worker.history.length, 4);
     await worker.stop();
   });
 

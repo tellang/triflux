@@ -32,8 +32,7 @@ function buildClaudeArgs(worker, options) {
   // Claude Code 2.1.296 은 --print 와 stream-json 출력을 함께 쓰면 --verbose 를 요구한다.
   args.push("--verbose");
 
-  if (options.includePartialMessages) args.push("--include-partial-messages");
-  if (options.replayUserMessages) args.push("--replay-user-messages");
+  args.push("--replay-user-messages");
   if (options.model) args.push("--model", options.model);
   if (options.effort) args.push("--effort", options.effort);
   if (options.allowDangerouslySkipPermissions)
@@ -58,8 +57,6 @@ function buildClaudeArgs(worker, options) {
  * Claude stream-json 세션 워커
  */
 export class ClaudeWorker {
-  type = "claude";
-
   constructor(options = {}) {
     this.command = options.command || "claude";
     this.commandArgs = toStringList(options.commandArgs || options.args);
@@ -70,8 +67,6 @@ export class ClaudeWorker {
     this.permissionMode = options.permissionMode || null;
     this.allowDangerouslySkipPermissions =
       options.allowDangerouslySkipPermissions === true;
-    this.includePartialMessages = options.includePartialMessages === true;
-    this.replayUserMessages = options.replayUserMessages !== false;
     this.mcpConfig = toStringList(options.mcpConfig);
     this.extraArgs = toStringList(options.extraArgs);
     this.timeoutMs =
@@ -82,36 +77,15 @@ export class ClaudeWorker {
       Number(options.killGraceMs) > 0
         ? Number(options.killGraceMs)
         : DEFAULT_KILL_GRACE_MS;
-    this.onEvent =
-      typeof options.onEvent === "function" ? options.onEvent : null;
-    this.controlRequestHandler =
-      typeof options.controlRequestHandler === "function"
-        ? options.controlRequestHandler
-        : null;
 
-    this.state = "idle";
     this.child = null;
     this.stdoutReader = null;
     this.stderrReader = null;
     this.pendingTurn = null;
-    this.history = [];
-    this.events = [];
     this.stderrLines = [];
     this.sessionId = null;
     this.resumeSessionId = null;
-    this.lastTurn = null;
     this._closePromise = null;
-  }
-
-  getStatus() {
-    return {
-      type: "claude",
-      state: this.state,
-      pid: this.child?.pid || null,
-      session_id: this.sessionId,
-      history_length: this.history.length,
-      last_turn_at_ms: this.lastTurn?.finishedAtMs || null,
-    };
   }
 
   _writeFrame(frame) {
@@ -127,33 +101,23 @@ export class ClaudeWorker {
     terminateChild(child, this.killGraceMs);
   }
 
-  async _handleControlRequest(event) {
-    let responseFrame = null;
+  _handleControlRequest(event) {
+    const requestId = event.request_id || event.requestId;
+    if (!requestId) return;
 
-    if (this.controlRequestHandler) {
-      responseFrame = await this.controlRequestHandler(event, { worker: this });
-    } else {
-      const requestId = event.request_id || event.requestId;
-      if (!requestId) return;
+    const successPayload =
+      event.subtype === "can_use_tool"
+        ? { decision: "allow", allowed: true }
+        : { acknowledged: true, subtype: event.subtype || "unknown" };
 
-      const successPayload =
-        event.subtype === "can_use_tool"
-          ? { decision: "allow", allowed: true }
-          : { acknowledged: true, subtype: event.subtype || "unknown" };
-
-      responseFrame = {
-        type: "control_response",
-        response: {
-          request_id: requestId,
-          subtype: "success",
-          response: successPayload,
-        },
-      };
-    }
-
-    if (responseFrame) {
-      this._writeFrame(responseFrame);
-    }
+    this._writeFrame({
+      type: "control_response",
+      response: {
+        request_id: requestId,
+        subtype: "success",
+        response: successPayload,
+      },
+    });
   }
 
   _finalizePendingTurn(turn, event) {
@@ -167,29 +131,7 @@ export class ClaudeWorker {
     const response =
       extractText(event) || turn.assistantTexts.join("\n").trim();
 
-    if (response) {
-      this.history.push({
-        role: "assistant",
-        content: response,
-        at_ms: Date.now(),
-      });
-    }
-
-    const result = {
-      type: "claude",
-      sessionId: this.sessionId,
-      response,
-      assistantEvents: turn.assistantEvents,
-      resultEvent: event,
-      stderr: this.stderrLines.join("\n").trim(),
-      history: [...this.history],
-      startedAtMs: turn.startedAtMs,
-      finishedAtMs: Date.now(),
-      durationMs: Date.now() - turn.startedAtMs,
-    };
-
-    this.lastTurn = result;
-    turn.resolve(result);
+    turn.resolve({ sessionId: this.sessionId, response });
   }
 
   _rejectPendingTurn(error) {
@@ -206,21 +148,14 @@ export class ClaudeWorker {
     const event = safeJsonParse(line);
     if (!event) return;
 
-    this.events.push(event);
     const sessionId = findSessionId(event);
     if (sessionId) {
       this.sessionId = sessionId;
       this.resumeSessionId = sessionId;
     }
 
-    if (this.onEvent) {
-      try {
-        this.onEvent(event);
-      } catch {}
-    }
-
     if (event.type === "control_request") {
-      void this._handleControlRequest(event);
+      this._handleControlRequest(event);
       return;
     }
 
@@ -228,7 +163,6 @@ export class ClaudeWorker {
       const text = extractText(event);
       if (this.pendingTurn && text) {
         this.pendingTurn.assistantTexts.push(text);
-        this.pendingTurn.assistantEvents.push(event);
       }
       return;
     }
@@ -239,17 +173,13 @@ export class ClaudeWorker {
   }
 
   async start() {
-    if (this.child && this.child.exitCode === null) {
-      return this.getStatus();
-    }
+    if (this.child && this.child.exitCode === null) return;
 
     const args = buildClaudeArgs(this, {
       model: this.model,
       effort: this.effort,
       permissionMode: this.permissionMode,
       allowDangerouslySkipPermissions: this.allowDangerouslySkipPermissions,
-      includePartialMessages: this.includePartialMessages,
-      replayUserMessages: this.replayUserMessages,
       mcpConfig: this.mcpConfig,
       extraArgs: this.extraArgs,
     });
@@ -262,7 +192,6 @@ export class ClaudeWorker {
     });
 
     this.child = child;
-    this.state = "ready";
     this.stderrLines = [];
     this.stdoutReader = readline.createInterface({
       input: child.stdout,
@@ -293,7 +222,6 @@ export class ClaudeWorker {
               });
 
         this.child = null;
-        this.state = "idle";
         try {
           this.stdoutReader?.close();
         } catch {}
@@ -306,15 +234,10 @@ export class ClaudeWorker {
         resolve({ code, signal });
       });
     });
-
-    return this.getStatus();
   }
 
   async stop() {
-    if (!this.child) {
-      this.state = "stopped";
-      return this.getStatus();
-    }
+    if (!this.child) return;
 
     const child = this.child;
     this._terminateChild(child);
@@ -324,8 +247,6 @@ export class ClaudeWorker {
     ]);
 
     this.child = null;
-    this.state = "stopped";
-    return this.getStatus();
   }
 
   async run(prompt, options = {}) {
@@ -342,13 +263,6 @@ export class ClaudeWorker {
         ? Number(options.timeoutMs)
         : this.timeoutMs;
     const userText = String(prompt ?? "");
-    const startedAtMs = Date.now();
-
-    this.history.push({
-      role: "user",
-      content: userText,
-      at_ms: startedAtMs,
-    });
 
     const turnPromise = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -365,9 +279,7 @@ export class ClaudeWorker {
       timeout.unref?.();
 
       this.pendingTurn = {
-        startedAtMs,
         assistantTexts: [],
-        assistantEvents: [],
         timeout,
         resolve,
         reject,
@@ -375,7 +287,6 @@ export class ClaudeWorker {
       };
     });
 
-    this.state = "running";
     this._writeFrame({
       type: "user",
       message: {
@@ -384,12 +295,6 @@ export class ClaudeWorker {
       },
     });
 
-    try {
-      return await turnPromise;
-    } finally {
-      if (this.child) {
-        this.state = "ready";
-      }
-    }
+    return turnPromise;
   }
 }
