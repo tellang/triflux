@@ -42,6 +42,13 @@ async function liveTmuxSessionForPane($: EngineInterface, paneId: string): Promi
   }
 }
 
+export async function stateDir($: EngineInterface) {
+  const xdgState = await $.env.get('XDG_STATE_HOME')
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
+  const base = xdgState || (home ? `${home}/.local/state` : '')
+  return base ? `${base}/triflux` : ''
+}
+
 async function adoptPaneLeadMarker($: EngineInterface, monitor: Monitor, lead: Holder) {
   try {
     const paneId = await $.env.get('TMUX_PANE')
@@ -51,15 +58,13 @@ async function adoptPaneLeadMarker($: EngineInterface, monitor: Monitor, lead: H
     }
     const sessionId = await $.session.id()
     if (await $.store.get(leadKey(sessionId))) return
-    const xdgState = await $.env.get('XDG_STATE_HOME')
-    const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))
-    const stateBase = xdgState || (home ? `${home}/.local/state` : '')
-    if (!stateBase) return
-    const dir = `${stateBase}/triflux/lead-roles`
+    const base = await stateDir($)
+    if (!base) return
+    const dir = `${base}/lead-roles`
     const entries = await $.fs.list(dir)
     let liveSession: string | null | undefined
     for (const entry of entries) {
-      if (entry.type !== 'file' || !entry.name.endsWith('.json')) continue
+      if (entry.kind !== 'file' || !entry.name.endsWith('.json')) continue
       try {
         const raw = JSON.parse(await $.fs.read(`${dir}/${entry.name}`)) as {
           session?: string | null

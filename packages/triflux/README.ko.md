@@ -100,15 +100,15 @@ claude plugin install triflux-mods@triflux
 
 | 역할 | 1순위 | 2순위 | 3순위 |
 | --- | --- | --- | --- |
-| 구현, 테스트, 검증 | Codex `sol` high | agy `hydrogen` | Claude `sonnet` |
-| 빌드 수정, 정리 | Codex `sol` medium | agy `hydrogen` low | Claude `sonnet` low |
+| 구현, 테스트, 검증 | Codex `sol` high | agy `helium` | Claude `sonnet` |
+| 빌드 수정, 정리 | Codex `sol` medium | agy `helium` low | Claude `sonnet` low |
 | 설계, 계획, 비평, 디버깅 | Claude `opus` high | Codex `astra` xhigh | agy `carbon` high |
 | 심층 실행 | Claude `opus` high | Codex `astra` ultra(워커 안에서는 max) | agy `carbon` high |
-| 코드 리뷰(작성자 Codex) | Claude `opus` high | agy `hydrogen` high | 같은 벤더의 새 세션 |
+| 코드 리뷰(작성자 Codex) | Claude `opus` high | agy `helium` high | 같은 벤더의 새 세션 |
 | 보안 리뷰 | Claude `fable` high | Codex `astra` xhigh | agy `carbon` high |
-| 문서 작성, 조사 | agy `hydrogen` medium | Claude `opus` | Codex `terra` high |
-| 디자인 | Claude `opus` high | agy `hydrogen` high | Codex `sol` high |
-| 탐색 | Claude `haiku` low | Codex `luna` low | agy `hydrogen` low |
+| 문서 작성, 조사 | agy `helium` medium | Claude `opus` | Codex `terra` high |
+| 디자인 | Claude `opus` high | agy `helium` high | Codex `sol` high |
+| 탐색 | Claude `haiku` low | Codex `luna` low | agy `helium` low |
 
 - 코드 리뷰는 작성 벤더를 후보에서 제외한다. 작성 벤더는 `TFX_REVIEW_AUTHOR`로 정하고 기본값은 Codex다. 작성자가 Claude면 1순위는 Codex `sol` high다.
 - `TFX_DISABLE_CODEX`, `TFX_DISABLE_ANTIGRAVITY`, `TFX_DISABLE_CLAUDE`로 끈 벤더, 설치되지 않은 벤더, 사용량 100% 이상이거나 쿨다운 중인 벤더는 후보에서 제외한다.
@@ -120,7 +120,7 @@ claude plugin install triflux-mods@triflux
 ### 모델 가족과 effort
 
 - Codex 가족은 `astra`, `sol`, `terra`, `luna`다. `~/.codex/<가족>.config.toml`에는 `model`만 기록하고 effort는 `-c model_reasoning_effort`로 전달한다.
-- agy 가족은 `hydrogen`, `carbon`, `neon`, `argon`이다. 기본 배정은 `carbon`과 `hydrogen`이고 `argon`은 명시할 때만 쓴다([ADR-0055](https://github.com/tellang/triflux/blob/main/docs/adr/0055-agy-drop-argon-add-neon.md)).
+- agy 가족은 `helium`, `hydrogen`, `carbon`, `neon`, `argon`이다. 기본 배정은 `carbon`과 `helium`이고 `helium`이 목록에 없으면 `hydrogen`을 쓴다([ADR-0059](https://github.com/tellang/triflux/blob/main/docs/adr/0059-agy-helium-default-family.md)). `argon`은 명시할 때만 쓴다([ADR-0055](https://github.com/tellang/triflux/blob/main/docs/adr/0055-agy-drop-argon-add-neon.md)).
 - 실행할 때 각 가족의 최신 모델을 해석한다. Codex는 `~/.codex/models_cache.json`, agy는 하루 한 번 조회한 `agy models` 결과를 쓴다.
 - 요청한 effort를 모델이 지원하지 않으면 지원하는 가장 가까운 아래 단계로 낮춘다.
 - `~/.config/triflux/models.json`에 `{"sol":"<모델 ID>"}`처럼 적으면 해당 가족을 고정한다.
@@ -170,7 +170,7 @@ claude plugin install triflux-mods@triflux
 | agy | 대화 디렉터리의 `.system_generated/messages/`에 메시지 파일을 쓴다 | `written` |
 
 - 본문 첫 줄에 `[tfx-peer from=<cli>:<이름> msg=<id>]`, 끝에 회신 명령을 추가한다.
-- 본문은 8000자까지 받는다. 리드에게 가는 본문이 4000자를 넘고 파일 경로를 포함하면 앞 800자와 경로 목록(최대 20개)으로 줄인다. Codex와 agy 대상은 실제로 있는 파일만 센다. Claude 대상은 받는 쪽 mods가 줄인다. 경로가 없으면 줄이지 않고 경고만 한다.
+- 본문은 8000자까지 받는다. 리드에게 가는 본문이 4000자를 넘고 파일 경로를 포함하면 앞 800자와 경로 목록(최대 20개)으로 줄인다. Codex와 agy 대상은 실제로 있는 파일만 센다. 경로가 없으면 줄이지 않고 경고만 한다. Claude 대상은 받는 쪽 mods가 경로와 관계없이 원문을 `~/.local/state/triflux/reports/`에 저장하고 줄인다.
 - `written`과 `sent`는 기록과 턴 시작까지만 확인한 상태다. 모델이 읽었거나 작업을 마쳤다는 뜻이 아니다.
 - `partial`, `unknown`은 이미 전달되었을 수 있으므로 자동으로 다시 보내지 않는다. 실패해도 tmux 입력으로 전환하지 않는다.
 - macOS와 Linux의 Codex 대상은 `tfx-live start`로 공유 데몬에 연결한 세션이어야 한다. 공유 데몬에 붙은 채 직접 실행한 Codex는 `tfx-live adopt`로 스레드를 기록한다. `--no-daemon`이나 `-c` 덮어쓰기로 데몬 밖에서 실행한 Codex는 `tfx-live start --resume`으로 다시 시작한다.
@@ -200,7 +200,7 @@ claude plugin install triflux-mods@triflux
 ## 리드와 소통 세션
 
 - `tfx lead <역할>`은 리드 세션을 tmux에서 시작한다. `--cli auto`(기본)이면 후보는 Claude `opus` high, Codex `astra` xhigh, agy `carbon` high 순이다. 세션 이름은 `<폴더>-lead`다.
-- `--role communication`은 사람과 대화하고 결정을 받는 소통 세션을 시작한다. 후보는 Claude `opus` medium, agy `hydrogen` medium, Codex `terra` high 순이고 세션 이름은 `<폴더>-comm`이다. 절차는 [`skills/tfx-comm/SKILL.md`](skills/tfx-comm/SKILL.md)에 있다.
+- `--role communication`은 사람과 대화하고 결정을 받는 소통 세션을 시작한다. 후보는 Claude `opus` medium, agy `helium` medium, Codex `terra` high 순이고 세션 이름은 `<폴더>-comm`이다. 절차는 [`skills/tfx-comm/SKILL.md`](skills/tfx-comm/SKILL.md)에 있다.
 - 이미 실행 중인 Claude 세션에서는 `/tfx-lead <역할>`로 리드를 맡긴다. 세션 이름을 바꾸고 메모리 압박 감시를 켜고 `tfx-lead` 스킬을 읽게 한다.
 - 리드는 mods 도구 `tfx_control`로 자기 세션과 워커 세션의 compact, clear, exit를 실행한다. agy 대상 compact는 지원하지 않는다. 자기 세션과 피어 경로 Claude의 exit에는 인계 파일이 필요하다. tmux 밖 Claude 워커는 리드가 `--lead-session`으로 시작한 세션만 받는다.
 
@@ -215,7 +215,7 @@ claude plugin install triflux-mods@triflux
 | 리드 표지 | `/tfx-lead`, `tfx lead`로 시작한 세션을 리드로 표시한다 |
 | `tfx_control` | 리드 세션의 compact, clear, exit, whoami, rebind |
 | 압축 스냅샷 | compact 지시문 뒤에 상태 블록을 2000자 안에서 추가한다. 리드 세션은 역할, 인계 파일, 워커 표, 열린 PR, 남은 일을 담는다 |
-| 보고 길이 | 리드가 받는 피어 메시지와 서브에이전트 결과가 4000자를 넘고 파일 경로를 포함하면 앞부분과 경로 목록으로 줄인다 |
+| 보고 길이 | 리드가 받는 피어 메시지와 서브에이전트 결과가 4000자를 넘으면 원문을 파일로 저장하고 앞부분과 경로만 남긴다 |
 | 유휴 팀원 | 10분 넘게 쉰 팀원을 알리고 10분 뒤 종료를 요청한다. `/tfx-keep <이름>`으로 제외한다 |
 
 ## 스킬
