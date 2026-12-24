@@ -126,7 +126,7 @@ test('대화형 session.start 때 TMUX_PANE 과 일치하는 claude 표지를 �
   const f = fixture(on, 'ok', undefined, { TMUX_PANE: '%15' })
   on('fs.list', (_, e) => {
     if (e.path === '/home/test/.local/state/triflux/lead-roles') {
-      return { value: [{ name: 'app-comm.json', type: 'file' }] }
+      return { value: [{ name: 'app-comm.json', kind: 'file', size: 1, mtimeMs: 0, isLink: false }] }
     }
     return { value: [] }
   })
@@ -164,7 +164,7 @@ test('session.start 이후에 생성된 claude 표지도 다음 훅 시점에 �
   )
   on('fs.list', (_, e) => {
     if (markerReady && e.path === '/home/test/.local/state/triflux/lead-roles') {
-      return { value: [{ name: 'app-comm.json', type: 'file' }] }
+      return { value: [{ name: 'app-comm.json', kind: 'file', size: 1, mtimeMs: 0, isLink: false }] }
     }
     return { value: [] }
   })

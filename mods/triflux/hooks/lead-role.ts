@@ -64,7 +64,7 @@ async function adoptPaneLeadMarker($: EngineInterface, monitor: Monitor, lead: H
     const entries = await $.fs.list(dir)
     let liveSession: string | null | undefined
     for (const entry of entries) {
-      if (entry.type !== 'file' || !entry.name.endsWith('.json')) continue
+      if (entry.kind !== 'file' || !entry.name.endsWith('.json')) continue
       try {
         const raw = JSON.parse(await $.fs.read(`${dir}/${entry.name}`)) as {
           session?: string | null
