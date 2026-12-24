@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { execFile, execFileSync, spawn } from "child_process";
 import {
   chmodSync,
@@ -53,6 +54,7 @@ import { isTestRun, writesRealHomeInTest } from "./lib/test-env.mjs";
 import { offerTmrInstall } from "./lib/tmr-install.mjs";
 import { cleanupTmpFiles } from "./tmp-cleanup.mjs";
 
+const toml = createRequire(import.meta.url)("@iarna/toml");
 const PLUGIN_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // home 해석은 scripts/lib/machine-profile.mjs 가 정본이다. Windows 의 os.homedir()
 // 가 process.env.HOME swap 을 무시해 fixture 격리한 자식 프로세스가 실제 홈을
@@ -1789,36 +1791,25 @@ function ensureCodexProfiles({ notice = () => {} } = {}) {
       ? readFileSync(CODEX_CONFIG_PATH, "utf8")
       : "";
 
-    // 100바이트 미만이면 손상 상태로 보고 쓰기를 건너뛴다.
-    if (original.length > 0 && original.length < 100) {
+    let topLevel;
+    try {
+      topLevel = toml.parse(original);
+    } catch (error) {
       return {
         ok: false,
         changed: 0,
-        message: `config too small, skipped (${original.length} bytes): ${CODEX_CONFIG_PATH}`,
+        message: `config.toml 을 TOML 로 읽지 못해 건너뜀 (${error.message.split("\n")[0]}): ${CODEX_CONFIG_PATH}`,
       };
     }
 
     let updated = original;
     let changed = 0;
 
-    // 파일 상단 [profiles.*] / [mcp_servers.*] 이전 영역만 검사해 기존 값을 보존한다.
+    // 테이블 뒤에 넣은 줄은 그 테이블의 값이 되므로 항상 파일 맨 앞에 넣는다.
     for (const { key, value } of REQUIRED_TOP_LEVEL_SETTINGS) {
-      const firstSectionIdx = updated.search(/^\[(?:profiles|mcp_servers)\./m);
-      const topLevelRegion =
-        firstSectionIdx === -1 ? updated : updated.slice(0, firstSectionIdx);
-      const topLevelKeyRe = new RegExp(`^${key}\\s*=`, "m");
-      if (!topLevelKeyRe.test(topLevelRegion)) {
-        const line = `${key} = ${value}\n`;
-        if (firstSectionIdx === -1) {
-          updated = line + updated;
-        } else {
-          updated =
-            updated.slice(0, firstSectionIdx) +
-            line +
-            updated.slice(firstSectionIdx);
-        }
-        changed++;
-      }
+      if (Object.hasOwn(topLevel, key)) continue;
+      updated = `${key} = ${value}\n${updated}`;
+      changed++;
     }
 
     // Codex 0.134+ 는 inline [profiles.X] 를 거부하므로 별도 파일로 두고 inline 테이블을 제거한다.
