@@ -5,7 +5,6 @@ import { basename, join, resolve } from "node:path";
 import {
   mcpEndpointId,
   readMcpCatalog,
-  refreshMcpCatalog,
 } from "../../scripts/lib/mcp-recommendation-catalog.mjs";
 import { uniqueStrings } from "../../scripts/lib/mcp-server-catalog.mjs";
 import {
@@ -194,10 +193,8 @@ export async function recommendMcp(input = {}, options = {}) {
         status: "deferred",
         diagnostics: ["jev_disabled"],
       };
-    const refreshed = options.refresh
-      ? await refreshMcpCatalog({ ...options, ifStale: true })
-      : readMcpCatalog(options);
-    result.diagnostics = [...refreshed.diagnostics];
+    const catalog = readMcpCatalog(options);
+    result.diagnostics = [...catalog.diagnostics];
     const cwd = input.cwd || process.cwd();
     const project = projectMetadata(cwd);
     const inventory = readMcpInventory({ cliType: cli, cwd }, options);
@@ -221,7 +218,7 @@ export async function recommendMcp(input = {}, options = {}) {
         ...project.dependencies,
       ].flatMap(searchWords),
     ).slice(0, 50);
-    const ranked = refreshed.entries
+    const ranked = catalog.entries
       .filter(
         (entry) =>
           entry.targets.includes(cli) &&

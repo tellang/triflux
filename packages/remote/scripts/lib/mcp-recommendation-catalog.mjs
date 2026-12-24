@@ -245,7 +245,6 @@ export function readMcpCatalog(options = {}) {
 
 export async function refreshMcpCatalog(options = {}) {
   const previous = readMcpCatalog(options);
-  if (options.ifStale && previous.status === "fresh") return previous;
   const { cacheFile } = previous;
   const lock = `${cacheFile}.lock`;
   const progressFile = `${cacheFile}.progress`;
