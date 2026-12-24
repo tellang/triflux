@@ -2401,7 +2401,7 @@ async function runDeferredWithIo(stdinData, io) {
     const refreshFlags = [
       ["--refresh-claude-usage"],
       ["--refresh-codex-rate-limits"],
-      ["--refresh-gemini-session"],
+      ["--refresh-antigravity-quota"],
     ];
     for (const args of refreshFlags) {
       try {

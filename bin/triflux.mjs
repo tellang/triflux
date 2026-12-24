@@ -2145,7 +2145,7 @@ async function cmdDoctor(options = {}) {
       );
       if (legacyFound.length > 0) {
         warn(`구형 모델 감지: ${legacyFound.join(", ")}`);
-        info("최신 프로필로 마이그레이션: tfx setup 또는 tfx profile");
+        info("최신 프로필로 마이그레이션: tfx setup");
         addDoctorCheck(report, {
           name: "codex-legacy-models",
           status: "issues",
@@ -3664,7 +3664,11 @@ async function main() {
   const cmd = NORMALIZED_ARGS[0] || "help";
   const cmdArgs = NORMALIZED_ARGS.slice(1);
 
-  if (!(["update", "setup"].includes(cmd) && cmdArgs.includes("--check")))
+  const changesInstall =
+    ["setup", "update"].includes(cmd) &&
+    !cmdArgs.some((arg) => ["--check", "--dry-run"].includes(arg));
+  const repairs = cmd === "doctor" && cmdArgs.includes("--fix");
+  if ((changesInstall || repairs) && !cmdArgs.some(isHelpArg))
     cleanupTmpFiles({
       protectPaths: [process.env.HOME, process.env.USERPROFILE],
     }).catch(() => {});
