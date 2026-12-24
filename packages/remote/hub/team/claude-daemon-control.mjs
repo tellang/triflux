@@ -542,6 +542,7 @@ export function buildDaemonAttachRequest({
 const CLAUDE_ATTACH_SPINNER_RE = /^[✻✶✳✢✽·]/u;
 const DEFAULT_DAEMON_ATTACH_COLS = 240;
 const DEFAULT_ATTACH_COMPLETION_QUIESCENCE_MS = 750;
+const ATTACH_EVALUATE_INTERVAL_MS = 50;
 
 function normalizeTerminalCols(cols) {
   const value = Number(cols);
@@ -993,8 +994,7 @@ function isClaudeAttachBusyLine(line) {
   return !isClaudeAttachElapsedStatusLine(trimmed);
 }
 
-function findClaudeAttachBusySignalIndex(text, options) {
-  const cleaned = stripTerminalControl(text, options);
+function findClaudeAttachBusySignalIndex(cleaned) {
   let offset = 0;
   for (const line of cleaned.split("\n")) {
     if (isClaudeAttachBusyLine(line)) return offset;
@@ -1003,10 +1003,9 @@ function findClaudeAttachBusySignalIndex(text, options) {
   return -1;
 }
 
-function findClaudeAttachPromptEchoIndex(text, input, options) {
+function findClaudeAttachPromptEchoIndex(cleaned, input) {
   const prompt = String(input ?? "").trim();
   if (!prompt) return -1;
-  const cleaned = stripTerminalControl(text, options);
   const exact = cleaned.indexOf(prompt);
   if (exact >= 0) return exact;
   const prefix = prompt.slice(0, Math.min(40, prompt.length));
@@ -1079,6 +1078,8 @@ export function attachClaudeDaemonSession({
     let sendInputTimer = null;
     let completionTimer = null;
     let pendingCompletion = null;
+    let evaluateTimer = null;
+    let nextEvaluateAt = 0;
 
     const cancelCompletionTimer = () => {
       if (completionTimer) clearTimeout(completionTimer);
@@ -1108,6 +1109,7 @@ export function attachClaudeDaemonSession({
       settled = true;
       clearTimeout(timer);
       if (sendInputTimer) clearTimeout(sendInputTimer);
+      if (evaluateTimer) clearTimeout(evaluateTimer);
       cancelCompletionTimer();
       socket.destroy();
       error.inputSent = inputSent;
@@ -1119,6 +1121,7 @@ export function attachClaudeDaemonSession({
       settled = true;
       clearTimeout(timer);
       if (sendInputTimer) clearTimeout(sendInputTimer);
+      if (evaluateTimer) clearTimeout(evaluateTimer);
       cancelCompletionTimer();
       socket.destroy();
       const streamText = stream.toString("utf8");
@@ -1139,10 +1142,58 @@ export function attachClaudeDaemonSession({
       });
     };
 
-    const timer = setTimeout(
-      () => finish({ timedOut: true, matchedCompletion: false, closed: false }),
-      timeoutMs,
-    );
+    const evaluate = () => {
+      evaluateTimer = null;
+      const startedAt = performance.now();
+      const responseStreamText = stream
+        .subarray(responseStartOffset)
+        .toString("utf8");
+      if (input !== undefined) {
+        const cleaned = stripTerminalControl(responseStreamText, { cols });
+        const transitionIndexes = [
+          findClaudeAttachBusySignalIndex(cleaned),
+          findClaudeAttachPromptEchoIndex(cleaned, input),
+        ].filter((index) => index >= 0);
+        if (transitionIndexes.length > 0) {
+          responseReadyText = cleaned.slice(Math.min(...transitionIndexes));
+        }
+      }
+      const completionText = responseReadyText || responseStreamText;
+      const readyToMatch =
+        (input === undefined ||
+          !requirePostInputTransition ||
+          responseReadyText) &&
+        completionMatched?.(completionText, { cols, rows });
+      // 매번 쌓인 출력 전체를 다시 그리므로 걸린 시간의 네 배를 쉬어 CPU 사용을 묶는다.
+      // 입력이 반영되기 전에는 잠깐 뜨는 작업 표시를 놓치지 않게 최소 간격을 두지 않는다.
+      const finishedAt = performance.now();
+      nextEvaluateAt =
+        finishedAt +
+        Math.max(
+          responseReadyText ? ATTACH_EVALUATE_INTERVAL_MS : 0,
+          (finishedAt - startedAt) * 4,
+        );
+      if (readyToMatch) {
+        scheduleCompletion({
+          timedOut: false,
+          matchedCompletion: true,
+          closed: false,
+        });
+      } else {
+        cancelCompletionTimer();
+      }
+    };
+
+    const flushEvaluate = () => {
+      if (!evaluateTimer) return;
+      clearTimeout(evaluateTimer);
+      evaluate();
+    };
+
+    const timer = setTimeout(() => {
+      flushEvaluate();
+      finish({ timedOut: true, matchedCompletion: false, closed: false });
+    }, timeoutMs);
 
     socket.on("error", (error) => {
       fail(error);
@@ -1208,45 +1259,19 @@ export function attachClaudeDaemonSession({
 
       if (input !== undefined && !inputSent) return;
 
-      const responseStreamText = stream
-        .subarray(responseStartOffset)
-        .toString("utf8");
-      if (input !== undefined) {
-        const busyIndex = findClaudeAttachBusySignalIndex(responseStreamText, {
-          cols,
-        });
-        const promptEchoIndex = findClaudeAttachPromptEchoIndex(
-          responseStreamText,
-          input,
-          { cols },
-        );
-        const transitionIndexes = [busyIndex, promptEchoIndex].filter(
-          (index) => index >= 0,
-        );
-        if (transitionIndexes.length > 0) {
-          responseReadyText = stripTerminalControl(responseStreamText, {
-            cols,
-          }).slice(Math.min(...transitionIndexes));
-        }
+      if (evaluateTimer) return;
+      const waitMs = nextEvaluateAt - performance.now();
+      if (waitMs <= 0) {
+        evaluate();
+        return;
       }
-      const completionText = responseReadyText || responseStreamText;
-      const readyToMatch =
-        (input === undefined ||
-          !requirePostInputTransition ||
-          responseReadyText) &&
-        completionMatched?.(completionText, { cols, rows });
-      if (readyToMatch) {
-        scheduleCompletion({
-          timedOut: false,
-          matchedCompletion: true,
-          closed: false,
-        });
-      } else {
-        cancelCompletionTimer();
-      }
+      // 새 출력이 왔으니 앞선 완료 판정은 다시 확인할 때까지 보류한다.
+      cancelCompletionTimer();
+      evaluateTimer = setTimeout(evaluate, waitMs);
     });
     const finishClosed = () => {
       if (!settled) {
+        flushEvaluate();
         if (pendingCompletion) {
           finish(pendingCompletion);
           return;

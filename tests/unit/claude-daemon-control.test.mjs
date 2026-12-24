@@ -829,6 +829,69 @@ test("attachClaudeDaemonSession marks socket close before completion as closed",
   }
 });
 
+test("attachClaudeDaemonSession 은 출력 조각마다 화면 전체를 다시 판정하지 않는다", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-burst-"));
+  const sockPath = path.join(dir, "control.sock");
+  const chunks = 200;
+  const server = net.createServer((socket) => {
+    socket.setEncoding("utf8");
+    let received = "";
+    let started = false;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      if (!received.includes("\n")) {
+        received += chunk;
+        if (received.includes("\n"))
+          socket.write(`${JSON.stringify({ ok: true, active: true })}\n`);
+        return;
+      }
+      if (started || !chunk.includes("\r")) return;
+      started = true;
+      socket.write("❯ burst prompt here\n⏺ start\n");
+      let sent = 0;
+      const timer = setInterval(() => {
+        if (sent < chunks) {
+          socket.write(`line ${sent}\n`);
+          sent += 1;
+          return;
+        }
+        clearInterval(timer);
+        socket.write("LAST_LINE\n❯ \n");
+      }, 2);
+    });
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+    let evaluations = 0;
+    const startedAt = Date.now();
+    const result = await attachClaudeDaemonSession({
+      controlSock: sockPath,
+      short: "burst001",
+      input: "burst prompt here",
+      timeoutMs: 10_000,
+      completionQuiescenceMs: 100,
+      completionMatched: (text) => {
+        evaluations += 1;
+        return text.includes("LAST_LINE");
+      },
+    });
+
+    assert.equal(result.matchedCompletion, true);
+    assert.match(result.text, /line 199\nLAST_LINE$/);
+    assert.ok(
+      evaluations <= (Date.now() - startedAt) / 50 + 5,
+      `판정 ${evaluations}회`,
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("attachClaudeDaemonSession rejects malformed daemon attach handshakes", async () => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "claude-attach-malformed-"),
