@@ -106,7 +106,7 @@ function walkMjs(dir) {
   return files;
 }
 
-function buildFileSet(baseDir) {
+export function buildFileSet(baseDir) {
   const files = new Set();
   if (!existsSync(baseDir)) return files;
   for (const f of walkMjs(baseDir)) {
@@ -124,7 +124,7 @@ export function rewriteRemoteSource(
   filePath,
   remotePkgDir,
   corePkgDir,
-  coreFiles = buildFileSet(corePkgDir),
+  coreFiles,
 ) {
   let rewrites = 0;
   const rewriteRelativeSpecifier = (match, pre, importPath, post) => {
