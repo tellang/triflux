@@ -29,6 +29,11 @@ describe("removeProfileSection: inline 프로필 섹션 제거", () => {
     assert.equal(hasProfileSection(result, "gpt55_high"), false);
     assert.equal(hasProfileSection(result, "gpt55_low"), true);
   });
+
+  it("존재하지 않는 프로필 제거는 내용을 바꾸지 않는다", () => {
+    const content = 'model = "gpt-5.5"\n';
+    assert.equal(removeProfileSection(content, "nope"), content);
+  });
 });
 
 // ── listInlineProfileNames / extractProfileLines: 커스텀 프로필 이관 (0.134) ──

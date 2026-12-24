@@ -49,6 +49,26 @@ function managedKeyCounts(content, hooksPath) {
 }
 
 describe("ensureCodexHooks — table-header 직렬화 + 멱등", () => {
+  it("fresh install: table-header 형식으로 각 키 1회 기록", () => {
+    const codexHome = makeCodexHome();
+    const result = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t0",
+      trust: true,
+    });
+
+    assert.equal(result.skipped, false);
+    assert.equal(result.changedHooks, true);
+    assert.equal(result.changedConfig, true);
+
+    const config = readFileSync(result.configPath, "utf8");
+    const counts = managedKeyCounts(config, result.hooksPath);
+    for (const label of ["session_start", "user_prompt_submit", "stop"]) {
+      assert.equal(counts[label].table, 1, `${label} table 형식 1회`);
+      assert.equal(counts[label].inline, 0, `${label} inline 형식 0회`);
+    }
+  });
+
   it("멱등: 2회 실행 시 changedConfig=false, 내용 불변", () => {
     const codexHome = makeCodexHome();
     const first = ensureCodexHooks({
@@ -115,6 +135,29 @@ describe("ensureCodexHooks — table-header 직렬화 + 멱등", () => {
     }
   });
 
+  it("codex 가 table 로만 재직렬화한 config 는 수렴 상태로 보고 무변경", () => {
+    const codexHome = makeCodexHome();
+    const first = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t0",
+      trust: true,
+    });
+    const config = readFileSync(first.configPath, "utf8");
+
+    // codex 재직렬화 시뮬레이션: 동일 키/해시가 table 형식으로만 존재
+    // (이미 우리 기록이 table 이므로 그대로가 그 상태다). 위에 무관 설정만 추가.
+    writeFileSync(first.configPath, `model = "gpt-5.5"\n\n${config}`, "utf8");
+
+    const second = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t1",
+      trust: true,
+    });
+    assert.equal(second.changedConfig, false, "수렴 상태 무변경");
+    const after = readFileSync(first.configPath, "utf8");
+    assert.ok(after.startsWith('model = "gpt-5.5"'), "비관리 설정 보존");
+  });
+
   it("비관리 hooks.state 키(oh-my-codex 등)는 보존", () => {
     const codexHome = makeCodexHome();
     const configPath = join(codexHome, "config.toml");
@@ -139,6 +182,46 @@ describe("ensureCodexHooks — table-header 직렬화 + 멱등", () => {
     );
     const counts = managedKeyCounts(config, result.hooksPath);
     assert.equal(counts.session_start.total, 1);
+  });
+
+  it("hash 불일치(stale trust) 시 양 형식 strip 후 table 1회 재기록", () => {
+    const codexHome = makeCodexHome();
+    const first = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t0",
+      trust: true,
+    });
+    const config = readFileSync(first.configPath, "utf8");
+    // 해시를 임의 값으로 바꿔 stale trust 상태 재현
+    writeFileSync(
+      first.configPath,
+      config.replace(
+        /trusted_hash = "sha256:[0-9a-f]+"/g,
+        'trusted_hash = "sha256:stale"',
+      ),
+      "utf8",
+    );
+
+    const second = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t1",
+      trust: true,
+    });
+    assert.equal(second.changedConfig, true);
+    const after = readFileSync(first.configPath, "utf8");
+    const counts = managedKeyCounts(after, first.hooksPath);
+    for (const label of ["session_start", "user_prompt_submit", "stop"]) {
+      assert.equal(counts[label].total, 1);
+      assert.equal(counts[label].table, 1);
+    }
+    // 관리 키 영역은 stale 해시가 아닌 유효한 sha256 으로 갱신됐다
+    assert.equal(
+      countOccurrences(after, "sha256:stale"),
+      0,
+      "stale 해시 잔존 없음",
+    );
+    const m = after.match(/trusted_hash = "(sha256:[0-9a-f]{64})"/);
+    assert.ok(m, "유효한 sha256 해시로 재기록");
   });
 });
 

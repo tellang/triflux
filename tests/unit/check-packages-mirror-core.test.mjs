@@ -64,6 +64,22 @@ function findIssue(result, path, kind) {
   );
 }
 
+test("compareMirror detects a missing packages/core daemon helper mirror", (t) => {
+  const repoRoot = makeFixture(t);
+  rmSync(join(repoRoot, "packages/core/hub/team/claude-daemon-control.mjs"));
+
+  const result = compareMirror({ fix: false, repoRoot });
+
+  assert.equal(result.ok, false);
+  assert.ok(
+    findIssue(
+      result,
+      "packages/core/hub/team/claude-daemon-control.mjs",
+      "missing-in-mirror",
+    ),
+  );
+});
+
 test("compareMirror --fix creates missing packages/core daemon helper parents and file", (t) => {
   const repoRoot = makeFixture(t);
   rmSync(join(repoRoot, "packages/core/hub/team"), {

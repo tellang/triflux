@@ -37,6 +37,10 @@ const MCP_BLOCK_DRIFTED = `[mcp_servers.context7]
 url = "https://mcp.example.com/mcp"
 `;
 
+const PROFILE_BLOCK = `[profiles.codex53_low]
+model = "gpt-5.3-codex"
+`;
+
 const OPENAI_RUNTIME_PLUGIN_BLOCK = `[plugins."pdf@openai-primary-runtime"]
 enabled = true
 
@@ -72,6 +76,12 @@ describe("#193 splitTomlSections", () => {
     assert.match(sections[0].body, /key = "value"/);
     assert.equal(sections[1].header, "a");
     assert.match(sections[1].body, /x = 1/);
+  });
+
+  it("trims spaces inside header brackets", () => {
+    const raw = `[ hooks.state."abc" ]\nv = 1\n`;
+    const sections = splitTomlSections(raw);
+    assert.equal(sections[1].header, `hooks.state."abc"`);
   });
 });
 
@@ -118,6 +128,15 @@ describe("#193 classifySectionDiff", () => {
       `expected mcp_servers.context7 in ${JSON.stringify(result.changedSections)}`,
     );
   });
+
+  it("rejects whitelist when an unrelated section is added", () => {
+    const before = HOOKS_STATE_BLOCK_BEFORE;
+    const after = `${HOOKS_STATE_BLOCK_AFTER}\n${PROFILE_BLOCK}`;
+    const result = classifySectionDiff(before, after);
+    assert.equal(result.hooksStateOnly, false);
+    assert.equal(result.externalChurnOnly, false);
+    assert.ok(result.changedSections.includes("profiles.codex53_low"));
+  });
 });
 
 describe("#193 describeChange", () => {
@@ -126,6 +145,27 @@ describe("#193 describeChange", () => {
     const before = snapshot(raw);
     const after = snapshot(raw);
     assert.equal(describeChange(before, after), null);
+  });
+
+  it("classifies hooks.state-only churn as sha-changed + hooksStateOnly=true", () => {
+    const before = snapshot(`${MCP_BLOCK}\n${HOOKS_STATE_BLOCK_BEFORE}`);
+    const after = snapshot(`${MCP_BLOCK}\n${HOOKS_STATE_BLOCK_AFTER}`);
+    const change = describeChange(before, after);
+    assert.ok(change !== null, "expected change");
+    assert.equal(change.kind, "sha-changed");
+    assert.equal(change.hooksStateOnly, true);
+    assert.equal(change.externalChurnOnly, true);
+    assert.ok(change.message.startsWith("sha256 differs"));
+  });
+
+  it("classifies mcp server mutation as sha-changed + hooksStateOnly=false", () => {
+    const before = snapshot(`${MCP_BLOCK}\n${HOOKS_STATE_BLOCK_BEFORE}`);
+    const after = snapshot(`${MCP_BLOCK_DRIFTED}\n${HOOKS_STATE_BLOCK_BEFORE}`);
+    const change = describeChange(before, after);
+    assert.ok(change !== null, "expected change");
+    assert.equal(change.kind, "sha-changed");
+    assert.equal(change.hooksStateOnly, false);
+    assert.equal(change.externalChurnOnly, false);
   });
 
   it("flags mtime-only drift even when sha matches", () => {

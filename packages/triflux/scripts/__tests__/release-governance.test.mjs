@@ -377,7 +377,15 @@ describe("release governance scripts", () => {
       /if \[\[ "\$RELEASE_MODE" == "auto" \]\]; then\s+args\+=\(--skip-tests\)/,
     );
     assert.match(workflow, /git rev-parse "\$publish_ref\^\{commit\}"/);
+    assert.match(workflow, /\.headBranch == \$publish_ref/);
+    assert.match(workflow, /\.headSha == \$sha/);
     assert.match(workflow, /id: dispatch/);
+    assert.doesNotMatch(workflow, /started_at|createdAt|-120 seconds/);
+    assert.match(workflow, /BASH_REMATCH\[1\]/);
+    assert.match(workflow, /gh run view "\$run_id" --json status,conclusion/);
+    assert.match(workflow, /previous_ids/);
+    assert.match(workflow, /index\(\$id\)/);
+    assert.match(workflow, /gh workflow run npm-publish\.yml.*-f npm_tag=/);
     assert.match(
       workflow,
       /NPM_TAG: \$\{\{ needs\.resolve\.outputs\.npm_tag \}\}/,

@@ -46,6 +46,34 @@ function withMirrorProbe(rel, fn) {
   }
 }
 
+test("check-packages-mirror walks hooks/ top-level dir", () => {
+  withMirrorProbe("hooks/__mirror_probe_temp__.txt", (compare) => {
+    const result = compare();
+    const found = result.issues.find((i) =>
+      i.path.endsWith("hooks/__mirror_probe_temp__.txt"),
+    );
+    assert.ok(
+      found,
+      "hooks/ drift was not flagged — check-packages-mirror.mjs MIRROR_TOPS regression",
+    );
+    assert.equal(found.kind, "missing-in-mirror");
+  });
+});
+
+test("check-packages-mirror walks hud/ top-level dir", () => {
+  withMirrorProbe("hud/__mirror_probe_temp__.txt", (compare) => {
+    const result = compare();
+    const found = result.issues.find((i) =>
+      i.path.endsWith("hud/__mirror_probe_temp__.txt"),
+    );
+    assert.ok(
+      found,
+      "hud/ drift was not flagged — check-packages-mirror.mjs MIRROR_TOPS regression",
+    );
+    assert.equal(found.kind, "missing-in-mirror");
+  });
+});
+
 test("check-packages-mirror walks skills/ top-level dir", () => {
   withMirrorProbe("skills/__mirror_probe_temp__.txt", (compare) => {
     const result = compare();

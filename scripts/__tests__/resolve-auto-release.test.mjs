@@ -140,6 +140,13 @@ describe("automatic release resolution", () => {
     assert.equal(result.mode, "auto");
   });
 
+  it("rejects a lower numeric version even when tag enumeration is unsorted", () => {
+    assert.throws(
+      () => resolveVersion("1.9.1", { tags: ["v1.10.0", "v1.9.0"] }),
+      /1\.9\.1.*1\.10\.0/,
+    );
+  });
+
   it("allows the first stable release when no stable tags exist", () => {
     assert.equal(
       resolveVersion("1.0.0", { tags: ["v1.0.0-rc.1"] }).release,

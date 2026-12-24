@@ -24,6 +24,15 @@ function fakeClient() {
   };
 }
 
+test("Codex 시작과 재개 명령에 세션 한정 hooks=false가 있다", () => {
+  for (const command of [
+    live.ADAPTERS.codex.launchKeys[0],
+    live.ADAPTERS.codex.resumeById(id),
+    live.ADAPTERS.codex.resumeLast(),
+  ])
+    assert.match(command, /-c '?features.hooks=false'?/);
+});
+
 test("Codex hook-trust bypass 기본값은 시작·재개·sandbox에 한 번만 붙는다", () => {
   for (const command of [
     ...[{}, { model: "example", effort: "high" }, { sandbox: true }].map(
@@ -260,6 +269,17 @@ test("Resuming session composer는 daemon attach 완료가 아니다", () => {
       "Resuming session…\n› Ask Codex to do anything",
     ),
     false,
+  );
+});
+
+test("훅 검토 화면은 자동 승인하거나 ready로 처리하지 않는다", () => {
+  const raw =
+    "Hooks need review\n8 hooks are new or changed.\n› 1. Review hooks";
+  assert.equal(live.ADAPTERS.codex.isReady(raw), false);
+  assert.ok(
+    live.ADAPTERS.codex.blockingScreens.some(
+      (screen) => screen.name === "codex-hooks-review" && screen.isPresent(raw),
+    ),
   );
 });
 
