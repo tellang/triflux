@@ -75,8 +75,7 @@
   "author": "tellang",
   "license": "MIT",
   "dependencies": {
-    "@iarna/toml": "^2.2.5",
-    "zod": "^4.0.0"
+    "@iarna/toml": "^2.2.5"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
