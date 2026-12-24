@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import {
+  AGY_163_CONVT_SIG,
   AGY_PEER_WAKE_VARIANTS,
   AGY_TIME_AFTER_SIG,
   AGY_WITH_TIMEOUT_SIG,
@@ -33,18 +34,22 @@ function makeSyntheticAgyBinary({
   AGY_TIME_AFTER_SIG.copy(buf, timeAfterOffset);
   const { orig } = AGY_PEER_WAKE_VARIANTS.find((v) => v.name === variant);
   for (const [at, bytes] of orig) bytes.copy(buf, callOffset + at);
-  if (variant === "1.6.0") {
-    AGY_WITH_TIMEOUT_SIG.copy(buf, AGY_160_WITH_TIMEOUT);
-    encodeArm64Bl(callOffset - 0x160, AGY_160_CONVT).copy(
-      buf,
-      callOffset - 0x160,
-    );
+  if (variant === "1.6.0" || variant === "1.6.3") {
+    AGY_WITH_TIMEOUT_SIG.copy(buf, AGY_WITH_TIMEOUT_OFFSET);
+    if (variant === "1.6.0") {
+      encodeArm64Bl(callOffset - 0x160, AGY_CONVT_OFFSET).copy(
+        buf,
+        callOffset - 0x160,
+      );
+    } else {
+      AGY_163_CONVT_SIG.copy(buf, AGY_CONVT_OFFSET);
+    }
   }
   return buf;
 }
 
-const AGY_160_WITH_TIMEOUT = 0x200;
-const AGY_160_CONVT = 0x300;
+const AGY_WITH_TIMEOUT_OFFSET = 0x180;
+const AGY_CONVT_OFFSET = 0x300;
 
 describe("doctor environment checks", () => {
   it("flags macOS when neither timeout nor gtimeout is available (#227)", () => {
@@ -224,37 +229,58 @@ describe("doctor environment checks", () => {
     }
   });
 
-  it("patches the agy 1.6.0 tracing.Select site to poll every second (#1022)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-160-"));
+  for (const variant of ["1.6.0", "1.6.3"]) {
+    it(`patches the agy ${variant} tracing.Select site to poll every second (#1022)`, () => {
+      const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-"));
+      try {
+        const agyPath = join(dir, "agy");
+        const callOffset = 0x600;
+        const original = makeSyntheticAgyBinary({ variant, callOffset });
+        writeFileSync(agyPath, original, { mode: 0o755 });
+        const opts = { agyPath, platform: "darwin", arch: "arm64" };
+
+        const before = inspectAgyPeerWakePatch(opts);
+        assert.equal(before.status, "unpatched");
+        assert.equal(before.variant, variant);
+
+        applyAgyPeerWakePatch({
+          ...opts,
+          version: variant,
+          execFileSyncFn: () => "",
+        });
+
+        const after = inspectAgyPeerWakePatch(opts);
+        assert.equal(after.status, "patched");
+        assert.equal(after.variant, variant);
+        const patched = readFileSync(agyPath);
+        assert.equal(
+          decodeArm64Bl(patched, callOffset + 0x30),
+          AGY_WITH_TIMEOUT_OFFSET,
+        );
+        assert.equal(
+          decodeArm64Bl(patched, callOffset + 0x60),
+          AGY_CONVT_OFFSET,
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("rejects an ambiguous runtime.convT signature in agy 1.6.3", () => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-163-"));
     try {
       const agyPath = join(dir, "agy");
-      const callOffset = 0x600;
-      writeFileSync(
+      const original = makeSyntheticAgyBinary({ variant: "1.6.3" });
+      AGY_163_CONVT_SIG.copy(original, 0x800);
+      writeFileSync(agyPath, original);
+      const state = inspectAgyPeerWakePatch({
         agyPath,
-        makeSyntheticAgyBinary({ variant: "1.6.0", callOffset }),
-        { mode: 0o755 },
-      );
-      const opts = { agyPath, platform: "darwin", arch: "arm64" };
-
-      const before = inspectAgyPeerWakePatch(opts);
-      assert.equal(before.status, "unpatched");
-      assert.equal(before.variant, "1.6.0");
-
-      applyAgyPeerWakePatch({
-        ...opts,
-        version: "1.6.0",
-        execFileSyncFn: () => "",
+        platform: "darwin",
+        arch: "arm64",
       });
-
-      const after = inspectAgyPeerWakePatch(opts);
-      assert.equal(after.status, "patched");
-      assert.equal(after.variant, "1.6.0");
-      const patched = readFileSync(agyPath);
-      assert.equal(
-        decodeArm64Bl(patched, callOffset + 0x30),
-        AGY_160_WITH_TIMEOUT,
-      );
-      assert.equal(decodeArm64Bl(patched, callOffset + 0x60), AGY_160_CONVT);
+      assert.equal(state.status, "unsupported");
+      assert.equal(state.patchable, false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
