@@ -76,14 +76,9 @@ function toSnakeBucket(bucket) {
 function toSnapshot(entry, nowIso) {
   return {
     limitId: entry.limitId,
-    limitName: entry.limitName ?? null,
     primary: toSnakeBucket(entry.primary),
     secondary: toSnakeBucket(entry.secondary),
-    credits: entry.credits ?? null,
-    tokens: null,
-    contextWindow: null,
     timestamp: nowIso,
-    probe: true,
   };
 }
 

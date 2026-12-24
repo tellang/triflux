@@ -124,9 +124,6 @@ export function probePsmuxSupport(options = {}) {
       recommended: isRecommendedPsmuxVersion(version),
       missingCommands,
       missingOptionalCommands,
-      hasHelp: helpOutput.length > 0,
-      installHint: formatPsmuxInstallGuidance("  ", "win32"),
-      updateHint: formatPsmuxUpdateGuidance("  ", "win32"),
     };
   } catch {
     return {
@@ -137,9 +134,6 @@ export function probePsmuxSupport(options = {}) {
       recommended: false,
       missingCommands: [...PSMUX_REQUIRED_COMMANDS],
       missingOptionalCommands: [...PSMUX_OPTIONAL_COMMANDS],
-      hasHelp: false,
-      installHint: formatPsmuxInstallGuidance("  ", "win32"),
-      updateHint: formatPsmuxUpdateGuidance("  ", "win32"),
     };
   }
 }

@@ -136,7 +136,6 @@ test("Disabled Jev does not read the catalog or refresh Registry", async (t) => 
       get cacheFile() {
         return assert.fail("catalog read");
       },
-      refresh: true,
       fetchImpl: () => assert.fail("Registry fetch"),
       jevOptions: { env: { TFX_JEV: "0" } },
     },
@@ -240,7 +239,6 @@ test("Missing task defers without Jev or Registry", async (t) => {
     { cliType: "claude", cwd: f.home },
     {
       ...f,
-      refresh: true,
       fetchImpl: () => assert.fail("Registry"),
       jevOptions: chooser([]),
     },
@@ -364,7 +362,6 @@ for (const cli of ["claude", "codex", "agy"]) {
         jevOptions: { env: { TFX_JEV: "0" } },
         recommendationOptions: {
           ...f,
-          refresh: false,
           jevOptions: chooser(capture, "local:context7"),
         },
         run: async (_node, [, ...args]) => {
@@ -493,7 +490,7 @@ test("Jev transport failure and recommendation exceptions preserve dispatch", as
   assert.equal(result.mcpRecommendation.status, "unavailable");
 });
 
-test("Fresh cache skips refresh and live refresh ownership keeps the previous catalog", async (t) => {
+test("Live refresh ownership keeps the previous catalog", async (t) => {
   const f = fixture(t);
   const good = await refreshMcpCatalog({
     ...f,
@@ -501,11 +498,6 @@ test("Fresh cache skips refresh and live refresh ownership keeps the previous ca
       ok: true,
       json: async () => ({ servers: [server()], metadata: {} }),
     }),
-  });
-  await refreshMcpCatalog({
-    ...f,
-    ifStale: true,
-    fetchImpl: () => assert.fail("fresh cache download"),
   });
   writeFileSync(`${good.cacheFile}.lock`, `${process.pid}:another-refresh`);
   const busy = await refreshMcpCatalog({
@@ -775,11 +767,6 @@ test("Incremental sync keeps the committed catalog and watermark until completio
     Date.parse(JSON.parse(readFileSync(initial.cacheFile, "utf8")).watermark) >
       Date.parse(watermark),
   );
-  await refreshMcpCatalog({
-    ...f,
-    ifStale: true,
-    fetchImpl: () => assert.fail("fresh download"),
-  });
 });
 
 for (const cliType of ["claude", "codex", "antigravity"]) {
@@ -988,11 +975,6 @@ test("Empty incremental results preserve entries and deleting the final server l
     readMcpCatalog(f).entries.filter((e) => e.sourceId === "official").length,
     0,
   );
-  await refreshMcpCatalog({
-    ...f,
-    ifStale: true,
-    fetchImpl: () => assert.fail("empty but complete cache"),
-  });
 });
 
 test("Legacy cache without a watermark is replaced only after a complete full sync", async (t) => {
@@ -1010,7 +992,6 @@ test("Legacy cache without a watermark is replaced only after a complete full sy
   save(initial.cacheFile, cache);
   const migrated = await refreshMcpCatalog({
     ...f,
-    ifStale: true,
     fetchImpl: async (url) => {
       assert.equal(new URL(url).searchParams.has("updated_since"), false);
       return {

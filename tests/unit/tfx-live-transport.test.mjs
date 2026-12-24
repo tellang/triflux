@@ -21,6 +21,17 @@ import { buildSshOptions } from "../../hub/team/remote-session.mjs";
 const execFileAsync = promisify(execFile);
 const CLI = path.resolve("bin/tfx-live.mjs");
 
+test("철자가 틀린 플래그는 기본값으로 실행하지 않고 거부한다", () => {
+  assert.throws(
+    () => live.parseCli(["ask", "--session", "s", "--if-bussy", "wait"]),
+    /Unknown flag: --if-bussy/,
+  );
+  assert.throws(
+    () => live.parseCli(["start", "--session", "s", "--efort", "high"]),
+    /Unknown flag: --efort/,
+  );
+});
+
 test("remote Codex discovery preserves tab-separated tmux pane fields", async () => {
   const result = await live.discoverCodexTmuxSessions(
     { remote: "m5" },
@@ -56,9 +67,9 @@ test("Codex pane discovery and attach recognize npm shim descendants", async () 
       }),
       psExec: async (program, args) => {
         assert.equal(program, "ps");
-        assert.deepEqual(args, ["-ax", "-o", "pid=,ppid=,tty=,args="]);
+        assert.deepEqual(args, ["-eo", "pid=,ppid=,stat=,tty=,args="]);
         return {
-          stdout: `100 1 ttys010 -zsh\n101 100 ?? node launcher\n102 101 ?? ${command}\n200 1 ttys099 /other/bin/codex\n`,
+          stdout: `100 1 S ttys010 -zsh\n101 100 S ?? node launcher\n102 101 S ?? ${command}\n200 1 S ttys099 /other/bin/codex\n`,
         };
       },
     };
@@ -81,13 +92,13 @@ test("Codex pane detection uses tty and excludes code-mode-host and unrelated pr
   const inspect = (stdout) =>
     live.inspectCodexTmuxPane(pane, { psExec: async () => ({ stdout }) });
   assert.equal(
-    (await inspect("102 1 ttys010 node /opt/bin/codex\n")).isCodex,
+    (await inspect("102 1 S ttys010 node /opt/bin/codex\n")).isCodex,
     true,
   );
   assert.equal(
     (
       await inspect(
-        "101 100 ttys010 /vendor/bin/codex-code-mode-host\n200 1 ttys099 /vendor/bin/codex\n",
+        "101 100 S ttys010 /vendor/bin/codex-code-mode-host\n200 1 S ttys099 /vendor/bin/codex\n",
       )
     ).isCodex,
     false,
@@ -100,11 +111,14 @@ test("Codex pane detection uses tty and excludes code-mode-host and unrelated pr
     "node --conditions codex /app/other.js",
     "node --env-file codex /app/other.js",
   ])
-    assert.equal((await inspect(`100 1 ttys010 ${command}\n`)).isCodex, false);
+    assert.equal(
+      (await inspect(`100 1 S ttys010 ${command}\n`)).isCodex,
+      false,
+    );
   assert.equal(
     (
       await inspect(
-        '101 100 ttys010 node --no-warnings --require /app/register.js "/app dir/codex.js"\n',
+        '101 100 S ttys010 node --no-warnings --require /app/register.js "/app dir/codex.js"\n',
       )
     ).isCodex,
     true,
@@ -127,7 +141,7 @@ test("remote Codex preflight runs ps remotely and warns only when inspection fai
     assert.equal(program, "ssh");
     assert.equal(args.at(-2), "remote-host");
     assert.match(args.at(-1), /^ps -ax -o /);
-    return { stdout: "101 100 pts/3 node /opt/bin/codex\n" };
+    return { stdout: "101 100 S pts/3 node /opt/bin/codex\n" };
   };
   await live.verifyAttachedPeerSide(ADAPTERS.codex, base, { runTmux, psExec });
   const warning = await live.verifyAttachedPeerSide(ADAPTERS.codex, base, {
@@ -142,7 +156,7 @@ test("remote Codex preflight runs ps remotely and warns only when inspection fai
       live.verifyAttachedPeerSide(ADAPTERS.codex, base, {
         runTmux,
         psExec: async () => ({
-          stdout: "101 100 pts/3 node /bin/codex-code-mode-host\n",
+          stdout: "101 100 S pts/3 node /bin/codex-code-mode-host\n",
         }),
       }),
     /not a Codex tmux pane/,
@@ -675,7 +689,6 @@ test("remote Codex UDS ask forwards its thread and socket without Claude refs", 
 
 async function resolveWith({ tmux, daemonProbe }) {
   return resolveAskTransport(
-    ADAPTERS.claude,
     {
       bridgePath: "/repo/hub/bridge.mjs",
       configDir: "/tmp/claude-config",

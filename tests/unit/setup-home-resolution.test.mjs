@@ -22,10 +22,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
+const toml = createRequire(import.meta.url)("@iarna/toml");
 const SETUP_URL = new URL("../../scripts/setup.mjs", import.meta.url).href;
 
 function snapshotConfig(path) {
@@ -162,6 +164,55 @@ describe("setup home resolution (#193 회귀 가드)", () => {
       rmSync(fixture, { recursive: true, force: true });
       rmSync(decoy1, { recursive: true, force: true });
       rmSync(decoy2, { recursive: true, force: true });
+    }
+  });
+
+  it("다른 테이블이 먼저 있는 짧은 설정에도 최상위 기본값과 가족 프로필을 만든다", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "tfx-home-toplevel-"));
+    mkdirSync(join(fixture, ".codex"), { recursive: true });
+    const config = join(fixture, ".codex", "config.toml");
+    const original =
+      '[projects."/a"]\ntrust_level = "trusted"\n[mcp_servers.foo]\ncommand = "x"\n';
+    assert.ok(original.length < 100);
+    writeFileSync(config, original, "utf8");
+
+    try {
+      const run = () =>
+        JSON.parse(
+          spawnEnsureCodexProfiles({ home: fixture, userprofile: fixture })
+            .stdout,
+        );
+      assert.equal(run().ok, true);
+      const parsed = toml.parse(readFileSync(config, "utf8"));
+      assert.equal(parsed.model_reasoning_effort, "high");
+      assert.equal(parsed.service_tier, "fast");
+      assert.deepEqual(parsed.projects["/a"], { trust_level: "trusted" });
+      assert.equal(
+        existsSync(join(fixture, ".codex", "sol.config.toml")),
+        true,
+      );
+      assert.equal(run().changed, 0);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it("TOML 로 읽을 수 없는 설정은 고치지 않고 실패로 알린다", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "tfx-home-broken-"));
+    mkdirSync(join(fixture, ".codex"), { recursive: true });
+    const config = join(fixture, ".codex", "config.toml");
+    writeFileSync(config, `# ${"x".repeat(120)}\nmodel = "gpt\n`, "utf8");
+
+    try {
+      const before = snapshotConfig(config);
+      const result = spawnEnsureCodexProfiles({
+        home: fixture,
+        userprofile: fixture,
+      });
+      assert.equal(JSON.parse(result.stdout).ok, false);
+      assert.deepEqual(snapshotConfig(config), before);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
     }
   });
 

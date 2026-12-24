@@ -116,18 +116,16 @@ test("명시 legacy 새 탭은 미정의 변수 없이 생성한 view ID를 반�
     { key: "/repo/.git", name: "repo" },
     {
       focus: true,
-      noSplits: true,
       env: { ITERM_SESSION_ID: "w:leader-id" },
       execFile: async (command, args) => {
         if (command === "which") return { stdout: process.execPath };
         script = args[1];
-        return { stdout: "created-view\nfalse\n" };
+        return { stdout: "created-view\n" };
       },
     },
   );
   assert.equal(result.sessionId, "created-view");
-  assert.equal(result.split, false);
-  assert.match(script, /return \(id of newSession\) & linefeed/);
+  assert.match(script, /return id of newSession/);
   assert.doesNotMatch(script, /newSessionId|originalSessionId/);
 });
 

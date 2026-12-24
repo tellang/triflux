@@ -102,10 +102,7 @@ const server = net.createServer((socket) => {
     cwd: process.env.FAKE_CWD || process.cwd(),
     name: `fake ${id}`,
     source: "cli",
-    turns:
-      mode === "active-turns-visible" && statusByThread.get(id)?.active
-        ? [fakeTurn("inProgress", statusByThread.get(id).currentTurnId)]
-        : [],
+    turns: [],
   });
   const fakeTurn = (status, id = "turn-ws-1") => ({
     id,
@@ -162,6 +159,29 @@ const server = net.createServer((socket) => {
             state.active = false;
         }
       }
+    } else if (msg.method === "thread/turns/list") {
+      const state = statusByThread.get(msg.params?.threadId);
+      if (mode === "active-turns-visible")
+        respond(msg.id, {
+          data: state?.active
+            ? [
+                {
+                  ...fakeTurn("inProgress", state.currentTurnId),
+                  items: [{ type: "agentMessage", text: "running tests" }],
+                },
+                {
+                  ...fakeTurn("completed", "previous-turn"),
+                  items: [{ type: "agentMessage", text: "x".repeat(2000) }],
+                },
+              ]
+            : [],
+          nextCursor: null,
+        });
+      else
+        sendJson({
+          id: msg.id,
+          error: { code: -32601, message: "Method not found" },
+        });
     } else if (msg.method === "thread/resume") {
       if (mode === "resume-failed") {
         sendJson({

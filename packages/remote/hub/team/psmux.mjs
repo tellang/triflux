@@ -10,7 +10,6 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { formatPsmuxInstallGuidance } from "../../scripts/lib/psmux-info.mjs";
-import { resolveGitBashExecutable } from "@triflux/core/hub/lib/bash-path.mjs";
 import { privateTmpDir } from "@triflux/core/hub/lib/private-tmp.mjs";
 import childProcess from "@triflux/core/hub/lib/spawn-trace.mjs";
 import { IS_WINDOWS } from "@triflux/core/hub/platform.mjs";
@@ -811,7 +810,7 @@ function killProcessTree(pid) {
 }
 
 // 인자 없이 호출하면 psmux가 reader 프로세스에 EOF를 보내 정상 종료시킨다.
-function disableAllPipeCaptures(sessionName, paneIds) {
+function disableAllPipeCaptures(paneIds) {
   for (const paneId of paneIds) {
     try {
       psmuxExec(["pipe-pane", "-t", paneId]);
@@ -855,7 +854,7 @@ function killOrphanPipeHelpers(sessionName) {
   const safeSession = escapeRegex(sanitizePathPart(sessionName));
   try {
     const output = childProcess.execSync(
-      `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pipe-pane-capture' -and $_.CommandLine -match 'tfx-headless[/\\\\]${safeSession}[-./\\\\]' } | Select-Object -ExpandProperty ProcessId"`,
+      `powershell -NoProfile -WindowStyle Hidden -Command "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'pipe-pane-capture.*[/\\\\]${safeSession}[/\\\\]' } | Select-Object -ExpandProperty ProcessId"`,
       {
         encoding: "utf8",
         timeout: 8000,
@@ -957,7 +956,7 @@ export function killPsmuxSession(sessionName) {
   try {
     paneIds = collectSessionPanes(sessionName);
   } catch {}
-  disableAllPipeCaptures(sessionName, paneIds);
+  disableAllPipeCaptures(paneIds);
 
   // pipe-pane reader가 EOF를 처리하고 종료할 시간을 준다.
   sleepMs(500);
@@ -1106,15 +1105,11 @@ export function getPsmuxSessionAttachedCount(sessionName) {
 }
 
 export function configurePsmuxKeybindings(sessionName, opts = {}) {
-  const { inProcess = false, taskListCommand = "" } = opts;
+  const { taskListCommand = "" } = opts;
   const cond = `#{==:#{session_name},${sessionName}}`;
   const target = `${sessionName}:0`;
-  const bindNext = inProcess
-    ? "select-pane -t :.+ \\; resize-pane -Z"
-    : "select-pane -t :.+";
-  const bindPrev = inProcess
-    ? "select-pane -t :.- \\; resize-pane -Z"
-    : "select-pane -t :.-";
+  const bindNext = "select-pane -t :.+";
+  const bindPrev = "select-pane -t :.-";
 
   // psmux는 세션별 서버이므로 -t target으로 세션 컨텍스트를 전달해야 한다.
   const bindSafe = (args) => {
@@ -1233,49 +1228,6 @@ export function startCapture(sessionName, paneNameOrTarget) {
   return { paneId: pane.paneId, paneName, logPath };
 }
 
-// codex -o 등 단축 플래그가 PowerShell 공통 파라미터와 충돌하는 것을 피하기 위해 bash -c로 감싼다.
-// Windows에서 PowerShell의 bash는 WSL을 가리켜 /c/Users 경로에서 exit 127이 나므로 Git Bash를 사용한다.
-const _gitBashPath = IS_WINDOWS ? resolveGitBashExecutable() : null;
-// PowerShell call operator(&)가 필요: & "C:\...\bash.exe" -c '...'
-const GIT_BASH_BIN_PS = _gitBashPath ? `& "${_gitBashPath}"` : "bash";
-// Node.js execSync에서 직접 실행할 때는 따옴표만
-const GIT_BASH_BIN_EXEC = _gitBashPath ? `"${_gitBashPath}"` : "bash";
-
-// CLI 바이너리 절대 경로 캐시 (세션 중 1회만 resolve)
-const _cliPathCache = new Map();
-function resolveCliAbsPath(name) {
-  if (_cliPathCache.has(name)) return _cliPathCache.get(name);
-  try {
-    const resolved = childProcess
-      .execSync(`${GIT_BASH_BIN_EXEC} -c "which ${name}"`, {
-        encoding: "utf8",
-        timeout: 3000,
-      })
-      .trim();
-    if (resolved) _cliPathCache.set(name, resolved);
-    return resolved || name;
-  } catch {
-    return name;
-  }
-}
-
-function wrapCliForBash(cmd) {
-  const trimmed = cmd.trimStart();
-  // PowerShell 구문(Clear-Host, Get-Content 등) 또는 completion token이 포함되면 PowerShell 직통
-  if (/Clear-Host|Get-Content|__TRIFLUX_DONE__/i.test(trimmed)) return cmd;
-  const cliMatch = trimmed.match(/^(codex|gemini)\b/u);
-  if (!cliMatch) return cmd;
-  // Node.js 측에서 절대 경로 resolve → psmux pane의 bash PATH 불일치 문제 해결 (exit 127)
-  const absPath = resolveCliAbsPath(cliMatch[1]);
-  const resolved =
-    absPath !== cliMatch[1]
-      ? trimmed.replace(new RegExp(`^${cliMatch[1]}\\b`), absPath)
-      : trimmed;
-  // 단일 따옴표 이스케이프: ' → '\''
-  const escaped = resolved.replace(/'/g, "'\\''");
-  return `${GIT_BASH_BIN_PS} -c '${escaped}'`;
-}
-
 export function dispatchCommand(sessionName, paneNameOrTarget, commandText) {
   ensurePsmuxInstalled();
   const pane = resolvePane(sessionName, paneNameOrTarget);
@@ -1287,16 +1239,14 @@ export function dispatchCommand(sessionName, paneNameOrTarget, commandText) {
   }
 
   const token = randomToken(paneName);
-  const safeCommand = IS_WINDOWS ? wrapCliForBash(commandText) : commandText;
-
   let wrapped;
   if (IS_WINDOWS) {
     // CP949 등 non-UTF-8 codepage 환경에서 CLI stdout이 깨지는 문제 방지 (belt-and-suspenders)
     const chcpPrefix = "chcp 65001 > $null; ";
-    wrapped = `${chcpPrefix}try { ${safeCommand} } finally { $trifluxExit = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }; Write-Output "${COMPLETION_PREFIX}${token}:$trifluxExit" }`;
+    wrapped = `${chcpPrefix}try { ${commandText} } finally { $trifluxExit = if ($null -ne $LASTEXITCODE) { [int]$LASTEXITCODE } else { 0 }; Write-Output "${COMPLETION_PREFIX}${token}:$trifluxExit" }`;
   } else {
     // macOS/Linux: bash 구문으로 완료 토큰 출력
-    wrapped = `{ ${safeCommand}; __ec=$?; echo "${COMPLETION_PREFIX}${token}:$__ec"; }`;
+    wrapped = `{ ${commandText}; __ec=$?; echo "${COMPLETION_PREFIX}${token}:$__ec"; }`;
   }
 
   sendKeysToPane(pane.paneId, wrapped, true);

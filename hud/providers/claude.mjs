@@ -473,7 +473,7 @@ export function fetchClaudeUsageFromApi(accessToken) {
             try {
               resolve({ ok: true, data: JSON.parse(data) });
             } catch {
-              resolve({ ok: false, status: 0 });
+              resolve({ ok: false });
             }
           } else {
             resolve({
@@ -557,12 +557,12 @@ export function readClaudeUsageSnapshot() {
   }
 
   if (cache?.data) {
-    // 에러 상태에서 보존된 stale 데이터는 backoff를 존중하되 표시용으로 반환한다.
+    // 갱신에 실패했으면 오류 종류와 상관없이 남은 값은 옛 값이다.
     if (cache.error) {
       return {
         data: stripStaleResets(cache.data),
         shouldRefresh: schedule.shouldRefresh,
-        isStale: staleBackoffActive,
+        isStale: true,
       };
     }
     // resets_at이 지난 윈도우의 percent를 0으로 보정 (stale 캐시 방지)
@@ -638,10 +638,6 @@ export function writeClaudeUsageCache(
     (errorInfo
       ? {
           consecutive429s: errorInfo.type === "rate_limit" ? 1 : 0,
-          baseDelayMs:
-            errorInfo.type === "rate_limit"
-              ? CLAUDE_USAGE_429_BACKOFF_MS
-              : CLAUDE_USAGE_ERROR_BACKOFF_MS,
           delayMs:
             errorInfo.type === "rate_limit"
               ? CLAUDE_USAGE_429_BACKOFF_MS
@@ -655,9 +651,7 @@ export function writeClaudeUsageCache(
     data,
     error: !!errorInfo,
     errorType: errorInfo?.type || null,
-    errorStatus: errorInfo?.status || null,
     consecutive429s: state.consecutive429s,
-    nextRefreshBaseMs: state.baseDelayMs,
     nextRefreshAt: Date.now() + state.delayMs,
   };
   // 에러 시 기존 유효 데이터 보존 (--% n/a 방지)
@@ -669,17 +663,13 @@ export function writeClaudeUsageCache(
     }
     if (data == null && prev?.data) {
       entry.data = prev.data;
-      entry.stale = true;
     }
   }
   writeJsonSafe(CLAUDE_USAGE_CACHE_PATH, entry);
 }
 
-export async function fetchClaudeUsage(forceRefresh = false) {
+export async function fetchClaudeUsage() {
   const existingSnapshot = readClaudeUsageSnapshot();
-  if (!forceRefresh && !existingSnapshot.shouldRefresh) {
-    return existingSnapshot.data || null;
-  }
   const cache = readJson(CLAUDE_USAGE_CACHE_PATH, null);
   const account = getClaudeAccount();
   const consecutive429s = Number.isFinite(cache?.consecutive429s)
@@ -687,11 +677,11 @@ export async function fetchClaudeUsage(forceRefresh = false) {
     : 0;
   let creds = readClaudeCredentials();
   if (!creds) {
-    writeClaudeUsageCache(null, { type: "auth", status: 0 });
+    writeClaudeUsageCache(null, { type: "auth" });
     return existingSnapshot.data || null;
   }
   if (creds.supportsUsageApi === false) {
-    writeClaudeUsageCache(null, { type: "auth", status: 0 });
+    writeClaudeUsageCache(null, { type: "auth" });
     return existingSnapshot.data || null;
   }
 
@@ -705,7 +695,7 @@ export async function fetchClaudeUsage(forceRefresh = false) {
       creds = { ...creds, ...refreshed };
       writeBackClaudeCredentials(creds);
     } else {
-      writeClaudeUsageCache(null, { type: "auth", status: 0 });
+      writeClaudeUsageCache(null, { type: "auth" });
       return existingSnapshot.data || null;
     }
   }
@@ -732,7 +722,7 @@ export async function fetchClaudeUsage(forceRefresh = false) {
         : null;
     writeClaudeUsageCache(
       existingSnapshot.data,
-      { type: errorType, status: result.status },
+      { type: errorType },
       pollState,
     );
     return existingSnapshot.data || null;
@@ -756,12 +746,10 @@ export async function fetchClaudeUsage(forceRefresh = false) {
         Math.abs(afterReset - beforeReset) > 60 * 60 * 1000
       );
     });
-  writeClaudeUsageCache(
-    usage,
-    usage ? null : { type: "unknown", status: 0 },
-    pollState,
-    { account, recheck: accountChanged || reset },
-  );
+  writeClaudeUsageCache(usage, usage ? null : { type: "unknown" }, pollState, {
+    account,
+    recheck: accountChanged || reset,
+  });
   return usage;
 }
 
@@ -808,12 +796,8 @@ export function scheduleClaudeUsageRefresh() {
       windowsHide: true,
     });
     child.unref();
-  } catch (spawnErr) {
-    // spawn 실패 시 에러 유형을 캐시에 기록 (HUD에서 원인 힌트 표시 가능)
-    writeClaudeUsageCache(null, {
-      type: "network",
-      status: 0,
-      hint: String(spawnErr?.message || spawnErr),
-    });
+  } catch {
+    // spawn 실패 시 에러 유형을 캐시에 기록한다.
+    writeClaudeUsageCache(null, { type: "network" });
   }
 }

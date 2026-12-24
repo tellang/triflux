@@ -611,31 +611,29 @@ function which(cmd) {
 
 const shellLookups = new Map();
 
-// 로그인 셸은 rc 파일을 읽느라 느리다. 같은 조회는 한 번만 하고, 먼저 불러 두면 여러 조회가 함께 돈다.
-function whichInShell(cmd, shell) {
-  const key = `${shell}\0${cmd}`;
+// 로그인 셸은 rc 파일을 읽느라 느리다. 셸마다 한 번만 띄워 두 CLI 를 함께 찾고, 먼저 불러 두면 여러 조회가 함께 돈다.
+const LOGIN_SHELL_CLIS = ["codex", "agy"];
+async function whichInShell(cmd, shell) {
+  const isLoginShell = shell === "bash" || shell === "zsh";
+  const key = isLoginShell ? shell : `${shell}\0${cmd}`;
   if (!shellLookups.has(key)) shellLookups.set(key, lookupInShell(cmd, shell));
-  return shellLookups.get(key);
+  const stdout = await shellLookups.get(key);
+  if (!isLoginShell) return stdout?.trim().split(/\r?\n/)[0] || null;
+  const found = stdout
+    ?.split(/\r?\n/)
+    .find((line) => line.startsWith(`${cmd}=`));
+  return found?.slice(cmd.length + 1) || null;
 }
 
 function lookupInShell(cmd, shell) {
-  const escapedCmd = cmd.replace(/(["\\$`])/g, "\\$1");
+  const findClis = `for c in ${LOGIN_SHELL_CLIS.join(" ")}; do echo "$c=$(command -v "$c" 2>/dev/null)"; done`;
   const shellArgs = {
     bash: [
       "bash",
-      [
-        "-lc",
-        `source ~/.bashrc 2>/dev/null || true; command -v "${escapedCmd}" 2>/dev/null`,
-      ],
+      ["-lc", `source ~/.bashrc 2>/dev/null || true; ${findClis}`],
     ],
     cmd: ["cmd", ["/c", "where", cmd]],
-    zsh: [
-      "zsh",
-      [
-        "-lc",
-        `source ~/.zshrc 2>/dev/null || true; command -v "${escapedCmd}" 2>/dev/null`,
-      ],
-    ],
+    zsh: ["zsh", ["-lc", `source ~/.zshrc 2>/dev/null || true; ${findClis}`]],
     pwsh: [
       "pwsh",
       [
@@ -653,9 +651,9 @@ function lookupInShell(cmd, shell) {
       windowsHide: true,
     });
     let stdout = "";
-    const finish = (path) => {
+    const finish = (output) => {
       clearTimeout(timer);
-      resolve(path);
+      resolve(output);
     };
     // rc 파일이 띄운 백그라운드 프로세스가 stdout 을 붙잡아도 끝없이 기다리지 않는다.
     const timer = setTimeout(() => {
@@ -668,13 +666,18 @@ function lookupInShell(cmd, shell) {
     child.stdout?.setEncoding("utf8").on("data", (chunk) => {
       stdout += chunk;
     });
-    child.on("close", (code) =>
-      finish(code === 0 ? stdout.trim().split(/\r?\n/)[0] || null : null),
-    );
+    child.on("close", (code) => finish(code === 0 ? stdout : null));
   });
 }
 
+const shellAvailability = new Map();
 function checkShellAvailable(shell) {
+  if (!shellAvailability.has(shell))
+    shellAvailability.set(shell, runsShell(shell));
+  return shellAvailability.get(shell);
+}
+
+function runsShell(shell) {
   const cmds = {
     bash: "bash --version",
     zsh: "zsh --version",
@@ -2072,8 +2075,8 @@ async function cmdDoctor(options = {}) {
     // --fix 단계에서 실패했거나 바뀐 조회를 최종 진단에 다시 쓰지 않는다.
     shellLookups.clear();
     if (process.platform !== "win32")
-      for (const cli of ["codex", "agy"])
-        for (const shell of ["bash", "zsh"]) whichInShell(cli, shell);
+      for (const shell of ["bash", "zsh"])
+        whichInShell(LOGIN_SHELL_CLIS[0], shell);
     const mods = await modsInspection;
     addDoctorCheck(report, { name: "triflux-mods", ...mods });
     if (mods.status === "current")
@@ -2109,13 +2112,7 @@ async function cmdDoctor(options = {}) {
       for (const profile of REQUIRED_CODEX_PROFILES) {
         const profilePath = join(CODEX_DIR, `${profile.name}.config.toml`);
         if (existsSync(profilePath)) {
-          ok(
-            `${profile.name}: 정상${profile.proOnly ? ` ${DIM}(Pro 전용)${RESET}` : ""}`,
-          );
-        } else if (profile.proOnly) {
-          info(
-            `${profile.name}: 미설정 ${DIM}(Pro 전용 — Plus/기본에서는 불필요)${RESET}`,
-          );
+          ok(`${profile.name}: 정상`);
         } else {
           missingProfiles.push(profile.name);
           warn(
@@ -2151,7 +2148,7 @@ async function cmdDoctor(options = {}) {
       );
       if (legacyFound.length > 0) {
         warn(`구형 모델 감지: ${legacyFound.join(", ")}`);
-        info("최신 프로필로 마이그레이션: tfx setup 또는 tfx profile");
+        info("최신 프로필로 마이그레이션: tfx setup");
         addDoctorCheck(report, {
           name: "codex-legacy-models",
           status: "issues",
@@ -2667,9 +2664,8 @@ async function cmdDoctor(options = {}) {
             }
           })
           .filter(Boolean);
-        const unresolved = entries.filter((e) => !e.resolved);
 
-        if (unresolved.length === 0) {
+        if (entries.length === 0) {
           addDoctorCheck(report, {
             name: "cli-issues",
             status: "ok",
@@ -2679,7 +2675,7 @@ async function cmdDoctor(options = {}) {
           ok("미해결 이슈 없음");
         } else {
           const groups = {};
-          for (const e of unresolved) {
+          for (const e of entries) {
             const key = `${e.cli}:${e.pattern}`;
             if (!groups[key]) groups[key] = { ...e, count: 0 };
             groups[key].count++;
@@ -2736,20 +2732,18 @@ async function cmdDoctor(options = {}) {
               remaining.map((e) => JSON.stringify(e)).join("\n") +
                 (remaining.length ? "\n" : ""),
             );
-            if (purged > 0) {
-              ok(`${purged}개 stale 로그 항목 삭제 (7일 초과)`);
-              report.actions.push({
-                name: "purge-stale-logs",
-                status: "applied",
-                count: purged,
-              });
-            }
+            ok(`${purged}개 stale 로그 항목 삭제 (7일 초과)`);
+            report.actions.push({
+              name: "purge-stale-logs",
+              status: "applied",
+              count: purged,
+            });
           }
           addDoctorCheck(report, {
             name: "cli-issues",
-            status: unresolved.length === 0 ? "ok" : "issues",
+            status: "issues",
             path: issuesFile,
-            unresolved: unresolved.length,
+            unresolved: entries.length,
           });
         }
       } catch (e) {
@@ -3673,7 +3667,11 @@ async function main() {
   const cmd = NORMALIZED_ARGS[0] || "help";
   const cmdArgs = NORMALIZED_ARGS.slice(1);
 
-  if (!(["update", "setup"].includes(cmd) && cmdArgs.includes("--check")))
+  const changesInstall =
+    ["setup", "update"].includes(cmd) &&
+    !cmdArgs.some((arg) => ["--check", "--dry-run"].includes(arg));
+  const repairs = cmd === "doctor" && cmdArgs.includes("--fix");
+  if ((changesInstall || repairs) && !cmdArgs.some(isHelpArg))
     cleanupTmpFiles({
       protectPaths: [process.env.HOME, process.env.USERPROFILE],
     }).catch(() => {});

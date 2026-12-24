@@ -4,7 +4,6 @@ set -euo pipefail
 
 _AGY_HEADLESS_BIN=""
 _AGY_HEADLESS_SUPPORTED=1
-_AGY_CLAUDE_FALLBACK=0
 
 # 신뢰 경계: 파일을 source/eval 하지 않고 allowlist literal만 읽는다.
 resolve_machine_profile_path() {
@@ -227,7 +226,6 @@ cleanup_mcp_files() {
 }
 
 cleanup_workers() {
-  deregister_agent 2>/dev/null || true
   if [[ ! -f "$_PID_TRACK" ]]; then cleanup_mcp_files; return; fi
   local self_pid="${BASHPID:-}"
   [[ -n "$self_pid" ]] || self_pid="$(exec sh -c 'echo "$PPID"')"
@@ -462,8 +460,6 @@ GEMINI_PROFILES_PATH="${GEMINI_PROFILES_PATH:-${HOME}/.gemini/triflux-profiles.j
 
 MAX_STDOUT_BYTES="${TFX_MAX_STDOUT_BYTES:-16777216}"  # 16MB 물리 폭주 방어선 (<=0 무제한)
 TIMESTAMP=$(date +%s)
-TFX_PROBE_DIR="${TFX_PROBE_DIR:-${TFX_TMP}/tfx-probe}"
-mkdir -p "$TFX_PROBE_DIR" 2>/dev/null || true
 
 estimate_expected_duration_sec() {
   local profile="${1:-}" prompt="${2:-}"
@@ -581,18 +577,6 @@ append_agy_anti_overclaim() {
   printf '%s' "--- END DISCIPLINE ---"
 }
 
-read_probe_state() {
-  local pid="$1"
-  local state_file="${TFX_PROBE_STATE_FILE:-${TFX_PROBE_DIR}/${pid}.json}"
-  [[ -f "$state_file" ]] || return 1
-  # 2-step read (#162): health-probe.mjs 의 atomic write (tmp+rename) 가 도입되었지만
-  # writer 쪽 OS race 또는 race-free 보장을 못 받는 환경 (예: 일부 FS) 에서 빈/부분 파일
-  # 을 sed 가 읽고 stale state 를 반환하는 것을 방지하기 위해 size 가 너무 작으면 무시.
-  local size
-  size=$(wc -c < "$state_file" 2>/dev/null || printf '0')
-  [[ "$size" -ge 20 ]] || return 1
-  sed -n 's/.*"state"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$state_file" 2>/dev/null | head -1
-}
 RUN_ID="${TIMESTAMP}-$$-${RANDOM}"
 STDERR_LOG="${TFX_TMP}/tfx-route-${AGENT_TYPE}-${RUN_ID}-stderr.log"
 STDOUT_LOG="${TFX_TMP}/tfx-route-${AGENT_TYPE}-${RUN_ID}-stdout.log"
@@ -601,7 +585,6 @@ CODEX_LAST_MESSAGE_LOG="${TFX_TMP}/tfx-route-${AGENT_TYPE}-${RUN_ID}-last-messag
 TFX_TEAM_NAME="${TFX_TEAM_NAME:-}"
 TFX_TEAM_TASK_ID="${TFX_TEAM_TASK_ID:-}"
 TFX_TEAM_AGENT_NAME="${TFX_TEAM_AGENT_NAME:-${AGENT_TYPE}-worker-$$}"
-TFX_TEAM_LEAD_NAME="${TFX_TEAM_LEAD_NAME:-team-lead}"
 
 TFX_PKG_ROOT=""
 _tfx_breadcrumb="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.tfx-pkg-root"
@@ -611,17 +594,6 @@ fi
 unset _tfx_breadcrumb
 
 ORIGINAL_AGENT=""
-
-register_agent() {
-  local agent_file="${TFX_TMP}/tfx-agent-$$.json"
-  # route policy가 provider enum과 agent 토큰을 검증했다.
-  printf '{"pid":%s,"cli":"%s","agent":"%s","started":%s}\n' "$$" "$CLI_TYPE" "$AGENT_TYPE" "$(date +%s)" \
-    > "$agent_file" 2>/dev/null || true
-}
-
-deregister_agent() {
-  rm -f "${TFX_TMP}/tfx-agent-$$.json" 2>/dev/null || true
-}
 
 normalize_script_path() {
   local path="${1:-}"
@@ -701,21 +673,6 @@ jev_enabled() {
     process.stdout.write(isJevEnabled() ? "true" : "false");
   ' "$module_path" 2>/dev/null)" || return 1
   [[ "$enabled" == "true" ]]
-}
-
-bridge_json_get() {
-  local json="${1:-}"
-  local path="${2:-}"
-  [[ -z "$json" || -z "$path" ]] && return 1
-
-  "$NODE_BIN" -e '
-    const data = JSON.parse(process.argv[1] || "{}");
-    const keys = String(process.argv[2] || "").split(".").filter(Boolean);
-    let value = data;
-    for (const key of keys) value = value?.[key];
-    if (value === undefined || value === null) process.exit(1);
-    process.stdout.write(typeof value === "object" ? JSON.stringify(value) : String(value));
-  ' -- "$json" "$path" 2>/dev/null
 }
 
 team_complete_task() {
@@ -991,8 +948,6 @@ auto_reroute() {
   esac
   [[ "$failed_cli" != "antigravity" ]] || log_agy_quota_fallback "$target_cli"
 
-  local quota_marker="$TFX_TMP/tfx-quota-${failed_cli}-$(date +%Y%m%d)"
-  echo "$(date +%s)" >> "$quota_marker"
   ORIGINAL_AGENT="$AGENT_TYPE"
   export TFX_REROUTED_FROM="$next_visited"
   [[ -z "$effective_candidates_json" ]] || export TFX_REROUTE_CANDIDATES_JSON="$effective_candidates_json"
@@ -1093,7 +1048,6 @@ route_agent() {
     "$sd/lib/agy-profiles.mjs" \
     ${TFX_PKG_ROOT:+"$TFX_PKG_ROOT/scripts/lib/agy-profiles.mjs"} || true)"
   [[ -z "$agy_module" ]] || query+=(--agy-profiles-module "$agy_module")
-  [[ -z "${JEV_TIER_SHIFT:-}" ]] || query+=(--tier-shift "$JEV_TIER_SHIFT")
   is_nested_codex_runtime && query+=(--nested)
   if ! policy_row=$(
     TFX_CODEX_OK="$_rt_codex_ok" \
@@ -1224,7 +1178,6 @@ _SAVED_REROUTE_CANDIDATES_JSON="${TFX_REROUTE_CANDIDATES_JSON:-}"
 _SAVED_SAME_VENDOR_FRESH_SESSION="${TFX_SAME_VENDOR_FRESH_SESSION:-0}"
 unset TFX_REROUTE_CANDIDATES_JSON TFX_SAME_VENDOR_FRESH_SESSION
 JEV_NEEDED_MCP_SERVERS=""
-JEV_TIER_SHIFT=""
 JEV_CLAUDE_MODEL=""
 JEV_CLAUDE_EFFORT=""
 
@@ -1238,32 +1191,18 @@ if [[ -z "${TFX_PREFLIGHT_LOADED:-}" ]]; then
   fi
   unset _preflight_script
   # eval 대신 \x1e (ASCII 30) delimited read 로 인젝션 위험을 차단한다.
-  # 계정 tier/agent 이름에 `|` 가 포함될 때 필드 분리가 깨지지 않게 `\x1e` 를 쓴다.
-  IFS=$'\x1e' read -r _pf_codex _pf_antigravity _pf_plan _pf_agents _pf_antigravity_status _pf_antigravity_source _pf_antigravity_reason < <(
+  IFS=$'\x1e' read -r _pf_codex _pf_antigravity < <(
     "$NODE_BIN" -e '
       try {
         const c = JSON.parse(require("fs").readFileSync(require("path").join(require("os").homedir(),".claude","cache","tfx-preflight.json"),"utf8"));
-        const parts = [
-          c?.codex?.ok ? "1" : "0",
-          c?.antigravity?.ok ? "1" : "0",
-          (c?.codex_plan?.plan && c.codex_plan.plan !== "unknown" && c.codex_plan.plan !== "api") ? c.codex_plan.plan : "",
-          Array.isArray(c?.available_agents) ? c.available_agents.join(",") : "",
-          c?.antigravity?.status || "",
-          c?.antigravity?.auth_source || "",
-          c?.antigravity?.reason || ""
-        ];
-        process.stdout.write(parts.join("\x1e"));
-      } catch { process.stdout.write("0\x1e0\x1e\x1e\x1e\x1e\x1e"); }
+        process.stdout.write(`${c?.codex?.ok ? "1" : "0"}\x1e${c?.antigravity?.ok ? "1" : "0"}`);
+      } catch { process.stdout.write("0\x1e0"); }
     ' 2>/dev/null
   ) || true
   export TFX_CODEX_OK="${TFX_CODEX_OK:-${_pf_codex:-0}}"
   export TFX_ANTIGRAVITY_OK="${TFX_ANTIGRAVITY_OK:-${_pf_antigravity:-0}}"
-  [[ -n "${_pf_antigravity_status:-}" ]] && export TFX_ANTIGRAVITY_STATUS="$_pf_antigravity_status"
-  [[ -n "${_pf_antigravity_source:-}" ]] && export TFX_ANTIGRAVITY_AUTH_SOURCE="$_pf_antigravity_source"
-  [[ -n "${_pf_antigravity_reason:-}" ]] && export TFX_ANTIGRAVITY_REASON="$_pf_antigravity_reason"
-  [[ -n "${_pf_agents:-}" ]] && export TFX_AVAILABLE_AGENTS="$_pf_agents"
   export TFX_PREFLIGHT_LOADED=1
-  unset _pf_codex _pf_antigravity _pf_plan _pf_agents _pf_antigravity_status _pf_antigravity_source _pf_antigravity_reason
+  unset _pf_codex _pf_antigravity
 fi
 TFX_WORKER_INDEX="${TFX_WORKER_INDEX:-}"
 TFX_SEARCH_TOOL="${TFX_SEARCH_TOOL:-}"
@@ -1367,14 +1306,6 @@ is_cli_available() {
       return 1
       ;;
   esac
-}
-
-apply_cli_disable_policy() {
-  return 0
-}
-
-apply_no_claude_native_mode() {
-  return 0
 }
 
 ## Retry snapshot profile plumbing.
@@ -1691,13 +1622,8 @@ apply_codex_profile_override() {
   echo "[tfx-route] Codex profile override: ${TFX_CODEX_PROFILE} -> ${CODEX_OVERRIDE_PROFILE}" >&2
 }
 
-apply_verifier_override() {
-  return 0
-}
-
 MCP_CACHE="${HOME}/.claude/cache/mcp-inventory.json"
 MCP_FILTER_SCRIPT=""
-MCP_PROFILE_REQUESTED="auto"
 MCP_RESOLVED_PROFILE="default"
 MCP_HINT=""
 ALLOWED_MCP_SERVERS=()
@@ -1717,7 +1643,6 @@ resolve_mcp_policy() {
   local filter_script
   if ! filter_script=$(resolve_mcp_filter_script); then
     echo "[tfx-route] 경고: mcp-filter.mjs를 찾지 못해 기본 MCP 정책을 사용합니다." >&2
-    MCP_PROFILE_REQUESTED="$MCP_PROFILE"
     MCP_RESOLVED_PROFILE="$MCP_PROFILE"
     MCP_HINT=""
     ALLOWED_MCP_SERVERS=()
@@ -1746,10 +1671,10 @@ resolve_mcp_policy() {
 
   MCP_POLICY_ROW="$_raw"
 
-  # mcp-filter delimited 출력의 6필드. 필드 수가 바뀌면 마지막 변수에 나머지가 섞인다.
-  local _allowed_servers _codex_flags _codex_config_json
-  IFS=$'\x1e' read -r MCP_PROFILE_REQUESTED MCP_RESOLVED_PROFILE MCP_HINT \
-    _allowed_servers _codex_flags _codex_config_json <<< "$_raw"
+  # mcp-filter delimited 출력의 5필드. TFX_PKG_ROOT 의 옛 필터가 여섯째 필드를 내도 플래그에 섞이지 않게 버린다.
+  local _requested _allowed_servers _codex_flags
+  IFS=$'\x1e' read -r _requested MCP_RESOLVED_PROFILE MCP_HINT \
+    _allowed_servers _codex_flags _ <<< "$_raw"
   IFS=',' read -r -a ALLOWED_MCP_SERVERS <<< "$_allowed_servers"
   IFS=$'\x1f' read -r -a CODEX_CONFIG_FLAGS <<< "$_codex_flags"
 
@@ -1919,8 +1844,6 @@ heartbeat_monitor() {
       fi
     else
       stall_count=$((stall_count + interval))
-      local probe_state=""
-      probe_state="$(read_probe_state "$pid" 2>/dev/null || true)"
       if [[ "$pid_gone" == "true" ]]; then
         if [[ -n "$last_known_forks" ]]; then
           local _alive=false
@@ -1940,13 +1863,9 @@ heartbeat_monitor() {
           fi
           echo "[tfx-heartbeat] pid=$pid elapsed=${elapsed}s output=${current_size}B${expected_suffix} status=draining(${post_exit_checks}/${max_post_exit_checks})" >&2
         fi
-      elif [[ "$probe_state" =~ ^(mcp_initializing|input_wait)$ ]]; then
-        stall_count=0
-        jev_stall_hits=0
-        echo "[tfx-heartbeat] pid=$pid elapsed=${elapsed}s output=${current_size}B${expected_suffix} status=${probe_state}(probe-grace)" >&2
       else
         if [[ "$stall_count" -ge 60 && "$stall_count" -lt "$stall_threshold" ]] && jev_enabled; then
-          local _jev_bridge="" _jev_out="" _jev_status=""
+          local _jev_bridge="" _jev_out=""
           if declare -f resolve_bridge_script >/dev/null 2>&1; then
             _jev_bridge="$(resolve_bridge_script 2>/dev/null || true)"
           fi
@@ -2145,7 +2064,6 @@ run_stream_worker() {
     "$runner_script"
     "--type" "$worker_type"
     "--timeout-ms" "$((HARD_CEILING_SEC * 1000))"
-    "--stall-ms" "$((STALL_THRESHOLD_SEC * 1000))"
     "--cwd" "$PWD"
     "$@"
   )
@@ -2632,9 +2550,6 @@ main() {
 
   route_agent "$AGENT_TYPE"
   apply_cli_mode
-  apply_no_claude_native_mode
-  apply_verifier_override
-  apply_cli_disable_policy
   apply_jev_pre_route
   [[ "$CLI_TYPE" != "antigravity" ]] || CLI_ARGS="$(build_antigravity_base)"
   apply_codex_profile_override
@@ -2794,8 +2709,6 @@ FALLBACK_EOF
   fi
   [[ -n "$TFX_TEAM_NAME" ]] && echo "[tfx-route] team=$TFX_TEAM_NAME task=$TFX_TEAM_TASK_ID agent=$TFX_TEAM_AGENT_NAME" >&2
   [[ -n "${TFX_REROUTED_FROM:-}" ]] && echo "[tfx-route] rerouted_from=$TFX_REROUTED_FROM" >&2
-
-  register_agent
 
   local exit_code=0
   local start_time
@@ -3041,7 +2954,7 @@ FALLBACK_EOF
     post_script="${HOME}/.claude/scripts/tfx-route-post.mjs"
   fi
   if [[ -f "$post_script" ]]; then
-    node "$post_script" \
+    "$NODE_BIN" "$post_script" \
       --agent "$AGENT_TYPE" \
       --cli "$CLI_TYPE" \
       --cli-cmd "$CLI_CMD" \

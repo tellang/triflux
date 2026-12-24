@@ -1,8 +1,8 @@
 import { writeFileSync } from "node:fs";
+import { powershellSingleQuote, shellQuote } from "@triflux/core/hub/cli-adapter-base.mjs";
 import { writePromptToTmpFile } from "@triflux/core/hub/lib/prompt-tmp.mjs";
 import { WORKER_MCP_LAUNCHER } from "@triflux/core/hub/lib/worker-mcp.mjs";
 import { IS_WINDOWS } from "@triflux/core/hub/platform.mjs";
-import { powershellSingleQuote, shellQuote } from "./terminal-opener.mjs";
 
 class ClaudeBackend {
   // 프롬프트를 argv 로 넘기면 ps 에 보인다. claude --print 는 프롬프트 인자가 없으면 stdin 을 읽는다.

@@ -11,15 +11,28 @@ All notable changes to triflux will be documented in this file.
 - `tfx doctor`가 이미 패치한 agy 바이너리(300MB 이상)를 통째로 메모리에 올리지 않고 해시만 비교한다.
 - `tfx-live`의 원격 tmux, `ps` 호출이 `remote-spawn`처럼 SSH 연결을 재사용한다. 마지막 호출 뒤 60초 동안 쓰지 않으면 끊는다.
 - `tfx-lead`: 호스트나 워커가 여럿이면 상태 확인, 세션 시작, 지시 전송을 동시에 하도록 적는다.
+- `tfx-live`는 모르는 플래그를 받으면 무시하지 않고 오류로 끝난다.
+- `tfx lead`는 시작할 때 MCP 공개 목록을 갱신하지 않는다. 500ms 제한 안에 끝날 수 없던 작업이다. 갱신은 `tfx mcp catalog-refresh`로 한다.
+- `tfx mcp list`는 `~/.claude.json`의 서버를 읽고, 설정에 없는 서버를 고정으로 보여 주지 않는다.
+- 임시 파일 정리는 `setup`, `update`, `doctor --fix`에서만 실행한다. 조회 명령은 파일을 지우지 않는다.
+- `tfx-live ask`가 Claude 데몬의 긴 응답을 기다릴 때 화면 전체를 조각마다 다시 그리지 않아 CPU를 훨씬 적게 쓴다.
 
 ### Removed
 - MCP 서버를 묶어 배포하던 구조의 잔재인 `config/mcp-registry.json`과 `TFX_MCP_REGISTRY_PATH`를 없앤다. `tfx setup`은 더 이상 사용자 설정의 `npx` MCP 버전을 바꾸지 않는다. MCP 추천에 필요한 서버 식별값은 추천 코드에 둔다.
+- 허브 서버, swarm, 옛 팀 모드에서 남은 코드와 연결된 적 없는 Jev 판정 함수를 지운다. `hub/bridge.mjs`의 `jev-batch`, `handoff-check`, `judge-ack`, `judge-review` 하위 명령도 없어진다.
 
 ### Fixed
 - mods: `tfx lead`로 시작한 Claude 세션을 리드로 자동 인식하지 못하던 문제를 고친다. 파일 목록 항목의 종류를 없는 필드(`type`)로 읽고 있었다.
 - 배포 패키지 README의 모델 표에 Helium 전환을 반영한다.
 - mods: 회신 명령이나 코드 인용을 결과 파일 경로로 세어, 결과 파일이 없는 긴 보고의 원문을 잃던 문제를 고친다.
 - doctor: `tfx doctor --fix`가 agy 1.6.3에도 peer-wake 바이너리 패치를 적용한다. 쉬고 있는 agy 세션이 피어 메시지를 받아도 깨어나지 않는 업스트림 버그가 1.6.3에도 남아 있다.
+- 읽기 전용으로 맡긴 Claude 워커에 권한 확인을 건너뛰는 플래그가 붙던 문제와 최종 답이 두 번 출력되던 문제를 고친다.
+- Codex 워커의 최종 답에서 JSON 줄과 빈 줄이 사라지던 문제를 고친다.
+- `remote-spawn`이 이름이 비슷한 옆 디렉터리나 심볼릭 링크 너머의 파일을 원격으로 보내던 문제를 고친다.
+- setup이 Codex 최상위 기본값을 다른 테이블 안에 넣거나 100바이트 미만의 정상 설정에서 프로필을 만들지 않던 문제를 고친다.
+- `TFX_STALL_KILL`이 headless 워커에 전달되지 않던 문제를 고친다.
+- `tfx-live send --via-tmux`가 답을 받고도 실패로 끝나던 문제를 고친다.
+- HUD가 갱신에 실패한 Claude 사용량을 현재 값처럼 보이던 문제를 고친다.
 
 ## [11.6.0] - 2026-12-22
 

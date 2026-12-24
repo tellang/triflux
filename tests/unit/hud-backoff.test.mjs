@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { computeClaudeUsagePollState } from "../../hud/providers/claude.mjs";
 
 describe("hud usage backoff", () => {
-  it("다른 Claude 계정 캐시는 숨기고 429 backoff 중에만 갱신을 미룬다", () => {
+  it("다른 Claude 계정 캐시는 숨기고, 갱신에 실패한 뒤 남은 값은 stale 로 표시한다", () => {
     const home = mkdtempSync(join(tmpdir(), "triflux-claude-account-"));
     try {
       const snapshots = JSON.parse(
@@ -32,9 +32,14 @@ describe("hud usage backoff", () => {
             writeJsonSafe(CLAUDE_USAGE_CACHE_PATH, { timestamp: Date.now(), account: "old", data, error: !!errorType, errorType, nextRefreshAt: Date.now() + 60000 });
             snapshots.push(readClaudeUsageSnapshot());
           }
-          writeClaudeUsageCache(null, { type: "auth", status: 401 });
+          writeClaudeUsageCache(null, { type: "auth" });
           snapshots.push(readClaudeUsageSnapshot());
           snapshots.push({ account: readJson(CLAUDE_USAGE_CACHE_PATH).account });
+          for (const type of ["auth", "network", "rate_limit"]) {
+            writeJsonSafe(CLAUDE_USAGE_CACHE_PATH, { timestamp: Date.now(), account: "current", data });
+            writeClaudeUsageCache(null, { type });
+            snapshots.push(readClaudeUsageSnapshot());
+          }
           process.stdout.write(JSON.stringify(snapshots));
         `,
           ],
@@ -58,6 +63,10 @@ describe("hud usage backoff", () => {
       assert.equal(snapshots[4].data, null);
       assert.equal(snapshots[4].shouldRefresh, true);
       assert.equal(snapshots[5].account, "old");
+      for (const snapshot of snapshots.slice(6)) {
+        assert.equal(snapshot.data.fiveHourPercent, 40);
+        assert.equal(snapshot.isStale, true);
+      }
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

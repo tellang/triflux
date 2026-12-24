@@ -136,7 +136,9 @@ function auditClaudeMd() {
 }
 
 function auditMcp() {
+  const claudeJsonPath = join(HOME, ".claude.json");
   const mcpPaths = [
+    claudeJsonPath,
     join(CLAUDE_DIR, "mcp_servers.json"),
     join(CLAUDE_DIR, ".mcp.json"),
     join(process.cwd(), ".claude", "mcp.json"),
@@ -155,7 +157,14 @@ function auditMcp() {
       continue;
     }
 
-    const servers = config.mcpServers || config.servers || config;
+    // ~/.claude.json 에는 다른 설정도 함께 들어 있어 파일 전체를 서버 목록으로 보지 않는다.
+    const servers =
+      mcpPath === claudeJsonPath
+        ? {
+            ...config.mcpServers,
+            ...config.projects?.[process.cwd()]?.mcpServers,
+          }
+        : config.mcpServers || config.servers || config;
     for (const [name, def] of Object.entries(servers)) {
       if (!def || typeof def !== "object") continue;
       totalServers++;

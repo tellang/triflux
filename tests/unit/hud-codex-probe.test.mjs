@@ -77,8 +77,6 @@ test("normalizeAppServerRateLimits: byLimitId 전체를 snake_case 스냅샷으�
   assert.equal(codex.primary.resets_at, 1783767909);
   assert.equal(codex.secondary.window_minutes, 10080);
   assert.equal(codex.timestamp, "2026-07-11T09:00:00.000Z");
-  assert.equal(codex.probe, true);
-  assert.equal(codex.tokens, null);
   const spark = out.find((s) => s.limitId === "codex_bengalfox");
   assert.equal(spark.primary.used_percent, 3);
 });

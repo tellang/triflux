@@ -33,13 +33,9 @@ export function normalizeClaudeAgentSession(row = {}) {
     state,
     status,
   };
-  maybeAssign(normalized, "cwd", row.cwd);
-  maybeAssign(normalized, "name", row.name);
-  maybeAssign(normalized, "kind", row.kind);
   maybeAssign(normalized, "waitingFor", row.waitingFor ?? row.waiting_for);
   maybeAssign(normalized, "startedAt", row.startedAt ?? row.started_at);
   maybeAssign(normalized, "updatedAt", row.updatedAt ?? row.updated_at);
-  maybeAssign(normalized, "pid", row.pid);
   return normalized;
 }
 

@@ -15,7 +15,6 @@ import {
   resolveNestedCodexAgentProfile,
   resolveWorkerModel,
 } from "../../scripts/lib/agent-route-policy.mjs";
-import { sliceUtf8ByBytes } from "../../scripts/lib/utf8-slice.mjs";
 import { escapePwshSingleQuoted } from "@triflux/core/hub/cli-adapter-base.mjs";
 import {
   judgeWorkerHealth,
@@ -47,7 +46,6 @@ import {
   dispatchCommand,
   killPsmuxSession,
   psmuxExec,
-  psmuxSessionExists,
   startCapture,
   waitForCompletion,
 } from "./psmux.mjs";
@@ -206,7 +204,7 @@ function buildRouteBackedHeadlessCommand(
   const lifecycleEnv = [
     "TFX_HARD_CEILING_SEC",
     "TFX_STALL_THRESHOLD",
-    "TFX_STALL_INTERVENTION_SEC",
+    "TFX_STALL_KILL",
   ]
     .filter((key) => process.env[key])
     .map((key) => `${key}=${shellQuote(process.env[key])} `)
@@ -324,7 +322,7 @@ export async function prepareHeadlessWorkerModel(assignment, options = {}) {
 }
 
 export function buildHeadlessCommand(cli, prompt, resultFile, opts = {}) {
-  const { handoff = true, mcp, contextFile, model, cwd } = opts;
+  const { handoff = true, mcp, model, cwd } = opts;
   const resolvedCli = resolveCliType(cli);
   const routeAgent = opts.role || cli;
   const reviewByAuthor = [
@@ -332,22 +330,6 @@ export function buildHeadlessCommand(cli, prompt, resultFile, opts = {}) {
     "quality-reviewer",
     "security-reviewer",
   ].includes(routeAgent);
-
-  // contextFile 처리: 32KB(32768 bytes) 초과 시 UTF-8 코드포인트 경계 안전 절단
-  let contextPrefix = "";
-  if (contextFile && existsSync(contextFile)) {
-    const contextSource = resolve(contextFile);
-    const rawCtx = readFileSync(contextFile, "utf8");
-    const slicedCtx = sliceUtf8ByBytes(rawCtx, 32768, { from: "start" });
-    let ctx = slicedCtx.text;
-    const truncated = slicedCtx.truncated;
-    if (truncated) {
-      ctx = `${ctx}\n[... truncated at 32KB]`;
-    }
-    if (ctx.length > 0) {
-      contextPrefix = `<prior_context source="${contextSource}" truncated="${truncated ? "true" : "false"}">\n${ctx}\n</prior_context>\nBase your work on the prior_context above; if it conflicts with the task below, the task wins.\n\n`;
-    }
-  }
 
   const mcpHint =
     mcp && MCP_PROFILE_HINTS[mcp]
@@ -361,7 +343,7 @@ export function buildHeadlessCommand(cli, prompt, resultFile, opts = {}) {
   const recommendationHint = opts.mcpRecommendation
     ? formatMcpRecommendation(opts.mcpRecommendation)
     : "";
-  const fullPrompt = `${contextPrefix}${prompt}${mcpHint}${workspaceHint}${handoffHint}${recommendationHint}`;
+  const fullPrompt = `${prompt}${mcpHint}${workspaceHint}${handoffHint}${recommendationHint}`;
 
   // 보안: 프롬프트를 임시 파일에 쓰고 파일 참조로 전달한다(셸 주입 방지).
   const promptFile = join(
@@ -553,7 +535,6 @@ export function createActivityPollGuard({
   statSyncFn = statSync,
 }) {
   const controller = new AbortController();
-  let lastMtime = 0;
   let checking = false;
 
   const finishIfTimedOut = async () => {
@@ -576,14 +557,10 @@ export function createActivityPollGuard({
         /* result file has not been created yet */
       }
       lifecycle.observe(`${content}\0${mtime}`);
-      lastMtime = mtime || lastMtime;
       void finishIfTimedOut();
     },
     get timeoutReason() {
       return lifecycle.timeoutReason;
-    },
-    get lastMtime() {
-      return lastMtime;
     },
   });
 }
@@ -802,11 +779,7 @@ async function dispatchBatch(sessionName, assignments, opts = {}) {
           mcpRecommendation,
         },
       );
-      const scriptDir = join(resultDir(), sessionName);
-      const dispatch = dispatchCommand(sessionName, paneName, cmd, {
-        scriptDir,
-        scriptName: paneName,
-      });
+      const dispatch = dispatchCommand(sessionName, paneName, cmd);
 
       // P1 fix: 비-progressive에서는 pane 리네임 금지 — 캡처 로그 경로가 타이틀 기반이므로
       // 리네임하면 waitForCompletion이 "codex (role).log"를 찾지만 실제는 "worker-N.log"로 불일치
@@ -996,7 +969,6 @@ async function collectResults(results) {
         sessionDead: completion.sessionDead || false,
         handoff: handoffResult.handoff,
         handoffFormatted: handoffResult.formatted,
-        handoffValid: handoffResult.valid,
         handoffFallback: handoffResult.fallback,
       };
     }),
@@ -1156,30 +1128,6 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
   };
 }
 
-export async function runHeadlessWithCleanup(assignments, opts = {}) {
-  const { sessionPrefix = "tfx-hl", ...runOpts } = opts;
-  const sessionName = `${sessionPrefix}-${Date.now().toString(36).slice(-6)}`;
-  const deps = opts._deps || {};
-  const run = deps.runHeadless || runHeadless;
-  const sessionOwnership = createHeadlessSessionOwnership(
-    deps.killPsmuxSession || killPsmuxSession,
-  );
-  const agentsRows = createAgentsRowOwnership();
-
-  try {
-    return await run(sessionName, assignments, {
-      ...runOpts,
-      _sessionOwnership: sessionOwnership,
-      _agentsRows: agentsRows,
-    });
-  } finally {
-    await agentsRows.release();
-    sessionOwnership.release();
-    // WT split pane은 psmux 종료 시 셸이 끝나면서 자동으로 닫힘
-    // 수동 close-pane 불필요 (레이스 컨디션으로 WT 에러 발생)
-  }
-}
-
 export function applyTrifluxTheme(sessionName) {
   const opts = [
     // Status bar — Catppuccin Mocha 기반
@@ -1279,7 +1227,6 @@ async function openHeadlessAgentsRows(
         cwd: d.cwd || process.cwd(),
       });
       rows.add(row.short);
-      d.agentsRowShort = row.short;
     } catch (error) {
       emitObserverWarning(
         opts.safeProgress,
@@ -1375,7 +1322,7 @@ export function createHeadlessAutoAttachHandler(
         let attachResult;
         if (platform === "win32") {
           const attach = deps.autoAttachTerminal || autoAttachTerminal;
-          attachResult = attach(sessionName, {}, workerCount);
+          attachResult = attach(sessionName, workerCount);
         } else {
           const attach = deps.attachHeadlessTmuxPane || attachHeadlessTmuxPane;
           attachResult = attach(sessionName, {
@@ -1405,11 +1352,7 @@ export function createHeadlessAutoAttachHandler(
   };
 }
 
-export async function autoAttachTerminal(
-  sessionName,
-  _opts = {},
-  workerCount = 2,
-) {
+export async function autoAttachTerminal(sessionName, workerCount = 2) {
   if (process.platform !== "win32") return false;
   if (!process.env.WT_SESSION) return false;
 
@@ -1464,18 +1407,6 @@ export async function autoAttachTerminal(
   }
 }
 
-export function getProgressSnapshots(sessionName, dispatches, lines = 15) {
-  if (!psmuxSessionExists(sessionName)) return [];
-  return dispatches.map((d) => {
-    try {
-      const snapshot = capturePsmuxPane(d.paneId, lines);
-      return { paneName: d.paneName, cli: d.cli, snapshot };
-    } catch {
-      return { paneName: d.paneName, cli: d.cli, snapshot: "(캡처 실패)" };
-    }
-  });
-}
-
 // 반환된 handle의 kill()을 호출해 세션을 정리해야 한다.
 export async function runHeadlessInteractive(
   sessionName,
@@ -1486,14 +1417,9 @@ export async function runHeadlessInteractive(
     autoAttach = false,
     leadPane = null,
     leadTmux = null,
-    signal,
-    maxIdleSec = 0,
     ...runOpts
   } = opts;
-  const headlessOpts = { ...runOpts, leadPane, leadTmux };
-
   // autoAttach를 session_created 시점에 트리거 (CLI 실행 전에 터미널 열림)
-  const userOnProgress = headlessOpts.onProgress;
   const onProgress = createHeadlessAutoAttachHandler(
     sessionName,
     assignments.length,
@@ -1501,16 +1427,11 @@ export async function runHeadlessInteractive(
       autoAttach,
       leadPane,
       leadTmux,
-      onProgress: userOnProgress,
-      _deps: headlessOpts._deps,
+      onProgress: runOpts.onProgress,
+      _deps: runOpts._deps,
     },
   );
-  const interactiveRunOpts = {
-    ...headlessOpts,
-    autoAttach,
-    onProgress,
-  };
-  const deps = headlessOpts._deps || {};
+  const deps = runOpts._deps || {};
   const run = deps.runHeadless || runHeadless;
   let sessionOwnership = createHeadlessSessionOwnership(
     deps.killPsmuxSession || killPsmuxSession,
@@ -1519,7 +1440,8 @@ export async function runHeadlessInteractive(
 
   // Phase 1: 세션 생성 → 즉시 관찰 pane/tab attach → dispatch → 대기 → 결과 수집
   const runResult = await run(sessionName, assignments, {
-    ...interactiveRunOpts,
+    ...runOpts,
+    onProgress,
     _sessionOwnership: sessionOwnership,
     _agentsRows: agentsRows,
   });
@@ -1527,79 +1449,11 @@ export async function runHeadlessInteractive(
   sessionOwnership = runResult.sessionOwnership || sessionOwnership;
 
   // Phase 2: 세션을 유지하고 interactive handle 반환
-  // Fix P2: paneId를 dispatches에 포함 (snapshots에서 필요)
-  const dispatches = results.map((r, i) => ({
-    paneName: r.paneName,
-    displayName: r.displayName,
-    paneId: r.paneId || "",
-    cli: r.cli,
-    role: r.role,
-  }));
-
-  // Fix P2: maxIdleSec 리셋을 위한 타이머 관리
-  let idleTimer = null;
-  function resetIdleTimer() {
-    if (idleTimer) clearTimeout(idleTimer);
-    if (maxIdleSec > 0) {
-      idleTimer = setTimeout(() => handle.kill(), maxIdleSec * 1000);
-      if (idleTimer.unref) idleTimer.unref();
-    }
-  }
-
   const handle = {
     sessionName,
     results,
     resultsIndexPath: runResult.resultsIndexPath,
-    dispatches,
     _killed: false,
-
-    /** 특정 pane에 후속 명령 dispatch (캡처 자동 재시작) */
-    dispatch(paneName, command) {
-      if (this._killed) throw new Error("세션이 이미 종료되었습니다.");
-      try {
-        startCapture(sessionName, paneName);
-      } catch {
-        /* 이미 활성 — 무시 */
-      }
-      resetIdleTimer();
-      return dispatchCommand(sessionName, paneName, command);
-    },
-
-    /** 특정 pane의 현재 출력 캡처 */
-    capture(paneName, lines = 30) {
-      if (this._killed) return "";
-      try {
-        // Fix P2: paneName으로 resolvePane을 경유하여 정확한 paneId 획득
-        return capturePsmuxPane(paneName, lines);
-      } catch {
-        return "(캡처 실패)";
-      }
-    },
-
-    /** 모든 pane 스냅샷 */
-    snapshots(lines = 15) {
-      if (this._killed) return [];
-      return getProgressSnapshots(sessionName, dispatches, lines);
-    },
-
-    /** 특정 pane에서 완료 대기 */
-    async waitFor(paneName, token, timeoutSec = 300, waitOpts = {}) {
-      if (this._killed) return { matched: false, sessionDead: true };
-      resetIdleTimer();
-      return waitForCompletion(
-        sessionName,
-        paneName,
-        token,
-        timeoutSec,
-        waitOpts,
-      );
-    },
-
-    /** 세션 생존 확인 */
-    alive() {
-      if (this._killed) return false;
-      return psmuxSessionExists(sessionName);
-    },
 
     /** 세션 종료 — attach pane/tab은 psmux 종료 시 자동으로 닫힘 */
     kill() {
@@ -1611,18 +1465,6 @@ export async function runHeadlessInteractive(
       // 수동 close-pane 불필요 (레이스 컨디션으로 WT 0x80070002 에러 발생)
     },
   };
-
-  // AbortController signal로 자동 정리
-  if (signal) {
-    if (signal.aborted) {
-      handle.kill();
-    } else {
-      signal.addEventListener("abort", () => handle.kill(), { once: true });
-    }
-  }
-
-  // 유휴 타임아웃 자동 정리 (resetIdleTimer 단일 경로 사용)
-  resetIdleTimer();
 
   // 프로세스 종료 시 safety net
   const exitHandler = () => handle.kill();

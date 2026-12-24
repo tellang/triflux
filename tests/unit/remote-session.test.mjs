@@ -22,11 +22,12 @@ import {
   probeRemoteEnv,
   pwshRemoteCommand,
   remoteEnvCacheDir,
-  resolveRemoteDir,
-  resolveRemoteStageDir,
   shellQuote,
   validateHost,
 } from "../../hub/team/remote-session.mjs";
+import { __remoteSpawnTest } from "../../scripts/remote-spawn.mjs";
+
+const { resolveRemoteDir, resolveRemoteStageDir } = __remoteSpawnTest;
 
 const WIN_ENV = Object.freeze({
   home: "C:\\Users\\test",
@@ -150,7 +151,7 @@ describe("remote-session 공용 프로브", () => {
             execFileSync("sh", ["-n"], { input: options.input });
             assert.match(options.input, /export PATH=.*homebrew/);
             assert.match(options.input, /command -v tmux/);
-            return `os=${osHint}\nhome=/home/example\nshell=zsh\nclaude=/bin/claude\ntmux=/bin/tmux\ncodex=/bin/codex\ngemini=/bin/gemini\nnode=v24.0.0\ncores=8\nram_gb=16\nmemoryFreePct=25\nloadAvg=1,2,3\nclaudeVersion=2.1.234\ncodexAuthExists=true\n`;
+            return `os=${osHint}\nhome=/home/example\nshell=zsh\nclaude=/bin/claude\ntmux=/bin/tmux\ncodex=/bin/codex\nnode=v24.0.0\ncores=8\nram_gb=16\nmemoryFreePct=25\nloadAvg=1,2,3\nclaudeVersion=2.1.234\ncodexAuthExists=true\n`;
           },
         });
         assert.equal(calls.length, 1);
@@ -158,7 +159,6 @@ describe("remote-session 공용 프로브", () => {
         assert.ok(calls[0].includes("BatchMode=yes"));
         assert.equal(env.tmuxPath, "/bin/tmux");
         assert.equal(env.codexPath, "/bin/codex");
-        assert.equal(env.geminiPath, "/bin/gemini");
         assert.equal(env.node, "v24.0.0");
         assert.equal(env.cores, 8);
         assert.equal(env.ramGb, 16);
@@ -340,7 +340,7 @@ describe("remote-session — shell quoting", () => {
   });
 });
 
-describe("remote-session — resolveRemoteDir", () => {
+describe("remote-spawn: resolveRemoteDir", () => {
   it("R-06: Linux — ~ 확장, 절대경로, 상대경로", () => {
     assert.equal(resolveRemoteDir("~", LINUX_ENV), "/home/test");
     assert.equal(
@@ -373,7 +373,7 @@ describe("remote-session — resolveRemoteDir", () => {
   });
 });
 
-describe("remote-session — resolveRemoteStageDir", () => {
+describe("remote-spawn: resolveRemoteStageDir", () => {
   it("R-10: Windows staging path — forward slash 정규화", () => {
     const result = resolveRemoteStageDir(WIN_ENV, "swarm-test-456");
     assert.ok(result.includes("tfx-remote/swarm-test-456"));

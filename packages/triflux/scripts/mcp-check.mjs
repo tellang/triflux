@@ -13,10 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  MCP_SERVER_TOOL_CATALOG,
-  normalizeServerMetadata,
-} from "./lib/mcp-server-catalog.mjs";
+import { normalizeServerMetadata } from "./lib/mcp-server-catalog.mjs";
 
 const CACHE_DIR = join(homedir(), ".claude", "cache");
 const CACHE_FILE = join(CACHE_DIR, "mcp-inventory.json");
@@ -97,15 +94,6 @@ export function getCodexMcp() {
 
 const CLAUDE_DIR = join(homedir(), ".claude");
 
-// Anthropic 클라우드 호스팅 MCP 서버는 Claude Code 런타임에서 항상 가용하다.
-// mcp-server-catalog.mjs의 MCP_SERVER_TOOL_CATALOG에 정의된 서버 중
-// 로컬 설치가 불필요한 클라우드 제공 서버.
-const WELL_KNOWN_CLOUD_SERVERS = Object.freeze([
-  "brave-search",
-  "exa",
-  "context7",
-]);
-
 function readJsonSafe(filePath) {
   try {
     return JSON.parse(readFileSync(filePath, "utf8"));
@@ -180,10 +168,14 @@ export function getClaudeMcp(cwd = process.cwd()) {
     }
   }
 
-  for (const settingsFile of ["settings.json", "settings.local.json"]) {
-    const data = readJsonSafe(join(CLAUDE_DIR, settingsFile));
-    if (!data?.mcpServers) continue;
-    for (const [name, config] of Object.entries(data.mcpServers)) {
+  const claudeJson = readJsonSafe(join(homedir(), ".claude.json"));
+  for (const servers of [
+    readJsonSafe(join(CLAUDE_DIR, "settings.json"))?.mcpServers,
+    readJsonSafe(join(CLAUDE_DIR, "settings.local.json"))?.mcpServers,
+    claudeJson?.projects?.[resolve(cwd)]?.mcpServers,
+    claudeJson?.mcpServers,
+  ]) {
+    for (const [name, config] of Object.entries(servers ?? {})) {
       if (typeof name !== "string" || !name.trim()) continue;
       if (!serverMap.has(name.trim())) {
         serverMap.set(
@@ -192,12 +184,6 @@ export function getClaudeMcp(cwd = process.cwd()) {
         );
       }
     }
-  }
-
-  for (const name of WELL_KNOWN_CLOUD_SERVERS) {
-    if (serverMap.has(name)) continue;
-    if (!MCP_SERVER_TOOL_CATALOG[name]) continue;
-    serverMap.set(name, createServerRecord(name, "available"));
   }
 
   return [...serverMap.values()];

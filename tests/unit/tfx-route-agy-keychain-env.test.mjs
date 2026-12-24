@@ -90,7 +90,6 @@ function runRoute(overrides = {}) {
         TFX_TEAM_NAME: "",
         TFX_TEAM_TASK_ID: "",
         TFX_TEAM_AGENT_NAME: "",
-        TFX_TEAM_LEAD_NAME: "",
         TFX_PREFLIGHT_LOADED: "1",
         TFX_CODEX_OK: "0",
         TFX_ANTIGRAVITY_OK: "1",

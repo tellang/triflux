@@ -128,6 +128,39 @@ describe("setup machine profile defaults", () => {
 });
 
 describe("setup machine profile non-interactive install", () => {
+  it("다시 저장해도 손으로 적은 TFX_ANTIGRAVITY_FALLBACK은 남긴다", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-machine-profile-fallback-"));
+    const profilePath = join(dir, "machine-profile.env");
+    try {
+      writeFileSync(
+        profilePath,
+        "TFX_DISABLE_CODEX=1\nTFX_ANTIGRAVITY_FALLBACK=claude\n",
+      );
+      const result = await ensureMachineProfile({
+        platform: "linux",
+        home: dir,
+        env: {
+          HOME: dir,
+          TFX_MACHINE_PROFILE_PATH: profilePath,
+          TFX_SETUP_USE_CODEX: "1",
+        },
+        force: true,
+        interactive: false,
+        commandAvailable: () => false,
+        timeoutCommandAvailable: () => true,
+      });
+      assert.deepEqual(result.warnings, []);
+      const saved = parseMachineProfileContent(
+        readFileSync(profilePath, "utf8"),
+      );
+      assert.deepEqual(saved.warnings, []);
+      assert.equal(saved.values.TFX_ANTIGRAVITY_FALLBACK, "claude");
+      assert.equal(saved.values.TFX_DISABLE_CODEX, "0");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("CI=1은 TTY처럼 보여도 질문하지 않는다", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-machine-profile-ci-"));
     const profilePath = join(dir, "machine-profile.env");
@@ -185,11 +218,9 @@ describe("setup machine profile non-interactive install", () => {
       assert.equal(result.profile.TFX_STALL_THRESHOLD, "1200");
       assert.equal(result.profile.TFX_STALL_KILL, "kill");
       assert.match(result.warnings.join("\n"), /hard ceiling.*비활성/u);
-      assert.equal(existsSync(profilePath), true);
-      assert.match(
-        readFileSync(profilePath, "utf8"),
-        /TFX_MULTIPLEXER_POLICY=tmux/u,
-      );
+      const saved = readFileSync(profilePath, "utf8");
+      assert.match(saved, /TFX_MULTIPLEXER_POLICY=tmux/u);
+      assert.doesNotMatch(saved, /undefined|TFX_ANTIGRAVITY_FALLBACK/u);
       if (process.platform !== "win32") {
         assert.equal(statSync(profilePath).mode & 0o777, 0o600);
       }

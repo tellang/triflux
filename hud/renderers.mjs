@@ -4,7 +4,6 @@ import {
   CODEX_WHITE,
   claudeOrange,
   codexWhite,
-  colorByPercent,
   colorByProvider,
   dim,
   GAUGE_WIDTH,
@@ -70,12 +69,7 @@ export function renderAlignedRows(rows) {
   });
 }
 
-export function getMicroLine(
-  contextView,
-  claudeUsage,
-  codexBuckets,
-  options = {},
-) {
+export function getMicroLine(claudeUsage, codexBuckets, options = {}) {
   const {
     showCodex = true,
     showAntigravity = true,
@@ -165,22 +159,6 @@ function antigravityPercentText(quota) {
     : dim(formatPlaceholderPercentCell());
 }
 
-// context 는 토큰 수 대신 사용률만 보여 준다.
-function contextPercentText(ctxView) {
-  if (ctxView.display === "--") return dim("--%");
-  return colorByPercent(ctxView.percent, `${ctxView.percent}%`);
-}
-
-function contextCell(ctxView) {
-  return `${dim("ctx:")}${contextPercentText(ctxView)}`;
-}
-
-function contextWarning(ctxView) {
-  return ctxView?.warningTag
-    ? ` ${dim("|")} ${yellow(ctxView.warningTag)}`
-    : "";
-}
-
 // gateway 세션은 5h, 1w 대신 spend_limit 창 하나만 받는다.
 function spendOnlyPercent(claudeUsage) {
   if (claudeUsage?.spendLimitPercent == null) return null;
@@ -191,19 +169,14 @@ function spendOnlyPercent(claudeUsage) {
 
 export function getClaudeRows(
   currentTier,
-  contextView,
   claudeUsage,
   { accountName, promptCache } = {},
 ) {
   const markerColor = claudeOrange;
   const prefix = `${bold(markerColor("c"))}:`;
-  // 계정을 ctx 앞에 둬서 x, a 행의 계정 라벨과 같은 열에서 시작하게 한다.
-  const accountText = accountName
+  const right = accountName
     ? `${markerColor(fitText(getAccountLabel("claude", accountName), ACCOUNT_LABEL_WIDTH))} `
     : "";
-  // contextView 가 null 이면 이 세션은 Claude 가 아니라서 ctx 칸을 다른 행이 맡는다.
-  const contextSection = contextView ? contextCell(contextView) : "";
-  const warning = contextWarning(contextView);
   const spend = spendOnlyPercent(claudeUsage);
   if (spend != null) {
     if (currentTier === "nano" || currentTier === "micro") {
@@ -212,7 +185,6 @@ export function getClaudeRows(
     }
     const pct = colorByProvider(spend, formatPercentCell(spend), claudeOrange);
     const left = `${dim("$:")}${tierBar(currentTier, spend, CLAUDE_ORANGE)}${pct}`;
-    const right = `${accountText}${contextSection}`;
     return [{ prefix, left, right }];
   }
   const fiveHourPercent = claudeUsage?.fiveHourPercent ?? null;
@@ -270,31 +242,18 @@ export function getClaudeRows(
   if (currentTier === "minimal") {
     const staleTag = claudeUsage?.stale ? ` ${dim("[stale]")}` : "";
     const quotaSection = `${dim("5h:")}${fStr} ${dim("1w:")}${wStr}${staleTag}`;
-    const right = `${accountText}${contextSection}`;
     return [{ prefix, left: quotaSection, right }];
   }
 
   if (currentTier === "compact") {
     const staleTag = claudeUsage?.stale ? ` ${dim("[stale]")}` : "";
     const quotaSection = `${dim("5h:")}${fStr} ${dim(fTime)} ${dim("1w:")}${wStr} ${dim(wTime)}${staleTag}`;
-    return [
-      {
-        prefix,
-        left: quotaSection,
-        right: `${accountText}${contextSection}${warning}`,
-      },
-    ];
+    return [{ prefix, left: quotaSection, right }];
   }
 
   const staleTag = claudeUsage?.stale ? ` ${dim("[stale]")}` : "";
   const quotaSection = `${dim("5h:")}${fBar}${fStr} ${dim(fTime)} ${dim("1w:")}${wBar}${wStr} ${dim(wTime)}${staleTag}`;
-  return [
-    {
-      prefix,
-      left: quotaSection,
-      right: `${accountText}${contextSection}${warning}`,
-    },
-  ];
+  return [{ prefix, left: quotaSection, right }];
 }
 
 export function getAccountLabel(provider, accountName) {
@@ -309,7 +268,7 @@ export function getProviderRow(
   markerColor,
   realQuota,
   accountName,
-  { promptCache, loggedOut = false, contextView = null } = {},
+  { promptCache, loggedOut = false } = {},
 ) {
   const accountLabel = fitText(
     getAccountLabel(provider, accountName),
@@ -326,7 +285,6 @@ export function getProviderRow(
       markerColor,
       accountLabel,
       realQuota,
-      contextView,
     );
   }
   const provAnsi = CODEX_WHITE;
@@ -500,7 +458,6 @@ function getAntigravityRow(
   markerColor,
   accountLabel,
   quota,
-  contextView,
 ) {
   const usedPercent = quota?.usedPercent;
   const hasValue = usedPercent != null;
@@ -516,10 +473,6 @@ function getAntigravityRow(
   }
   const isFull = currentTier === "full";
   const showTime = isFull || currentTier === "compact";
-  // agy statusLine 세션이면 c 행 대신 이 행에 ctx 칸을 붙인다. 경고 표시는 Claude 행처럼 compact 이상에서만.
-  const contextRight = contextView
-    ? ` ${contextCell(contextView)}${showTime ? contextWarning(contextView) : ""}`
-    : "";
   const reset =
     Date.parse(quota?.resetTime) - Date.now() >= ONE_DAY_MS
       ? formatResetRemainingDayHour(quota.resetTime)
@@ -547,6 +500,6 @@ function getAntigravityRow(
   return {
     prefix,
     left: padAnsiRight(slot, windowWidth * 2 + 1),
-    right: `${right}${contextRight}`,
+    right,
   };
 }

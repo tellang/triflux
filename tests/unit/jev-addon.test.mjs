@@ -8,7 +8,6 @@ import { waitForTmuxIdle } from "../../bin/tfx-live.mjs";
 import { readTailSafe } from "../../hub/bridge.mjs";
 import {
   classifyWorkerMode,
-  executionFlagsForCli,
   isJevEnabled,
   judgeBusyAction,
   judgeHandoffQuality,
@@ -354,7 +353,7 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
   it("Hook 5: judgeWorkerHealth가 대화형 프롬프트 대기를 waiting_input으로 판정하고 readTailSafe가 파일 끝 바이트만 읽는다", async () => {
     const res = await judgeWorkerHealth(
       {
-        recentOutput: "? Overwrite existing configuration file? (y/N)",
+        stdoutTail: "? Overwrite existing configuration file? (y/N)",
         stderrTail: "",
         elapsedSec: 120,
       },
@@ -363,7 +362,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       },
     );
     assert.equal(res?.status, "waiting_input");
-    assert.equal(res?.healthState, "waiting_input");
 
     const dir = mkdtempSync(join(tmpdir(), "jev-tail-"));
     try {
@@ -551,41 +549,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
     }
   });
 
-  it("Pre-route: executionFlagsForCli가 CLI별 실행 권한 플래그(read_only / workspace_auto / bypass)를 반환한다", () => {
-    assert.equal(
-      executionFlagsForCli("codex", "read_only").flagsString,
-      "--sandbox read-only --skip-git-repo-check",
-    );
-    assert.equal(
-      executionFlagsForCli("codex", "workspace_auto").flagsString,
-      "--sandbox workspace-write --skip-git-repo-check",
-    );
-    assert.equal(
-      executionFlagsForCli("codex", "bypass").flagsString,
-      "--dangerously-bypass-approvals-and-sandbox --skip-git-repo-check",
-    );
-    assert.equal(
-      executionFlagsForCli("antigravity", "read_only").flagsString,
-      "--print --sandbox",
-    );
-    assert.equal(
-      executionFlagsForCli("antigravity", "bypass").flagsString,
-      "--print --dangerously-skip-permissions",
-    );
-    assert.equal(
-      executionFlagsForCli("claude", "read_only").flagsString,
-      "--permission-mode plan",
-    );
-    assert.equal(
-      executionFlagsForCli("claude", "workspace_auto").flagsString,
-      "--permission-mode acceptEdits",
-    );
-    assert.equal(
-      executionFlagsForCli("claude", "bypass").flagsString,
-      "--permission-mode bypassPermissions --allow-dangerously-skip-permissions",
-    );
-  });
-
   it("Pre-route: judgeTaskRouting이 복잡도, 프로파일, 실행 권한(read_only/workspace_auto/bypass), 필요한 MCP 서버를 단일 배치로 판정한다", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jev-route-"));
     const statsFile = join(dir, "jev-stats.jsonl");
@@ -617,10 +580,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       assert.equal(res.claudeModel, "opus");
       assert.equal(res.claudeEffort, "high");
       assert.equal(res.executionMode, "bypass");
-      assert.equal(
-        res.executionFlags,
-        "--dangerously-bypass-approvals-and-sandbox --skip-git-repo-check",
-      );
       assert.equal(res.mcpProfile, "reviewer");
       assert.deepEqual(res.neededMcpServers, ["context7", "brave-search"]);
 
@@ -644,7 +603,6 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       assert.equal(partialRes.complexity, null);
       assert.equal(partialRes.codexProfile, null);
       assert.equal(partialRes.executionMode, null);
-      assert.equal(partialRes.executionFlags, null);
       assert.equal(partialRes.mcpProfile, "reviewer");
       assert.deepEqual(partialRes.neededMcpServers, ["context7"]);
     } finally {
@@ -691,7 +649,7 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
           }),
         },
       );
-      assert.deepEqual(policy.enabledServers, ["context7"]);
+      assert.deepEqual(policy.allowedServers, ["context7"]);
       assert.equal(policy.codexConfig.mcp_servers.context7.enabled, true);
       assert.deepEqual(policy.codexConfig.mcp_servers.playwright, {
         enabled: false,

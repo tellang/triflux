@@ -1,8 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const VERSION = "2.0";
-
 // triflux-mods 의 Claude band 가 세션마다 갱신하는 표식. 있으면 Claude 행을 뺀다.
 export const CLAUDE_BAND_MARKER_DIR = join(
   homedir(),
@@ -17,28 +15,6 @@ export const BAND_ALL_TTL_MS = 3 * 60 * 1000;
 // Claude statusLine 기본 양옆 여백.
 export const STATUSLINE_RESERVE_COLS = 4;
 export const CLAUDE_BAND_MARKER_TTL_MS = 12 * 60 * 60 * 1000;
-
-export const CONTEXT_MONITOR_CACHE_PATH = join(
-  homedir(),
-  ".claude",
-  "cache",
-  "tfx-hub",
-  "context-monitor.json",
-);
-export const HUB_REQUEST_MONITOR_CACHE_PATH = join(
-  homedir(),
-  ".claude",
-  "cache",
-  "tfx-hub",
-  "hub-request-context-monitor.json",
-);
-export const CONTEXT_MONITOR_LOG_DIR = join(
-  homedir(),
-  ".claude",
-  "cache",
-  "tfx-hub",
-  "logs",
-);
 
 // Claude OAuth Usage API (api.anthropic.com/api/oauth/usage)
 export const CLAUDE_CREDENTIALS_PATH = join(

@@ -13,7 +13,6 @@ import { join } from "node:path";
 
 const LOG_DIR = join(homedir(), ".triflux", "logs");
 const RETENTION_DAYS = 7;
-const DEDUPE_WINDOW_MS = 5_000;
 const RATE_WINDOW_MS = 1_000;
 const DEFAULT_MAX_SPAWN_PER_SEC = 100;
 const MAX_PLAIN_TRACE_VALUE = 64;
@@ -35,7 +34,6 @@ let logStream = null;
 let traceSequence = 0;
 
 const recentSpawnTimes = [];
-const dedupeEntries = new Map();
 const activeChildren = new Map();
 
 function resolvePositiveInteger(...values) {
@@ -177,10 +175,9 @@ export function redactTraceEntry(entry) {
   };
 }
 
-function appendTrace(data, { sync = false } = {}) {
+function appendTrace(data) {
   const entry = redactTraceEntry({
     ts: nowIso(),
-    session_id: process.env.TRIFLUX_SESSION_ID ?? null,
     parent_pid: process.pid,
     ...data,
   });
@@ -188,9 +185,7 @@ function appendTrace(data, { sync = false } = {}) {
   try {
     ensureLogStream().write(`${JSON.stringify(entry)}\n`);
   } catch {
-    if (!sync) {
-      /* ignore logging failures */
-    }
+    /* ignore logging failures */
   }
 }
 
@@ -208,20 +203,12 @@ function trimRecentSpawnTimes(now) {
   }
 }
 
-function trimDedupeEntries(now) {
-  for (const [key, ts] of dedupeEntries.entries()) {
-    if (now - ts >= DEDUPE_WINDOW_MS) {
-      dedupeEntries.delete(key);
-    }
-  }
-}
-
 function stripTraceOptions(options) {
   if (!options || typeof options !== "object") {
     return undefined;
   }
 
-  const { reason: _reason, dedupe: _dedupe, ...rest } = options;
+  const { reason: _reason, ...rest } = options;
   return rest;
 }
 
@@ -231,16 +218,6 @@ function getReason(options) {
   }
 
   return options.reason ?? null;
-}
-
-function getDedupeKey(options) {
-  if (!options || typeof options !== "object") {
-    return null;
-  }
-
-  return typeof options.dedupe === "string" && options.dedupe.trim()
-    ? options.dedupe.trim()
-    : null;
 }
 
 function getCwd(options) {
@@ -285,23 +262,10 @@ function logBlocked(traceId, command, args, options, error, extra = {}) {
   });
 }
 
-function enforceGuards(command, args, options) {
+function enforceGuards() {
   const now = Date.now();
   trimRecentSpawnTimes(now);
-  trimDedupeEntries(now);
   const maxSpawnPerSec = getMaxSpawnPerSec();
-
-  const dedupeKey = getDedupeKey(options);
-  if (dedupeKey) {
-    const lastSeenAt = dedupeEntries.get(dedupeKey);
-    if (lastSeenAt != null && now - lastSeenAt < DEDUPE_WINDOW_MS) {
-      return createPolicyError(
-        "dedupe",
-        `spawn-trace dedupe blocked for key "${dedupeKey}"`,
-        { dedupeKey },
-      );
-    }
-  }
 
   if (recentSpawnTimes.length >= maxSpawnPerSec) {
     return createPolicyError(
@@ -320,10 +284,6 @@ function enforceGuards(command, args, options) {
   }
 
   recentSpawnTimes.push(now);
-  if (dedupeKey) {
-    dedupeEntries.set(dedupeKey, now);
-  }
-
   return null;
 }
 
@@ -442,17 +402,13 @@ function normalizeExecFileArgs(args, options, callback) {
   };
 }
 
-function wait(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 export function spawn(command, args, options) {
   const { argsList, options: normalizedOptions } = normalizeSpawnArgs(
     args,
     options,
   );
   const traceId = nextTraceId();
-  const blockedError = enforceGuards(command, argsList, normalizedOptions);
+  const blockedError = enforceGuards();
   if (blockedError) {
     logBlocked(traceId, command, argsList, normalizedOptions, blockedError);
     throw blockedError;
@@ -484,40 +440,10 @@ export function spawn(command, args, options) {
   });
 }
 
-export async function spawnWithBackoff(command, args, options, maxRetries = 1) {
-  const retryLimit =
-    Number.isInteger(maxRetries) && maxRetries >= 0 ? maxRetries : 1;
-  let originalRateLimitError = null;
-
-  for (let attempt = 0; attempt <= retryLimit; attempt += 1) {
-    try {
-      return spawn(command, args, options);
-    } catch (error) {
-      if (error?.reasonCode !== "rate_limit") {
-        throw error;
-      }
-
-      originalRateLimitError ??= error;
-
-      if (attempt >= retryLimit) {
-        throw originalRateLimitError;
-      }
-
-      await wait(RATE_WINDOW_MS);
-    }
-  }
-
-  throw originalRateLimitError;
-}
-
 export function execFile(file, args, options, callback) {
   const normalized = normalizeExecFileArgs(args, options, callback);
   const traceId = nextTraceId();
-  const blockedError = enforceGuards(
-    file,
-    normalized.argsList,
-    normalized.options,
-  );
+  const blockedError = enforceGuards();
   if (blockedError) {
     logBlocked(
       traceId,
@@ -571,11 +497,7 @@ export function execFileSync(file, args, options) {
     ? { argsList: [...args], options }
     : { argsList: [], options: args };
   const traceId = nextTraceId();
-  const blockedError = enforceGuards(
-    file,
-    normalized.argsList,
-    normalized.options,
-  );
+  const blockedError = enforceGuards();
   if (blockedError) {
     logBlocked(
       traceId,
@@ -591,18 +513,15 @@ export function execFileSync(file, args, options) {
   }
 
   const startedAt = Date.now();
-  appendTrace(
-    {
-      event: "spawn",
-      trace_id: traceId,
-      command: file,
-      args: normalized.argsList,
-      cwd: getCwd(normalized.options),
-      reason: getReason(normalized.options),
-      sync: true,
-    },
-    { sync: true },
-  );
+  appendTrace({
+    event: "spawn",
+    trace_id: traceId,
+    command: file,
+    args: normalized.argsList,
+    cwd: getCwd(normalized.options),
+    reason: getReason(normalized.options),
+    sync: true,
+  });
 
   try {
     const result = childProcess.execFileSync(
@@ -610,54 +529,40 @@ export function execFileSync(file, args, options) {
       normalized.argsList,
       stripTraceOptions(normalized.options),
     );
-    appendTrace(
-      {
-        event: "exit",
-        trace_id: traceId,
-        command: file,
-        args: normalized.argsList,
-        cwd: getCwd(normalized.options),
-        reason: getReason(normalized.options),
-        exit_code: 0,
-        duration_ms: Date.now() - startedAt,
-        sync: true,
-      },
-      { sync: true },
-    );
+    appendTrace({
+      event: "exit",
+      trace_id: traceId,
+      command: file,
+      args: normalized.argsList,
+      cwd: getCwd(normalized.options),
+      reason: getReason(normalized.options),
+      exit_code: 0,
+      duration_ms: Date.now() - startedAt,
+      sync: true,
+    });
     return result;
   } catch (error) {
-    appendTrace(
-      {
-        event: "exit",
-        trace_id: traceId,
-        command: file,
-        args: normalized.argsList,
-        cwd: getCwd(normalized.options),
-        reason: getReason(normalized.options),
-        exit_code: error?.status ?? null,
-        signal: error?.signal ?? null,
-        duration_ms: Date.now() - startedAt,
-        error: error?.message,
-        error_code: error?.code ?? null,
-        sync: true,
-      },
-      { sync: true },
-    );
+    appendTrace({
+      event: "exit",
+      trace_id: traceId,
+      command: file,
+      args: normalized.argsList,
+      cwd: getCwd(normalized.options),
+      reason: getReason(normalized.options),
+      exit_code: error?.status ?? null,
+      signal: error?.signal ?? null,
+      duration_ms: Date.now() - startedAt,
+      error: error?.message,
+      error_code: error?.code ?? null,
+      sync: true,
+    });
     throw error;
   }
 }
 
-export const ChildProcess = childProcess.ChildProcess;
-export const _forkChild = childProcess._forkChild;
-export const exec = childProcess.exec;
-export const execSync = childProcess.execSync;
-export const fork = childProcess.fork;
-export const spawnSync = childProcess.spawnSync;
-
 export default {
   ...childProcess,
   spawn,
-  spawnWithBackoff,
   execFile,
   execFileSync,
   get MAX_SPAWN_PER_SEC() {

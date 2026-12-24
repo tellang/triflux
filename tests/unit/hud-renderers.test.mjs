@@ -9,7 +9,6 @@ import {
 import { stripAnsi } from "../../hud/utils.mjs";
 
 process.env.COLUMNS = "200";
-const context = { percent: 25, display: "25%" };
 const usage = { fiveHourPercent: 17, weeklyPercent: 42 };
 const options = {
   accountName: "developer@example.test",
@@ -22,7 +21,7 @@ const options = {
 };
 
 function claude(tier, overrides = {}) {
-  return getClaudeRows(tier, context, usage, { ...options, ...overrides })[0];
+  return getClaudeRows(tier, usage, { ...options, ...overrides })[0];
 }
 
 describe("HUD 표시", () => {
@@ -75,7 +74,7 @@ describe("HUD 표시", () => {
     assert.ok(!stripAnsi(row.left).includes("GCP"));
     assert.match(stripAnsi(row.left), /74%/);
     assert.match(stripAnsi(row.left), /\dd/);
-    const micro = getMicroLine(context, usage, null, {
+    const micro = getMicroLine(usage, null, {
       antigravityQuota: quota,
     });
     assert.match(stripAnsi(micro), /a:\s*74%/);

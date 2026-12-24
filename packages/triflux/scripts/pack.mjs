@@ -34,7 +34,6 @@ const CORE_DIRS = [
   "hub/team/claude-daemon-control.mjs",
   "hub/team/claude-transcript.mjs",
   "hub/team/session-context.mjs",
-  "hub/team/claude-session-projection.mjs",
   "hub/workers/worker-utils.mjs", // shared utility
 ];
 
@@ -107,7 +106,7 @@ function walkMjs(dir) {
   return files;
 }
 
-function buildFileSet(baseDir) {
+export function buildFileSet(baseDir) {
   const files = new Set();
   if (!existsSync(baseDir)) return files;
   for (const f of walkMjs(baseDir)) {
@@ -125,7 +124,7 @@ export function rewriteRemoteSource(
   filePath,
   remotePkgDir,
   corePkgDir,
-  coreFiles = buildFileSet(corePkgDir),
+  coreFiles,
 ) {
   let rewrites = 0;
   const rewriteRelativeSpecifier = (match, pre, importPath, post) => {

@@ -3847,9 +3847,14 @@ test("Codex와 agy 세션 탐색은 pane 이 여럿이어도 ps 를 한 번만 �
     psExec: async (_command, args) => {
       calls.push(args.join(" "));
       return {
-        stdout: args.includes("-ax")
-          ? "11 10 ttys001 codex\n31 30 ttys003 codex"
-          : "10 1 Ss ttys001 -zsh\n20 1 Ss ttys002 -zsh\n21 20 S+ ttys002 agy",
+        stdout: [
+          "10 1 Ss ttys001 -zsh",
+          "11 10 S+ ttys001 codex",
+          "20 1 Ss ttys002 -zsh",
+          "21 20 S+ ttys002 agy",
+          "30 1 Ss ttys003 -zsh",
+          "31 30 S+ ttys003 codex",
+        ].join("\n"),
       };
     },
     agyConversation: async () => null,
@@ -3864,7 +3869,8 @@ test("Codex와 agy 세션 탐색은 pane 이 여럿이어도 ps 를 한 번만 �
     agy.sessions.map((session) => session.session),
     ["s2"],
   );
-  assert.equal(calls.length, new Set(calls).size);
+  // Codex 와 agy 탐색은 인자가 같아 피어 탐색 안에서 결과 하나를 나눠 쓴다.
+  assert.equal(new Set(calls.filter((args) => args.includes("args="))).size, 1);
 
   let failed = false;
   const flaky = await tfxLive.discoverCodexTmuxSessions(

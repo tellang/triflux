@@ -13,7 +13,6 @@ import {
   extractClaudeDaemonAttachText,
   findDaemonJobByShort,
   interruptClaudeDaemonSession,
-  resolveDaemonBridgeSessionId,
   sendClaudeControlRequest,
   sendKillBySessionId,
 } from "../../hub/team/claude-daemon-control.mjs";
@@ -57,11 +56,6 @@ test("deriveClaudeDaemonPaths matches Claude daemon hash convention", () => {
   assert.equal(paths.configDir, path.resolve(configDir));
   assert.equal(paths.daemonDir, `/tmp/cc-daemon-501/${hash}`);
   assert.equal(paths.controlSock, `/tmp/cc-daemon-501/${hash}/control.sock`);
-  assert.equal(
-    paths.sessionsDir,
-    path.join(path.resolve(configDir), "sessions"),
-  );
-  assert.equal(paths.jobsDir, path.join(path.resolve(configDir), "jobs"));
 });
 
 test("sendClaudeControlRequest sends one JSON line and parses first response line", async () => {
@@ -534,7 +528,6 @@ test("attachClaudeDaemonSession waits for post-input busy before matching comple
 
     assert.equal(result.inputSent, true);
     assert.equal(result.matchedCompletion, true);
-    assert.equal(result.postInputBusySeen, true);
     assert.equal(result.text, "NEW_SELF_PEER_REPLY");
     assert.doesNotMatch(result.text, /OLD_SELF_PEER_REPLY/);
   } finally {
@@ -616,6 +609,81 @@ test("attachClaudeDaemonSession waits through dynamic progress before returning 
   }
 });
 
+test("attachClaudeDaemonSession 은 재평가가 미뤄져도 마지막 출력부터 완료 대기를 센다", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-late-"));
+  const sockPath = path.join(dir, "control.sock");
+  const server = net.createServer((socket) => {
+    socket.once("data", () => {
+      socket.write(`${JSON.stringify({ ok: true, op: "attach" })}\nstart`);
+      setTimeout(() => socket.write("DONE"), 250);
+    });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+    // 판정 한 번이 200ms 라 다음 판정은 1초 무렵으로 밀린다. 마지막 출력은 0.25초에 온다.
+    for (const timeoutMs of [800, 1400]) {
+      const result = await attachClaudeDaemonSession({
+        controlSock: sockPath,
+        short: "late0001",
+        timeoutMs,
+        completionQuiescenceMs: 300,
+        completionMatched: (text) => {
+          const until = performance.now() + 200;
+          while (performance.now() < until);
+          return text.includes("DONE");
+        },
+      });
+      assert.equal(result.timedOut, false, `timeoutMs=${timeoutMs}`);
+      assert.equal(result.matchedCompletion, true);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("attachClaudeDaemonSession 은 판정 중 제한 시간이 지나도 그동안 온 출력을 읽고 끝낸다", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-tail-"));
+  const sockPath = path.join(dir, "control.sock");
+  let peer;
+  const server = net.createServer((socket) => {
+    peer = socket;
+    socket.once("data", () => {
+      socket.write(`${JSON.stringify({ ok: true, op: "attach" })}\nDONE`);
+    });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+    let tailSent = false;
+    const result = await attachClaudeDaemonSession({
+      controlSock: sockPath,
+      short: "tail0001",
+      timeoutMs: 300,
+      completionQuiescenceMs: 200,
+      completionMatched: (text) => {
+        if (!tailSent) {
+          tailSent = true;
+          peer.write(" TAIL");
+          const until = performance.now() + 400;
+          while (performance.now() < until);
+        }
+        return text.includes("DONE");
+      },
+    });
+    assert.match(result.streamText, /DONE TAIL/);
+    assert.equal(result.matchedCompletion, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("attachClaudeDaemonSession accepts prompt echo as post-input transition", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-echo-"));
   const sockPath = path.join(dir, "control.sock");
@@ -667,8 +735,6 @@ test("attachClaudeDaemonSession accepts prompt echo as post-input transition", a
 
     assert.equal(result.inputSent, true);
     assert.equal(result.matchedCompletion, true);
-    assert.equal(result.postInputBusySeen, false);
-    assert.equal(result.postInputPromptEchoSeen, true);
     assert.equal(result.text, "PROMPT_ECHO_OK");
     assert.doesNotMatch(result.text, /OLD_IDLE_REPLY/);
   } finally {
@@ -834,6 +900,69 @@ test("attachClaudeDaemonSession marks socket close before completion as closed",
   }
 });
 
+test("attachClaudeDaemonSession 은 출력 조각마다 화면 전체를 다시 판정하지 않는다", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-burst-"));
+  const sockPath = path.join(dir, "control.sock");
+  const chunks = 200;
+  const server = net.createServer((socket) => {
+    socket.setEncoding("utf8");
+    let received = "";
+    let started = false;
+    socket.on("error", () => {});
+    socket.on("data", (chunk) => {
+      if (!received.includes("\n")) {
+        received += chunk;
+        if (received.includes("\n"))
+          socket.write(`${JSON.stringify({ ok: true, active: true })}\n`);
+        return;
+      }
+      if (started || !chunk.includes("\r")) return;
+      started = true;
+      socket.write("❯ burst prompt here\n⏺ start\n");
+      let sent = 0;
+      const timer = setInterval(() => {
+        if (sent < chunks) {
+          socket.write(`line ${sent}\n`);
+          sent += 1;
+          return;
+        }
+        clearInterval(timer);
+        socket.write("LAST_LINE\n❯ \n");
+      }, 2);
+    });
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+    let evaluations = 0;
+    const startedAt = Date.now();
+    const result = await attachClaudeDaemonSession({
+      controlSock: sockPath,
+      short: "burst001",
+      input: "burst prompt here",
+      timeoutMs: 10_000,
+      completionQuiescenceMs: 100,
+      completionMatched: (text) => {
+        evaluations += 1;
+        return text.includes("LAST_LINE");
+      },
+    });
+
+    assert.equal(result.matchedCompletion, true);
+    assert.match(result.text, /line 199\nLAST_LINE$/);
+    assert.ok(
+      evaluations <= (Date.now() - startedAt) / 50 + 5,
+      `판정 ${evaluations}회`,
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("attachClaudeDaemonSession rejects malformed daemon attach handshakes", async () => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "claude-attach-malformed-"),
@@ -886,32 +1015,6 @@ test("findDaemonJobByShort returns a daemon list job by short id", () => {
   assert.equal(findDaemonJobByShort({ ok: true, jobs: [] }, "missing"), null);
 });
 
-test("resolveDaemonBridgeSessionId reads Claude job state bridge id", async () => {
-  const configDir = await fs.mkdtemp(
-    path.join(os.tmpdir(), "claude-bridge-session-"),
-  );
-  const paths = deriveClaudeDaemonPaths({ configDir });
-  await fs.mkdir(path.join(paths.jobsDir, "deadbeef"), { recursive: true });
-  await fs.writeFile(
-    path.join(paths.jobsDir, "deadbeef", "state.json"),
-    `${JSON.stringify({ bridgeSessionId: "cse_01NativeBridge" })}\n`,
-    "utf8",
-  );
-
-  try {
-    const bridgeSessionId = await resolveDaemonBridgeSessionId({
-      daemonPaths: paths,
-      short: "deadbeef",
-      job: { short: "deadbeef", pid: 123 },
-      timeoutMs: 10,
-    });
-
-    assert.equal(bridgeSessionId, "cse_01NativeBridge");
-  } finally {
-    await fs.rm(configDir, { recursive: true, force: true });
-  }
-});
-
 test("buildDaemonControlAuth omits auth for explicit undefined configDir", async () => {
   const originalClaudeConfigDir = process.env.CLAUDE_CONFIG_DIR;
   const configDir = await fs.mkdtemp(
@@ -927,6 +1030,16 @@ test("buildDaemonControlAuth omits auth for explicit undefined configDir", async
   try {
     assert.deepEqual(await buildDaemonControlAuth(undefined), {});
     assert.deepEqual(await buildDaemonControlAuth(configDir), {
+      auth: "default-secret",
+    });
+    // OMC 실행 폴더에는 key 가 없고 원본 설정 폴더가 발급한 key 를 쓴다.
+    const runtimeDir = path.join(configDir, ".omc-launch");
+    await fs.mkdir(runtimeDir);
+    await fs.writeFile(
+      path.join(runtimeDir, ".omc-launch-profile.json"),
+      JSON.stringify({ sourceConfigDir: configDir }),
+    );
+    assert.deepEqual(await buildDaemonControlAuth(runtimeDir), {
       auth: "default-secret",
     });
   } finally {

@@ -202,6 +202,20 @@ async function readCodexThread(client, threadId, timeoutMs) {
   return result.thread;
 }
 
+// thread/read 의 turns 는 항상 비어 있다. 이 메서드가 없는 옛 Codex 에서는 빈 배열로 둔다.
+async function readRecentCodexTurns(client, threadId) {
+  try {
+    const result = await client.request(
+      "thread/turns/list",
+      { threadId, limit: 2 },
+      DEFAULT_CODEX_APP_SERVER_UDS_BOOTSTRAP_MS,
+    );
+    return result?.data ?? [];
+  } catch {
+    return [];
+  }
+}
+
 async function normalizedCwd(cwd) {
   if (!cwd) return null;
   try {
@@ -346,12 +360,11 @@ export async function askCodexAppServerThread({
     const initiallyBusy = thread.status?.type === "active";
     let effectiveIfBusy = ifBusy;
     if (initiallyBusy && ifBusy === "auto") {
-      const latestTurnSummary =
-        thread.turns
-          ?.slice(-2)
-          .map((t) => JSON.stringify(t))
-          .join("\n")
-          .slice(0, 800) || "";
+      // 최신 턴이 앞에 오므로 길이를 잘라도 진행 중인 턴이 남는다.
+      const latestTurnSummary = (await readRecentCodexTurns(client, selectedId))
+        .map((t) => JSON.stringify(t))
+        .join("\n")
+        .slice(0, 800);
       const verdict = await judgeBusyAction(
         { prompt, threadSummary: latestTurnSummary },
         jevOptions,
@@ -419,16 +432,12 @@ export async function askCodexAppServerThread({
         threadId: selectedId,
       };
     }
-    let activeTurns = null;
-    if (resumed?.thread?.status?.type === "active")
-      activeTurns = resumed.thread.turns?.length
-        ? resumed.thread.turns
-        : thread.turns;
-    else if (!resumed?.thread && thread.status?.type === "active")
-      activeTurns = thread.turns;
+    const stillActive = (resumed?.thread ?? thread).status?.type === "active";
     const expectedTurnId =
-      effectiveIfBusy === "steer"
-        ? activeTurns?.findLast((turn) => turn.status === "inProgress")?.id
+      effectiveIfBusy === "steer" && stillActive
+        ? (await readRecentCodexTurns(client, selectedId)).find(
+            (turn) => turn.status === "inProgress",
+          )?.id
         : undefined;
     const turn = await runCodexAppServerTurn({
       client,

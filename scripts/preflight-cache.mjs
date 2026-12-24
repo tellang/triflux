@@ -347,9 +347,7 @@ export function readPreflightCache() {
   return null;
 }
 
-export async function run(stdinData) {
-  void stdinData;
-
+export async function run() {
   const result = await runPreflight();
   mkdirSync(CACHE_DIR, { recursive: true });
   writeFileSync(CACHE_FILE, JSON.stringify(result, null, 2));
@@ -362,7 +360,6 @@ export async function run(stdinData) {
   return {
     code: 0,
     stdout: `${details.length ? `${summary} (${details.join(", ")})` : summary}\n`,
-    stderr: "",
   };
 }
 
@@ -387,7 +384,6 @@ if (isMain) {
   } else {
     const result = await run();
     if (result.stdout) process.stdout.write(result.stdout);
-    if (result.stderr) process.stderr.write(result.stderr);
     process.exit(result.code);
   }
 }

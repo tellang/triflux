@@ -85,17 +85,8 @@ describe("hub/lib/env-detect.mjs", () => {
       if (argv === "where pwsh.exe") {
         return "C:\\Program Files\\PowerShell\\7\\pwsh.exe\r\n";
       }
-      if (
-        argv ===
-        "C:\\Program Files\\PowerShell\\7\\pwsh.exe -NoLogo -NoProfile -Command $PSVersionTable.PSVersion.ToString()"
-      ) {
-        return "7.5.0\r\n";
-      }
       if (argv === "where wt.exe") {
         return "C:\\Users\\example\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe\r\n";
-      }
-      if (argv === "where tmux") {
-        throw new Error("not found");
       }
 
       throw new Error(`unexpected execFileSync call: ${argv}`);
@@ -104,46 +95,33 @@ describe("hub/lib/env-detect.mjs", () => {
     const mod = await importFresh();
     const shell = mod.detectShell();
     const terminal = mod.detectTerminal();
-    const multiplexer = mod.detectMultiplexer();
     const env = mod.getEnvironment();
 
     assert.deepEqual(shell, {
       name: "pwsh",
       path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
-      version: "7.5.0",
     });
     assert.deepEqual(terminal, {
       name: "windows-terminal",
       hasWt: true,
     });
-    assert.deepEqual(multiplexer, {
-      name: "none",
-      path: null,
-      installHint: "tmux: install tmux in WSL or MSYS2",
-    });
     assert.equal(env.platform, "win32");
     assert.equal(env.shell, shell);
     assert.equal(env.terminal, terminal);
-    assert.equal(env.multiplexer, multiplexer);
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 2);
     for (const call of calls) {
       assert.equal(call.options.timeout, 3000);
       assert.equal(call.options.stdio, "pipe");
     }
   });
 
-  it("macOS에서 SHELL/TERM_PROGRAM/tmux를 통합 감지한다", async () => {
+  it("macOS에서 SHELL/TERM_PROGRAM을 통합 감지한다", async () => {
     setPlatform("darwin");
     setEnv("SHELL", "/bin/zsh");
     setEnv("TERM_PROGRAM", "iTerm.app");
 
     mockExecFileSync((file, args) => {
       const argv = [file, ...args].join(" ");
-
-      if (argv === "/bin/zsh -c exit 0") return "";
-      if (argv === "/bin/zsh --version")
-        return "zsh 5.9 (arm64-apple-darwin)\n";
-      if (argv === "which tmux") return "/opt/homebrew/bin/tmux\n";
 
       throw new Error(`unexpected execFileSync call: ${argv}`);
     });
@@ -153,15 +131,10 @@ describe("hub/lib/env-detect.mjs", () => {
       shell: {
         name: "zsh",
         path: "/bin/zsh",
-        version: "zsh 5.9 (arm64-apple-darwin)",
       },
       terminal: {
         name: "iterm2",
         hasWt: false,
-      },
-      multiplexer: {
-        name: "tmux",
-        path: "/opt/homebrew/bin/tmux",
       },
       platform: "darwin",
     });
