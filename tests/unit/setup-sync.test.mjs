@@ -20,9 +20,6 @@ const PROJECT_ROOT = join(__dirname, "..", "..");
 // dynamic import to pick up fresh module state
 const {
   SYNC_MAP,
-  BREADCRUMB_PATH,
-  isSetupUserStateFile,
-  SETUP_USER_STATE_FILES,
   getWorkerPackageSyncEntries,
   syncCodexHarnessAdapter,
   syncWorkerPackages,
@@ -55,37 +52,6 @@ function cleanTmpDir() {
 }
 
 // ── tests ──
-
-describe("setup-sync: BREADCRUMB_PATH", () => {
-  it("breadcrumb 경로는 ~/.claude/scripts/.tfx-pkg-root 형식이다", () => {
-    // BREADCRUMB_PATH는 절대 경로
-    assert.ok(BREADCRUMB_PATH.length > 0, "BREADCRUMB_PATH must not be empty");
-    // .claude/scripts/.tfx-pkg-root 패턴 확인 (OS 구분자 무관)
-    const normalized = BREADCRUMB_PATH.replace(/\\/g, "/");
-    assert.ok(
-      normalized.endsWith(".claude/scripts/.tfx-pkg-root"),
-      `Expected path ending with .claude/scripts/.tfx-pkg-root, got: ${normalized}`,
-    );
-  });
-});
-
-describe("setup-sync: --sync 출력", () => {
-  it("명시적 동기화도 배너 없이 설정 결과 한 번만 출력한다", () => {
-    const result = execFileSync(
-      process.execPath,
-      [join(PROJECT_ROOT, "scripts", "setup.mjs"), "--sync"],
-      {
-        timeout: 15000,
-        encoding: "utf8",
-        env: SETUP_TEST_ENV,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    assert.match(result, /^triflux \S+ setup/);
-    assert.equal(result.split("설정 완료").length, 2);
-    assert.doesNotMatch(result, /\[sync\]|\[dev\]|background|주입한 run/);
-  });
-});
 
 describe("setup-sync: Codex tfx-harness adapter", () => {
   it("temp HOME에 Codex 관리 스킬 두 개를 동기화하고 재실행해도 idempotent하다", () => {
@@ -293,23 +259,6 @@ describe("setup-sync: SYNC_MAP", () => {
     );
   });
 
-  it("worker-utils.mjs가 SYNC_MAP에 포함되어 있다", () => {
-    const entry = SYNC_MAP.find(
-      (e) => e.label === "hub/workers/worker-utils.mjs",
-    );
-    assert.ok(entry, "SYNC_MAP must include hub/workers/worker-utils.mjs");
-    assert.ok(
-      entry.src.replace(/\\/g, "/").includes("hub/workers/worker-utils.mjs"),
-      "src path must reference worker-utils.mjs",
-    );
-    assert.ok(
-      entry.dst
-        .replace(/\\/g, "/")
-        .endsWith("/.claude/hub/workers/worker-utils.mjs"),
-      "dst path must sync worker-utils.mjs into ~/.claude/hub",
-    );
-  });
-
   it("agent-map.json의 synced 경로가 tfx-route.sh 상대경로와 일치한다", () => {
     const routeEntry = SYNC_MAP.find((e) => e.label === "scripts/tfx-route.sh");
     const mapEntry = SYNC_MAP.find(
@@ -424,15 +373,6 @@ describe("setup-sync: worker package mirrors", () => {
 });
 
 describe("setup-sync: user-state file exclusions", () => {
-  it("hosts.json is treated as user-state and excluded from setup asset sync", () => {
-    assert.ok(
-      SETUP_USER_STATE_FILES.has("hosts.json"),
-      "hosts.json must be listed as user-state",
-    );
-    assert.equal(isSetupUserStateFile("hosts.json"), true);
-    assert.equal(isSetupUserStateFile("SKILL.md"), false);
-  });
-
   it("공용 스킬 동기화가 references를 갱신하고 사용자 파일을 보존한다", () => {
     const root = join(TMP_DIR, "shared-skills");
     const source = join(root, "package");

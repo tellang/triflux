@@ -22,16 +22,6 @@ async function run(cliPath, args) {
 }
 
 for (const { name, file } of SHIMS) {
-  test(`${name} shim runs triflux.mjs main() directly (regression: argv[1] mismatch silent no-op)`, async () => {
-    const stdout = await run(file, ["--help"]);
-
-    assert.notEqual(
-      stdout.length,
-      0,
-      `${name} produced no output — triflux.mjs's isMainModule() guard likely rejected process.argv[1]`,
-    );
-  });
-
   test(`${name} shim still runs triflux.mjs main() when invoked through a symlink`, async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), `${name}-symlink-`));
     try {

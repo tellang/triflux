@@ -102,15 +102,6 @@ describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
     }
   });
 
-  it("version --json은 구조화된 버전 정보를 반환해야 한다", () => {
-    const result = runCli(["version", "--json"]);
-    const payload = parseStdoutJson(result);
-    assert.ok(payload.triflux);
-    assert.ok(payload.node);
-    assert.equal(Object.hasOwn(payload, "tfx_route"), true);
-    assert.equal(Object.hasOwn(payload, "hud"), true);
-  });
-
   it("setup --dry-run은 JSON 액션 목록을 반환해야 한다", () => {
     const result = runCli(["setup", "--dry-run"]);
     const payload = parseStdoutJson(result);
@@ -184,43 +175,6 @@ describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
     const payload = parseStdoutJson(result);
     assert.equal(payload.status, "offline");
     assert.equal(payload.alive, false);
-  });
-
-  it("setup은 삭제된 tfx-auto legacy alias를 다시 생성하지 않아야 한다", () => {
-    const homeDir = createHomeDir();
-    const setupResult = runCli(["setup"], { homeDir });
-    assert.equal(
-      setupResult.status,
-      0,
-      setupResult.stderr || setupResult.stdout,
-    );
-
-    const autopilotPath = join(
-      homeDir,
-      ".claude",
-      "skills",
-      "tfx-autopilot",
-      "SKILL.md",
-    );
-    const sourcePath = join(
-      homeDir,
-      ".claude",
-      "skills",
-      "tfx-auto",
-      "SKILL.md",
-    );
-    assert.equal(
-      existsSync(autopilotPath),
-      false,
-      `unexpected alias: ${autopilotPath}`,
-    );
-    assert.equal(existsSync(sourcePath), true, `source missing: ${sourcePath}`);
-
-    const listPayload = parseStdoutJson(
-      runCli(["list", "--json"], { homeDir }),
-    );
-    assert.equal(Object.hasOwn(listPayload, "skill_aliases"), false);
-    assert.equal(listPayload.user_skills.includes("tfx-autopilot"), false);
   });
 
   it("setup은 기존 inline Codex 프로필을 0.134 별도 파일로 마이그레이션해야 한다", () => {

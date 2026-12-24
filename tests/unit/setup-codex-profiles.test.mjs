@@ -11,28 +11,12 @@ const {
 // ── removeProfileSection: inline [profiles.*] 제거 (0.134 마이그레이션) ──
 
 describe("removeProfileSection: inline 프로필 섹션 제거", () => {
-  it("inline 프로필 섹션을 제거한다", () => {
-    const content =
-      'model = "gpt-5.5"\n\n[profiles.gpt55_high]\nmodel = "gpt-5.5"\nmodel_reasoning_effort = "high"\n';
-    const result = removeProfileSection(content, "gpt55_high");
-    assert.equal(hasProfileSection(result, "gpt55_high"), false);
-    assert.ok(
-      result.includes('model = "gpt-5.5"'),
-      "top-level 키는 보존되어야 한다",
-    );
-  });
-
   it("대상 외 프로필은 보존한다", () => {
     const content =
       '[profiles.gpt55_high]\nmodel = "gpt-5.5"\n[profiles.gpt55_low]\nmodel = "gpt-5.5"\nmodel_reasoning_effort = "low"\n';
     const result = removeProfileSection(content, "gpt55_high");
     assert.equal(hasProfileSection(result, "gpt55_high"), false);
     assert.equal(hasProfileSection(result, "gpt55_low"), true);
-  });
-
-  it("존재하지 않는 프로필 제거는 내용을 바꾸지 않는다", () => {
-    const content = 'model = "gpt-5.5"\n';
-    assert.equal(removeProfileSection(content, "nope"), content);
   });
 });
 

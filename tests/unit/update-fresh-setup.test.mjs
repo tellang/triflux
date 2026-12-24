@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, rmSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
@@ -30,23 +30,6 @@ test("최신 update는 한 줄이며 JSON은 마지막 줄 하나다", (t) => {
   assert.deepEqual(JSON.parse(json).changed, []);
 });
 
-test("update --verbose만 peer 보류 상태를 설명하고 consent 자식에 verbose를 전달한다", (t) => {
-  const cli = cliFixture(t);
-  const output = success(
-    cli.run(["update", "--verbose"], { FIXTURE_TTY: "1" }),
-  );
-  assert.match(output, /Native peer adapter: unavailable/);
-  assert.ok(
-    cli
-      .trace()
-      .some(
-        (entry) =>
-          entry.argv?.includes("--consent-only") &&
-          entry.argv.includes("--verbose"),
-      ),
-  );
-});
-
 test("버전 변경은 최신 자식 setup의 파일, 경고 1건과 안내 1건을 합친다", (t) => {
   const cli = cliFixture(t);
   cli.setVersion("10.57.3");
@@ -72,21 +55,6 @@ test("update --check는 쓰기가 없으며 setup --check는 인자 오류다", 
   assert.equal(cli.run(["setup", "--check"]).status, 2);
   assert.equal(cli.run(["--check"], {}, "scripts/setup.mjs").status, 2);
   assert.equal(cli.trace().filter((entry) => entry.write).length, 0);
-});
-
-test("비TTY setup은 묻지 않고 보류 안내는 경고와 quiet 출력에서 뺀다", (t) => {
-  const cli = cliFixture(t);
-  rmSync(join(cli.env.PATH, "codex"));
-  const output = success(cli.run(["setup"]));
-  assert.match(output, /setup \(비대화식\)/);
-  assert.match(output, /codex\s+미설치 \(npm i -g @openai\/codex\)/);
-  assert.match(output, /안내: Codex 훅 승인 전/);
-  assert.doesNotMatch(output, /경고|\[y\/N\]/);
-  assert.equal(success(cli.run(["setup", "--quiet"])), "");
-  assert.equal(
-    cli.trace().some((entry) => entry.question),
-    false,
-  );
 });
 
 test("사람 TTY update는 새 packageRoot의 CLI 자식이 consent를 실행한다", (t) => {

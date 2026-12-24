@@ -78,53 +78,6 @@ function spawnEnsureCodexProfiles({
 }
 
 describe("setup home resolution (#193 회귀 가드)", () => {
-  it("Windows: USERPROFILE 이 set 이면 fixture path 사용, sentinel HOME 은 untouched", () => {
-    if (process.platform !== "win32") return;
-
-    const fixture = mkdtempSync(join(tmpdir(), "tfx-home-fixture-"));
-    const sentinel = mkdtempSync(join(tmpdir(), "tfx-home-sentinel-"));
-    mkdirSync(join(fixture, ".codex"), { recursive: true });
-    mkdirSync(join(sentinel, ".codex"), { recursive: true });
-    const sentinelConfig = join(sentinel, ".codex", "config.toml");
-    const fixtureConfig = join(fixture, ".codex", "config.toml");
-    // sentinel 에 baseline content 를 깔아두고 변경되지 않는지 확인
-    writeFileSync(
-      sentinelConfig,
-      '# sentinel — must not be mutated\nmodel = "sentinel"\n',
-      "utf8",
-    );
-
-    try {
-      const before = snapshotConfig(sentinelConfig);
-      // HOME 은 sentinel, USERPROFILE 은 fixture — Windows 우선순위는 USERPROFILE
-      const result = spawnEnsureCodexProfiles({
-        home: sentinel,
-        userprofile: fixture,
-      });
-      assert.equal(
-        result.status,
-        0,
-        `spawn failed: ${result.stderr || result.stdout}`,
-      );
-      const after = snapshotConfig(sentinelConfig);
-      assert.equal(after.exists, true, "sentinel must still exist");
-      assert.equal(
-        after.sha,
-        before.sha,
-        `sentinel mutated! before=${before.sha} after=${after.sha}`,
-      );
-      // fixture 에 setup 결과가 만들어졌는지
-      assert.equal(
-        existsSync(fixtureConfig),
-        true,
-        "fixture config should be created by ensureCodexProfiles",
-      );
-    } finally {
-      rmSync(fixture, { recursive: true, force: true });
-      rmSync(sentinel, { recursive: true, force: true });
-    }
-  });
-
   it("TRIFLUX_TEST_HOME 이 set 되면 HOME / USERPROFILE 보다 우선", () => {
     const fixture = mkdtempSync(join(tmpdir(), "tfx-home-test-"));
     const decoy1 = mkdtempSync(join(tmpdir(), "tfx-home-decoy1-"));

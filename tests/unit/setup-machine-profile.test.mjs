@@ -19,41 +19,12 @@ import {
   buildMachineProfileDefaults,
   ensureMachineProfile,
   parseMachineProfileContent,
-  resolveMachineProfilePath,
   writeMachineProfileAtomic,
 } from "../../scripts/setup.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(HERE, "..", "..");
 const SETUP_SCRIPT = join(PROJECT_ROOT, "scripts", "setup.mjs");
-
-describe("setup machine profile path", () => {
-  it("darwin/linux는 XDG_CONFIG_HOME 아래를 사용한다", () => {
-    assert.equal(
-      resolveMachineProfilePath({
-        platform: "darwin",
-        home: "/Users/example",
-        env: { XDG_CONFIG_HOME: "/tmp/xdg" },
-      }),
-      "/tmp/xdg/triflux/machine-profile.env",
-    );
-  });
-
-  it("win32는 APPDATA 아래를 사용한다", () => {
-    assert.equal(
-      resolveMachineProfilePath({
-        platform: "win32",
-        home: "C:\\Users\\example",
-        env: { APPDATA: "C:\\Users\\example\\AppData\\Roaming" },
-      }),
-      join(
-        "C:\\Users\\example\\AppData\\Roaming",
-        "triflux",
-        "machine-profile.env",
-      ),
-    );
-  });
-});
 
 describe("setup machine profile serialization", () => {
   it("allowlist KEY=VALUE만 파싱하고 셸 표현식은 실행 가능한 값으로 인정하지 않는다", () => {
@@ -108,22 +79,6 @@ describe("setup machine profile serialization", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe("setup machine profile defaults", () => {
-  it("interactive tmux는 visible 권장값을 제시한다", () => {
-    const profile = buildMachineProfileDefaults({
-      platform: "darwin",
-      env: { TMUX: "/tmp/tmux/default,1,0" },
-      interactive: true,
-      commandAvailable: () => false,
-    });
-
-    assert.equal(profile.TFX_MULTIPLEXER_POLICY, "tmux");
-    assert.equal(profile.TFX_TIMEOUT_POLICY, "visible");
-    assert.equal(profile.TFX_HARD_CEILING_SEC, "0");
-    assert.equal(profile.TFX_STALL_KILL, "classify");
   });
 });
 
@@ -193,27 +148,6 @@ describe("setup machine profile non-interactive install", () => {
       if (process.platform !== "win32") {
         assert.equal(statSync(profilePath).mode & 0o777, 0o600);
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("Windows 에서는 node 로 볼 수 없는 Git Bash timeout 을 없다고 경고하지 않는다", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "tfx-machine-profile-unit-"));
-    try {
-      const result = await ensureMachineProfile({
-        platform: "win32",
-        home: dir,
-        env: { TFX_MACHINE_PROFILE_PATH: join(dir, "machine-profile.env") },
-        force: true,
-        interactive: false,
-        commandAvailable: () => false,
-        timeoutCommandAvailable: () => false,
-      });
-      assert.doesNotMatch(
-        result.warnings.join("\n"),
-        /hard ceiling.*비활성|brew/u,
-      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

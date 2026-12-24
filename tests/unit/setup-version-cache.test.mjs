@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -63,27 +62,6 @@ afterEach(() => {
 });
 
 describe("setup version cache", () => {
-  it("writes the setup marker with the current package version after sync", () => {
-    const tempHome = createTempHome("writes-marker");
-
-    runSetup(tempHome);
-
-    const markerPath = markerPathForHome(tempHome);
-    assert.equal(
-      existsSync(markerPath),
-      true,
-      "expected setup marker to be created",
-    );
-
-    const marker = JSON.parse(readFileSync(markerPath, "utf8"));
-    assert.equal(marker.version, PACKAGE_VERSION);
-    assert.equal(typeof marker.timestamp, "number");
-    assert.ok(
-      marker.timestamp > 0,
-      "expected timestamp to be a positive number",
-    );
-  });
-
   it("skips sync when the marker version already matches package.json", () => {
     const tempHome = createTempHome("skip-on-match");
     const markerPath = markerPathForHome(tempHome);

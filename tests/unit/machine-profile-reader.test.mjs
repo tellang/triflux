@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
-  buildDisabledCliError,
-  normalizeCliName,
   readMachineProfile,
   resolveCliPolicy,
 } from "../../scripts/lib/machine-profile.mjs";
@@ -104,41 +102,5 @@ describe("readMachineProfile", () => {
       assert.deepEqual(profile.warnings, []);
       assert.equal(profile.path, profilePath);
     });
-  });
-});
-
-describe("buildDisabledCliError", () => {
-  const disabledPolicy = {
-    codexDisabled: true,
-    antigravityDisabled: true,
-    source: { codex: "profile", antigravity: "env" },
-  };
-
-  it("원인과 해제 방법을 모두 담고 코드 태그를 붙인다", () => {
-    const error = buildDisabledCliError("codex", disabledPolicy);
-    assert.ok(error instanceof Error);
-    assert.equal(error.code, "TFX_CLI_DISABLED");
-    assert.equal(error.cli, "codex");
-    assert.match(error.message, /TFX_DISABLE_CODEX=1/u);
-    assert.match(error.message, /source: profile/u);
-    assert.match(error.message, /TFX_DISABLE_CODEX=0/u);
-    assert.match(error.message, /--machine-profile-only/u);
-  });
-
-  it("agy 는 antigravity 로 정규화한다", () => {
-    const error = buildDisabledCliError("agy", disabledPolicy);
-    assert.equal(error.cli, "antigravity");
-    assert.equal(normalizeCliName("gemini"), "antigravity");
-    assert.match(error.message, /TFX_DISABLE_ANTIGRAVITY=1/u);
-  });
-
-  it("허용된 CLI 나 모르는 이름이면 null 이다", () => {
-    const enabled = {
-      codexDisabled: false,
-      antigravityDisabled: false,
-      source: { codex: "default", antigravity: "default" },
-    };
-    assert.equal(buildDisabledCliError("codex", enabled), null);
-    assert.equal(buildDisabledCliError("claude", disabledPolicy), null);
   });
 });

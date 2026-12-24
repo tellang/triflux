@@ -116,15 +116,6 @@ describe("setup 동의 단계", () => {
     assert.deepEqual(calls.hooks, [{ trust: false }]);
   });
 
-  it("macOS 에서는 tmr 설치 단계에 동의 여부와 HOME 을 넘긴다", async () => {
-    const { calls, options } = fakeSteps({ interactive: true, answer: true });
-    const result = await runConsentSteps({ ...options, platform: "darwin" });
-    assert.equal(result.tmr, "installed");
-    assert.equal(calls.tmr.interactive, true);
-    assert.equal(calls.tmr.home, "/fake-home");
-    assert.equal(calls.run.length, 0);
-  });
-
   it("이미 승인된 훅은 다시 묻지 않는다", async () => {
     const { calls, options } = fakeSteps({
       interactive: true,

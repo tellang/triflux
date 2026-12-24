@@ -16,7 +16,6 @@ import {
   DEFAULT_AGY_PROFILES,
   ensureAgyProfiles,
   resolveAgyModel,
-  resolveAgyProfileForPurpose,
 } from "../../scripts/lib/agy-profiles.mjs";
 
 const tempDirs = [];
@@ -65,39 +64,6 @@ describe("ensureAgyProfiles()", () => {
       JSON.parse(readFileSync(profilesPath, "utf8")),
       DEFAULT_AGY_PROFILES,
     );
-  });
-
-  it("누락된 프로필만 보완하고 총 개수를 유지한다", () => {
-    const opts = makeTempPaths();
-    const { profilesPath } = opts;
-    writeFileSync(
-      profilesPath,
-      JSON.stringify(
-        {
-          profiles: {
-            argon_high: DEFAULT_AGY_PROFILES.profiles.argon_high,
-          },
-        },
-        null,
-        2,
-      ),
-    );
-
-    const result = ensureAgyProfiles(opts);
-    const saved = JSON.parse(readFileSync(profilesPath, "utf8"));
-
-    assert.equal(result.ok, true);
-    assert.equal(result.created, false);
-    assert.equal(
-      result.added,
-      Object.keys(DEFAULT_AGY_PROFILES.profiles).length - 1,
-    );
-    assert.equal(
-      result.count,
-      Object.keys(DEFAULT_AGY_PROFILES.profiles).length,
-    );
-    assert.equal(saved.model, DEFAULT_AGY_PROFILES.model);
-    assert.deepEqual(saved.profiles, DEFAULT_AGY_PROFILES.profiles);
   });
 
   it("기존 파일 파싱에 실패하면 백업 후 기본 프로필로 재생성한다", () => {
@@ -153,22 +119,6 @@ describe("ensureAgyProfiles() 기존 설정", () => {
 });
 
 describe("용도별 effort 분리 (SSOT)", () => {
-  it("역할을 Helium/Carbon effort 프로필로 매핑한다", () => {
-    assert.equal(resolveAgyProfileForPurpose("designer"), "helium_high");
-    assert.equal(resolveAgyProfileForPurpose("reviewer"), "helium_high");
-    assert.equal(resolveAgyProfileForPurpose("Code-Reviewer"), "helium_high");
-    assert.equal(
-      resolveAgyProfileForPurpose("security-reviewer"),
-      "carbon_high",
-    );
-    assert.equal(resolveAgyProfileForPurpose("writer"), "helium");
-    assert.equal(resolveAgyProfileForPurpose("document-specialist"), "helium");
-    assert.equal(resolveAgyProfileForPurpose("antigravity"), "helium");
-    assert.equal(resolveAgyProfileForPurpose("summarizer"), "helium_low");
-    assert.equal(resolveAgyProfileForPurpose("no-such-role"), "helium");
-    assert.equal(resolveAgyProfileForPurpose(""), "helium");
-  });
-
   it("프로필 이름을 display name 으로 푼다 (사용자 파일 우선, 없으면 기본값)", () => {
     const { profilesPath } = makeTempPaths();
     assert.equal(

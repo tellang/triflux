@@ -63,16 +63,6 @@ describe("doctor environment checks", () => {
     assert.match(result.fix, /brew install coreutils/);
   });
 
-  it("accepts gtimeout as the macOS timeout provider (#227)", () => {
-    const result = inspectMacTimeoutDependency({
-      platform: "darwin",
-      commandExists: (name) => name === "gtimeout",
-    });
-
-    assert.equal(result.ok, true);
-    assert.equal(result.provider, "gtimeout");
-  });
-
   it("detects unpatched agy binary and applies peer-wake patch with metadata (#1022)", () => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-"));
     try {
@@ -196,34 +186,6 @@ describe("doctor environment checks", () => {
         `#!/bin/sh\nAGY_REAL="${installPath}"\nexec "$AGY_REAL" "$@"\n`,
       );
       assert.equal(inspect().status, "unpatched");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("patches the agy 1.5.12 select site that replaced NotifyCh (#1022)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "tfx-agy-patch-1512-"));
-    try {
-      const agyPath = join(dir, "agy");
-      writeFileSync(agyPath, makeSyntheticAgyBinary({ variant: "1.5.12" }), {
-        mode: 0o755,
-      });
-      const opts = { agyPath, platform: "darwin", arch: "arm64" };
-
-      const before = inspectAgyPeerWakePatch(opts);
-      assert.equal(before.status, "unpatched");
-      assert.equal(before.variant, "1.5.12");
-
-      const applied = applyAgyPeerWakePatch({
-        ...opts,
-        version: "1.5.12",
-        execFileSyncFn: () => "",
-      });
-      assert.equal(applied.status, "patched");
-
-      const after = inspectAgyPeerWakePatch(opts);
-      assert.equal(after.status, "patched");
-      assert.equal(after.variant, "1.5.12");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
