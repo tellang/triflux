@@ -360,8 +360,8 @@ export async function askCodexAppServerThread({
     const initiallyBusy = thread.status?.type === "active";
     let effectiveIfBusy = ifBusy;
     if (initiallyBusy && ifBusy === "auto") {
+      // 최신 턴이 앞에 오므로 길이를 잘라도 진행 중인 턴이 남는다.
       const latestTurnSummary = (await readRecentCodexTurns(client, selectedId))
-        .toReversed()
         .map((t) => JSON.stringify(t))
         .join("\n")
         .slice(0, 800);

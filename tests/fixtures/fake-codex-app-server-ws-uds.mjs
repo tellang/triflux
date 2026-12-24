@@ -165,8 +165,14 @@ const server = net.createServer((socket) => {
         respond(msg.id, {
           data: state?.active
             ? [
-                fakeTurn("inProgress", state.currentTurnId),
-                fakeTurn("completed", "previous-turn"),
+                {
+                  ...fakeTurn("inProgress", state.currentTurnId),
+                  items: [{ type: "agentMessage", text: "running tests" }],
+                },
+                {
+                  ...fakeTurn("completed", "previous-turn"),
+                  items: [{ type: "agentMessage", text: "x".repeat(2000) }],
+                },
               ]
             : [],
           nextCursor: null,

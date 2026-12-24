@@ -478,7 +478,8 @@ test("Codex UDS auto는 진행 중인 턴을 읽어 Jev에 넘기고 그 턴에 
           },
         },
       });
-      assert.match(summary, /Active thread metadata/);
+      // Jev 에는 원문 대신 메타데이터만 간다. 진행 표시는 최신 턴에만 있다.
+      assert.match(summary, /hasProgress\W+true/);
       assert.equal(result.steered, true);
     },
   );
