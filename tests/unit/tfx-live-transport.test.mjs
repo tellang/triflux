@@ -16,6 +16,7 @@ import {
   parseRemoteLiveJson,
   resolveAskTransport,
 } from "../../bin/tfx-live.mjs";
+import { buildSshOptions } from "../../hub/team/remote-session.mjs";
 
 const execFileAsync = promisify(execFile);
 const CLI = path.resolve("bin/tfx-live.mjs");
@@ -633,10 +634,9 @@ test("buildTmuxCommand preserves pane targets locally and quotes remote targets"
   assert.deepEqual(buildTmuxCommand("remote-host", args), {
     command: "ssh",
     args: [
+      ...buildSshOptions({ host: "remote-host" }),
       "-o",
-      "BatchMode=yes",
-      "-o",
-      "ConnectTimeout=10",
+      "ClearAllForwardings=yes",
       "remote-host",
       "tmux capture-pane -p -t work:2.3",
     ],

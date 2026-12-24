@@ -195,6 +195,7 @@ node scripts/remote-spawn.mjs --probe m2         # 원격 후보의 압박과 �
 
 - 기준값과 호스트 선택은 `tfx-routing.md`의 "원격 오프로드 기본 정책"이 정본이다.
 - 지시서에는 실행 위치와 호스트별 주의를 적는다. ryzen 은 Windows(PowerShell 7)이고 기본 디렉터리는 `%USERPROFILE%\Desktop\Projects`다. `remote-spawn`을 쓸 수 없을 때의 절차는 `tfx-remote` 스킬의 "Windows 원격 수동 실행 대안" 절이다.
+- 호스트나 워커가 여럿이면 `--probe`, 세션 시작, 지시 전송을 동시에 실행한다(같은 턴의 병렬 도구 호출, 또는 한 명령 안의 `&`와 `wait`). 앞 결과가 있어야 정할 수 있는 것만 차례로 한다. 로컬 워커 수는 아래 압박 기준을 따른다.
 - 원격에 띄운 세션도 띄운 리드가 종료까지 책임진다.
 
 #### 압박 변화 대응

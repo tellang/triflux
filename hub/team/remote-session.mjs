@@ -1,4 +1,5 @@
 import { execFileSync, execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -38,6 +39,7 @@ if (process.platform !== "win32" && typeof process.getuid === "function") {
 export function buildSshOptions({
   interactive = false,
   platform = process.platform,
+  host = null,
 } = {}) {
   const options = [
     "-o",
@@ -48,11 +50,15 @@ export function buildSshOptions({
   if (!interactive)
     options.push("-o", "BatchMode=yes", "-o", "ConnectTimeout=10");
   if (platform !== "win32" && sshControlDir) {
+    // %C 는 ProxyCommand 를 구분하지 못한다. 별칭을 섞어 다른 호스트의 연결을 같이 쓰지 않게 한다.
+    const alias = host
+      ? `${createHash("sha256").update(host).digest("hex").slice(0, 8)}-`
+      : "";
     options.push(
       "-o",
       "ControlMaster=auto",
       "-o",
-      `ControlPath=${sshControlDir}/%C`,
+      `ControlPath=${sshControlDir}/${alias}%C`,
       "-o",
       "ControlPersist=60",
     );

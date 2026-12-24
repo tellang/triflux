@@ -71,6 +71,7 @@ import {
 } from "../hub/team/iterm-layout.mjs";
 import { resolveCodexSocket } from "../hub/team/native-peer.mjs";
 import {
+  buildSshOptions,
   escapePwshSingleQuoted as escapeRemotePwshSingleQuoted,
   probeRemoteEnv as probeRemoteHostEnv,
   shellQuote as remoteShellQuote,
@@ -710,6 +711,22 @@ async function waitAgy({
   }
 }
 
+function remoteSshOptions(host) {
+  // 재사용 연결이 사용자의 포워딩 포트를 붙잡지 않게 한다.
+  return [...buildSshOptions({ host }), "-o", "ClearAllForwardings=yes"];
+}
+
+// 네트워크가 바뀌면 재사용 연결이 응답 없이 남는다. 시간 초과 뒤에는 버려서 다음 호출이 새로 연결하게 한다.
+async function dropStuckSshMaster(remote, error) {
+  if (!remote || !error.killed) return;
+  const options = remoteSshOptions(remote);
+  // 전용 소켓이 없으면 사용자 설정의 연결을 건드리게 된다.
+  if (!options.includes("ControlMaster=auto")) return;
+  await execFileAsync("ssh", [...options, "-O", "stop", remote], {
+    timeout: 3_000,
+  }).catch(() => {});
+}
+
 function buildTmuxCommand(remote, tmuxArgs) {
   if (!remote) {
     return { command: "tmux", args: tmuxArgs };
@@ -718,10 +735,7 @@ function buildTmuxCommand(remote, tmuxArgs) {
   return {
     command: "ssh",
     args: [
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "ConnectTimeout=10",
+      ...remoteSshOptions(remote),
       remote,
       shellQuote(["tmux", ...tmuxArgs]),
     ],
@@ -910,6 +924,7 @@ async function runTmux(remote, tmuxArgs, options = {}) {
       maxBuffer: MAX_BUFFER,
     });
   } catch (error) {
+    await dropStuckSshMaster(remote, error);
     const detail = [
       error.message,
       error.stdout ? `stdout: ${error.stdout}` : "",
@@ -1035,10 +1050,7 @@ async function inspectCodexTmuxPane(pane, deps = {}) {
   const command = pane.remote ? "ssh" : "ps";
   const commandArgs = pane.remote
     ? [
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=10",
+        ...remoteSshOptions(pane.remote),
         pane.remote,
         shellQuote(["ps", ...args]),
       ]
@@ -1050,6 +1062,7 @@ async function inspectCodexTmuxPane(pane, deps = {}) {
       maxBuffer: MAX_BUFFER,
     }));
   } catch (error) {
+    await dropStuckSshMaster(pane.remote, error);
     return {
       isCodex: false,
       preflightWarning: `Codex pane process inspection unavailable: ${error.message}`,
