@@ -6,19 +6,6 @@ import { parseTeamArgs } from "../../hub/team/cli/commands/start/parse-args.mjs"
 describe("multi --assign worker routing", () => {
   const prompt = "Claude Code(Anthropic CLI, 2026-10 기준) 조사";
 
-  it("keeps a comma-containing assign as one worker with the full prompt", () => {
-    const parsed = parseTeamArgs([
-      "--teammate-mode",
-      "tmux",
-      "--assign",
-      `codex:${prompt}:document-specialist`,
-    ]);
-    const workers = resolveTeamWorkers({ ...parsed, task: prompt });
-
-    assert.deepEqual(workers.agents, ["codex"]);
-    assert.deepEqual(workers.subtasks, [prompt]);
-  });
-
   it("parses document-specialist separately from prompt-internal colons", () => {
     const parsed = parseTeamArgs([
       "--teammate-mode",

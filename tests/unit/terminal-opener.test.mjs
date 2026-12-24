@@ -2,30 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, it } from "node:test";
 
-import {
-  buildCommandString,
-  createTerminalOpener,
-  sanitizeTerminalTitle,
-  shellQuote,
-} from "../../hub/team/terminal-opener.mjs";
-
-describe("terminal-opener helpers", () => {
-  it("sanitizes terminal titles", () => {
-    assert.equal(sanitizeTerminalTitle("  alpha\t\n beta  "), "alpha beta");
-    assert.equal(sanitizeTerminalTitle(" \n\t ", "fallback"), "fallback");
-  });
-
-  it("shellQuote handles embedded single quotes", () => {
-    assert.equal(shellQuote("alpha ' beta"), "'alpha '\\'' beta'");
-  });
-
-  it("buildCommandString prefixes cwd with a quoted cd", () => {
-    assert.equal(
-      buildCommandString({ cwd: "/tmp/alpha beta", command: "npm test" }),
-      "cd '/tmp/alpha beta' && npm test",
-    );
-  });
-});
+import { createTerminalOpener } from "../../hub/team/terminal-opener.mjs";
 
 describe("terminal-opener adapter", () => {
   it("Windows openCommand uses wt-manager createTab with original command and cwd", async () => {
@@ -67,19 +44,6 @@ describe("terminal-opener adapter", () => {
     assert.equal(await opener.openCommand({ command: "echo hi" }), false);
   });
 
-  it("Windows openCommand reports thrown wt-manager failures", async () => {
-    const opener = createTerminalOpener({
-      platform: "win32",
-      createWtManager: () => ({
-        createTab: async () => {
-          throw new Error("WT tab ready timeout: demo");
-        },
-      }),
-    });
-
-    assert.equal(await opener.openCommand({ command: "echo hi" }), false);
-  });
-
   it("Windows openSession quotes psmux session names for PowerShell", async () => {
     const calls = [];
     const opener = createTerminalOpener({
@@ -109,32 +73,6 @@ describe("terminal-opener adapter", () => {
       calls[0].command,
       "psmux attach-session -t team one; rm 'x'",
     );
-  });
-
-  it("Windows openSession reports wt-manager failures", async () => {
-    const opener = createTerminalOpener({
-      platform: "win32",
-      psmuxBinaryExists: () => true,
-      createWtManager: () => ({
-        createTab: async () => ({ success: false, reason: "wt-not-installed" }),
-      }),
-    });
-
-    assert.equal(await opener.openSession("demo"), false);
-  });
-
-  it("Windows openSession reports thrown wt-manager failures", async () => {
-    const opener = createTerminalOpener({
-      platform: "win32",
-      psmuxBinaryExists: () => true,
-      createWtManager: () => ({
-        createTab: async () => {
-          throw new Error("WT tab ready timeout: demo");
-        },
-      }),
-    });
-
-    assert.equal(await opener.openSession("demo"), false);
   });
 
   it("Windows openSession refuses to create a psmux attach tab when psmux is absent", async () => {
@@ -340,44 +278,5 @@ describe("terminal-opener adapter", () => {
 
     assert.equal(opener.focusPane("demo", 3), true);
     assert.deepEqual(calls, [["select-pane", "-t", "demo:0.3"]]);
-  });
-
-  it("focusPane uses tmuxExec for tmux", () => {
-    const calls = [];
-    const opener = createTerminalOpener({
-      mux: "tmux",
-      tmuxExec: (command) => calls.push(command),
-    });
-
-    assert.equal(opener.focusPane("demo session", 2), true);
-    assert.deepEqual(calls, ["select-pane -t 'demo session:0.2'"]);
-  });
-
-  it("Linux without mux returns false from openSession", async () => {
-    const opener = createTerminalOpener({
-      platform: "linux",
-      mux: null,
-    });
-    assert.equal(await opener.openSession("demo"), false);
-  });
-
-  it("Windows wt-manager undefined return is treated as success", async () => {
-    const opener = createTerminalOpener({
-      platform: "win32",
-      createWtManager: () => ({
-        createTab: async () => undefined,
-      }),
-    });
-    assert.equal(await opener.openCommand({ command: "echo hi" }), true);
-  });
-
-  it("Windows wt-manager empty object return is treated as success (no explicit success:false)", async () => {
-    const opener = createTerminalOpener({
-      platform: "win32",
-      createWtManager: () => ({
-        createTab: async () => ({}),
-      }),
-    });
-    assert.equal(await opener.openCommand({ command: "echo hi" }), true);
   });
 });

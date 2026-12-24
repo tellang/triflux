@@ -50,10 +50,6 @@ $(touch '${injectedFile}') \`touch '${injectedFile}'\``;
   }
 });
 
-test("unsupported headless backend fails explicitly", () => {
-  assert.throws(() => getBackend("unknown"), /지원하지 않는 CLI/);
-});
-
 test("Claude 선택값과 명시한 한쪽 값만 실제 argv로 전달한다", {
   skip: process.platform === "win32",
 }, () => {

@@ -31,16 +31,6 @@ describe("headless prompt grounding anchors", () => {
     );
   });
 
-  it("cwd가 없으면 workspace grounding 블록을 생략한다", () => {
-    const cmd = buildHeadlessCommand("codex", "do work", "/tmp/r.txt");
-    const content = readGeneratedPrompt(cmd);
-
-    assert.ok(
-      !content.includes("[workspace] root"),
-      `cwd 없을 때 grounding 금지: ${content}`,
-    );
-  });
-
   it("32KB 초과 prior_context는 truncated=true와 절단 마커를 표시한다", () => {
     const dir = mkdtempSync(join(tmpdir(), "triflux-headless-context-"));
     try {

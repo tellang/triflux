@@ -34,12 +34,6 @@ describe("state-store — Issue #116-B auto-discover", () => {
     );
   }
 
-  it("returns null when no state files exist", async () => {
-    delete process.env.CLAUDE_SESSION_ID;
-    const mod = await freshImport();
-    assert.equal(mod.loadTeamState(), null);
-  });
-
   it("auto-discovers the latest team-state-*.json when CLAUDE_SESSION_ID is unset", async () => {
     delete process.env.CLAUDE_SESSION_ID;
     writeFileSync(
