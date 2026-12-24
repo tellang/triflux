@@ -264,7 +264,8 @@ function issueDiagnostics(stderrContent, cliType, exitCode) {
 
 function trackCliIssue(cliType, agent, stderrText, exitCode) {
   const issuesFile = join(CACHE_DIR, "cli-issues.jsonl");
-  if (!stderrText && exitCode === 0) return;
+  // 성공한 실행의 stderr 에는 읽은 파일 이름과 종료 로그가 섞여 있어 오류 근거가 되지 않는다.
+  if (exitCode === 0) return;
 
   const patterns = [
     {
@@ -287,13 +288,15 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
       severity: "warn",
     },
     {
-      regex: /ECONNREFUSED|ENOTFOUND|network/i,
+      regex:
+        /ECONNREFUSED|ENOTFOUND|network (?:error|request failed|is unreachable|connection (?:failed|lost))/i,
       pattern: "network_error",
       msg: "Network connection failed",
       severity: "error",
     },
     {
-      regex: /deprecated/i,
+      regex:
+        /\bdeprecated (?:flag|option|argument|feature|command|model)\b|\b(?:flag|option|argument|feature|command|model)\b.* is deprecated\b/i,
       pattern: "deprecated_flag",
       msg: "Deprecated flag/feature detected",
       severity: "warn",
@@ -305,7 +308,7 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
       severity: "error",
     },
     {
-      regex: /ENOMEM|out of memory|heap/i,
+      regex: /ENOMEM|out of memory/i,
       pattern: "oom",
       msg: "Out of memory",
       severity: "error",
@@ -320,19 +323,12 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
     }
   }
 
-  if (!matched && exitCode !== 0 && exitCode !== 124) {
+  if (!matched && exitCode !== 124) {
     matched = {
       pattern: "unknown_error",
       msg: `Exit code ${exitCode}`,
       severity: "warn",
     };
-  }
-
-  // mcp_transport 는 실행 실패를 유발한 크래시일 때만 이슈로 기록한다. exit 0
-  // (진짜 산출물이 있어 가드가 미승격)에서의 "Transport channel closed" 는 정상
-  // 종료 teardown 노이즈이므로 관측 오탐을 피해 제외한다(#result-verification P3-3).
-  if (matched && matched.pattern === "mcp_transport" && exitCode === 0) {
-    matched = null;
   }
 
   if (!matched) return;

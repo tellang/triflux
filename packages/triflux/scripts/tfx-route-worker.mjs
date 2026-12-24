@@ -8,7 +8,6 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const CLAUDE_WORKER_CANDIDATES = [
   resolve(SCRIPT_DIR, "../hub/workers/claude-worker.mjs"),
   resolve(SCRIPT_DIR, "./hub/workers/claude-worker.mjs"),
-  resolve(process.cwd(), "hub/workers/claude-worker.mjs"),
 ];
 
 const WORKER_UNAVAILABLE_EXIT_CODE = 70;

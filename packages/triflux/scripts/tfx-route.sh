@@ -2954,7 +2954,7 @@ FALLBACK_EOF
     post_script="${HOME}/.claude/scripts/tfx-route-post.mjs"
   fi
   if [[ -f "$post_script" ]]; then
-    node "$post_script" \
+    "$NODE_BIN" "$post_script" \
       --agent "$AGENT_TYPE" \
       --cli "$CLI_TYPE" \
       --cli-cmd "$CLI_CMD" \

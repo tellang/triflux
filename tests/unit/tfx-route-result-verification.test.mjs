@@ -223,9 +223,13 @@ describe("tfx-route-post.mjs — mcp_transport 이슈 추적(관측성)", () => 
     };
     try {
       assert.equal(run(echo, "0").status, 0);
+      const readLog = "reading src/network.ts, heap.ts and deprecated.ts\n";
+      run(readLog, "0");
       assert.deepEqual(patterns(), []);
+      run(readLog, "1");
+      assert.deepEqual(patterns(), ["unknown_error"]);
       run(`${echo}ERROR: unexpected status 429 Too Many Requests\n`, "1");
-      assert.deepEqual(patterns(), ["rate_limit"]);
+      assert.deepEqual(patterns(), ["unknown_error", "rate_limit"]);
     } finally {
       rmSync(home, { recursive: true, force: true });
       rmSync(logdir, { recursive: true, force: true });
