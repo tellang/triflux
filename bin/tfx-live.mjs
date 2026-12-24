@@ -187,6 +187,13 @@ function parseCli(argv) {
     return { command: "help", flags: {} };
   }
 
+  const knownFlags = new Set([
+    ...Array.from(usage().matchAll(/--([a-z][a-z-]*)/g), (match) => match[1]),
+    ...BOOLEAN_FLAGS,
+    "session-role",
+    "bridge-a",
+    "bridge-b",
+  ]);
   const flags = {};
   const action = command === "goal" ? rest.shift() : undefined;
   for (let index = 0; index < rest.length; index += 1) {
@@ -198,6 +205,10 @@ function parseCli(argv) {
     const key = arg.slice(2);
     if (!key) {
       throw new Error("Empty flag is not valid");
+    }
+    // 오타를 무시하면 의도와 다른 기본값으로 세션을 띄우거나 메시지를 보낸다.
+    if (!knownFlags.has(key)) {
+      throw new Error(`Unknown flag: --${key}`);
     }
 
     if (BOOLEAN_FLAGS.has(key)) {

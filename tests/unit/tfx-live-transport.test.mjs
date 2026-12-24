@@ -21,6 +21,17 @@ import { buildSshOptions } from "../../hub/team/remote-session.mjs";
 const execFileAsync = promisify(execFile);
 const CLI = path.resolve("bin/tfx-live.mjs");
 
+test("철자가 틀린 플래그는 기본값으로 실행하지 않고 거부한다", () => {
+  assert.throws(
+    () => live.parseCli(["ask", "--session", "s", "--if-bussy", "wait"]),
+    /Unknown flag: --if-bussy/,
+  );
+  assert.throws(
+    () => live.parseCli(["start", "--session", "s", "--efort", "high"]),
+    /Unknown flag: --efort/,
+  );
+});
+
 test("remote Codex discovery preserves tab-separated tmux pane fields", async () => {
   const result = await live.discoverCodexTmuxSessions(
     { remote: "m5" },
