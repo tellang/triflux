@@ -102,6 +102,15 @@ describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
     }
   });
 
+  it("version --json은 구조화된 버전 정보를 반환해야 한다", () => {
+    const result = runCli(["version", "--json"]);
+    const payload = parseStdoutJson(result);
+    assert.ok(payload.triflux);
+    assert.ok(payload.node);
+    assert.equal(Object.hasOwn(payload, "tfx_route"), true);
+    assert.equal(Object.hasOwn(payload, "hud"), true);
+  });
+
   it("setup --dry-run은 JSON 액션 목록을 반환해야 한다", () => {
     const result = runCli(["setup", "--dry-run"]);
     const payload = parseStdoutJson(result);

@@ -246,6 +246,17 @@ describe("lint-skills", () => {
       }
     });
 
+    it("마지막 개행은 줄 수에 더하지 않는다", () => {
+      const root = makeTempDir();
+      try {
+        writeSkill(root, "tfx-x", `${FRONT}${lines(499)}\nreferences/a.md\n`);
+        writeRef(root, "tfx-x", "references/a.md", `${lines(100)}\n`);
+        assert.deepEqual(codesOf(root), []);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
     it("파일명이 다른 이름의 일부일 뿐이면 연결로 보지 않는다", () => {
       const root = makeTempDir();
       try {
