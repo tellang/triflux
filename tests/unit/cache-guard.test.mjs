@@ -34,6 +34,37 @@ async function withServer(handler, callback) {
 }
 
 describe("cache-guard", () => {
+  it("누락된 캐시 디렉터리는 정상으로 간주한다", () => {
+    const missingDir = join(tmpdir(), `tfx-cache-missing-${Date.now()}`);
+    const result = validateRuntimeCachePaths(missingDir);
+
+    assert.deepEqual(result, { ok: true, issues: [] });
+  });
+
+  it("유효한 JSON 캐시는 문제 없이 통과한다", () => {
+    const cacheDir = makeTempDir("tfx-cache-guard-valid-");
+    try {
+      mkdirSync(join(cacheDir, "nested"), { recursive: true });
+      writeFileSync(
+        join(cacheDir, "runtime.json"),
+        JSON.stringify({ ok: true }),
+        "utf8",
+      );
+      writeFileSync(
+        join(cacheDir, "nested", "meta.json"),
+        JSON.stringify({ version: 1 }),
+        "utf8",
+      );
+
+      const result = validateRuntimeCachePaths(cacheDir);
+
+      assert.equal(result.ok, true);
+      assert.deepEqual(result.issues, []);
+    } finally {
+      cleanup(cacheDir);
+    }
+  });
+
   it("손상된 JSON 캐시를 상대 경로와 함께 보고한다", () => {
     const cacheDir = makeTempDir("tfx-cache-guard-invalid-");
     try {

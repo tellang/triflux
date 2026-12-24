@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { detectCodexAuthState } from "../../scripts/lib/env-probe.mjs";
+import {
+  detectCodexAuthState,
+  detectCodexPlan,
+} from "../../scripts/lib/env-probe.mjs";
 
 function makeTempHome() {
   return mkdtempSync(join(tmpdir(), "tfx-env-probe-"));
@@ -76,6 +79,17 @@ describe("env-probe detectCodexAuthState", () => {
       assert.notEqual(first.fingerprint, "no_auth");
       assert.equal(second.plan, "plus");
       assert.notEqual(first.fingerprint, second.fingerprint);
+    } finally {
+      rmSync(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it("detectCodexPlan은 fingerprint 없이 기존 plan/source 표면만 유지한다", () => {
+    const homeDir = makeTempHome();
+    try {
+      writeChatgptAuth(homeDir, "pro");
+      const plan = detectCodexPlan({ homeDir });
+      assert.deepEqual(plan, { plan: "pro", source: "jwt" });
     } finally {
       rmSync(homeDir, { recursive: true, force: true });
     }

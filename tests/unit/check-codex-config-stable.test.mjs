@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import {
   classifySectionDiff,
   describeChange,
+  splitTomlSections,
 } from "../../scripts/check-codex-config-stable.mjs";
 
 const HOOKS_STATE_BLOCK_BEFORE = `[hooks.state."/Users/example/.codex/hooks.json:stop:0:0"]
@@ -62,7 +63,26 @@ function snapshot(raw) {
   };
 }
 
+describe("#193 splitTomlSections", () => {
+  it("captures preamble before first header as empty-key section", () => {
+    const raw = `# top comment\nkey = "value"\n\n[a]\nx = 1\n`;
+    const sections = splitTomlSections(raw);
+    assert.equal(sections.length, 2);
+    assert.equal(sections[0].header, "");
+    assert.match(sections[0].body, /key = "value"/);
+    assert.equal(sections[1].header, "a");
+    assert.match(sections[1].body, /x = 1/);
+  });
+});
+
 describe("#193 classifySectionDiff", () => {
+  it("returns hooksStateOnly=false when payloads are identical", () => {
+    const raw = HOOKS_STATE_BLOCK_BEFORE + MCP_BLOCK;
+    const result = classifySectionDiff(raw, raw);
+    assert.equal(result.hooksStateOnly, false);
+    assert.deepEqual(result.changedSections, []);
+  });
+
   it("flags hooks.state-only churn as whitelisted", () => {
     const before = `${MCP_BLOCK}\n${HOOKS_STATE_BLOCK_BEFORE}`;
     const after = `${MCP_BLOCK}\n${HOOKS_STATE_BLOCK_AFTER}`;

@@ -20,6 +20,8 @@ const PROJECT_ROOT = join(__dirname, "..", "..");
 // dynamic import to pick up fresh module state
 const {
   SYNC_MAP,
+  isSetupUserStateFile,
+  SETUP_USER_STATE_FILES,
   getWorkerPackageSyncEntries,
   syncCodexHarnessAdapter,
   syncWorkerPackages,
@@ -52,6 +54,24 @@ function cleanTmpDir() {
 }
 
 // ── tests ──
+
+describe("setup-sync: --sync 출력", () => {
+  it("명시적 동기화도 배너 없이 설정 결과 한 번만 출력한다", () => {
+    const result = execFileSync(
+      process.execPath,
+      [join(PROJECT_ROOT, "scripts", "setup.mjs"), "--sync"],
+      {
+        timeout: 15000,
+        encoding: "utf8",
+        env: SETUP_TEST_ENV,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    assert.match(result, /^triflux \S+ setup/);
+    assert.equal(result.split("설정 완료").length, 2);
+    assert.doesNotMatch(result, /\[sync\]|\[dev\]|background|주입한 run/);
+  });
+});
 
 describe("setup-sync: Codex tfx-harness adapter", () => {
   it("temp HOME에 Codex 관리 스킬 두 개를 동기화하고 재실행해도 idempotent하다", () => {
@@ -373,6 +393,15 @@ describe("setup-sync: worker package mirrors", () => {
 });
 
 describe("setup-sync: user-state file exclusions", () => {
+  it("hosts.json is treated as user-state and excluded from setup asset sync", () => {
+    assert.ok(
+      SETUP_USER_STATE_FILES.has("hosts.json"),
+      "hosts.json must be listed as user-state",
+    );
+    assert.equal(isSetupUserStateFile("hosts.json"), true);
+    assert.equal(isSetupUserStateFile("SKILL.md"), false);
+  });
+
   it("공용 스킬 동기화가 references를 갱신하고 사용자 파일을 보존한다", () => {
     const root = join(TMP_DIR, "shared-skills");
     const source = join(root, "package");

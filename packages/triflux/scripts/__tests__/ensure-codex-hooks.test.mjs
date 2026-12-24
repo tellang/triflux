@@ -33,6 +33,115 @@ afterEach(() => {
   }
 });
 
+function countOccurrences(content, needle) {
+  return content.split(needle).length - 1;
+}
+
+function managedKeyCounts(content, hooksPath) {
+  const counts = {};
+  for (const label of ["session_start", "user_prompt_submit", "stop"]) {
+    const key = `${hooksPath}:${label}:0:0`;
+    const inline = countOccurrences(content, `"${key}" = {`);
+    const table = countOccurrences(content, `[hooks.state."${key}"]`);
+    counts[label] = { inline, table, total: inline + table };
+  }
+  return counts;
+}
+
+describe("ensureCodexHooks — table-header 직렬화 + 멱등", () => {
+  it("멱등: 2회 실행 시 changedConfig=false, 내용 불변", () => {
+    const codexHome = makeCodexHome();
+    const first = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t0",
+      trust: true,
+    });
+    const before = readFileSync(first.configPath, "utf8");
+
+    const second = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t1",
+      trust: true,
+    });
+    assert.equal(second.changedConfig, false, "2회차 config 무변경");
+    assert.equal(second.changedHooks, false, "2회차 hooks 무변경");
+    assert.equal(readFileSync(first.configPath, "utf8"), before);
+  });
+
+  it("재발 시나리오: inline+table 이중화 config 를 단일 table 로 dedupe", () => {
+    const codexHome = makeCodexHome();
+    const first = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t0",
+      trust: true,
+    });
+    const config = readFileSync(first.configPath, "utf8");
+
+    // 과거 설치기(inline)와 codex 재직렬화(table)가 공존하는 오염 상태 재현:
+    // 현재 table 기록 위에, 같은 키/해시의 inline 라인을 [hooks.state] 헤더와
+    // 함께 prepend 한다 (2026-06-10 실측 config.toml:151-156 구조).
+    const counts0 = managedKeyCounts(config, first.hooksPath);
+    assert.equal(counts0.session_start.table, 1);
+    const tableBlocks = config
+      .split("\n")
+      .filter((l) => l.includes("trusted_hash"));
+    assert.ok(tableBlocks.length >= 2);
+    const hashOf = (label) => {
+      const idx = config.indexOf(
+        `[hooks.state."${first.hooksPath}:${label}:0:0"]`,
+      );
+      const m = config.slice(idx).match(/trusted_hash = "([^"]+)"/);
+      return m[1];
+    };
+    const polluted = [
+      "[hooks.state]",
+      `"${first.hooksPath}:session_start:0:0" = { trusted_hash = "${hashOf("session_start")}" }`,
+      `"${first.hooksPath}:user_prompt_submit:0:0" = { trusted_hash = "${hashOf("user_prompt_submit")}" }`,
+      config,
+    ].join("\n");
+    writeFileSync(first.configPath, polluted, "utf8");
+
+    const second = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t1",
+      trust: true,
+    });
+    assert.equal(second.changedConfig, true, "오염 감지 시 재기록");
+    const cleaned = readFileSync(first.configPath, "utf8");
+    const counts = managedKeyCounts(cleaned, first.hooksPath);
+    for (const label of ["session_start", "user_prompt_submit", "stop"]) {
+      assert.equal(counts[label].total, 1, `${label} 총 1회 (duplicate 해소)`);
+      assert.equal(counts[label].table, 1, `${label} table 형식으로 수렴`);
+    }
+  });
+
+  it("비관리 hooks.state 키(oh-my-codex 등)는 보존", () => {
+    const codexHome = makeCodexHome();
+    const configPath = join(codexHome, "config.toml");
+    const foreign =
+      '[hooks.state."oh-my-codex@local:hooks/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:aaaa"\n';
+    writeFileSync(configPath, foreign, "utf8");
+
+    const result = ensureCodexHooks({
+      codexHome,
+      backupTimestamp: "t0",
+      trust: true,
+    });
+    const config = readFileSync(result.configPath, "utf8");
+    assert.ok(
+      config.includes("oh-my-codex@local:hooks/hooks.json:stop:0:0"),
+      "외부 키 보존",
+    );
+    assert.equal(
+      countOccurrences(config, "oh-my-codex@local"),
+      1,
+      "외부 키 중복 없음",
+    );
+    const counts = managedKeyCounts(config, result.hooksPath);
+    assert.equal(counts.session_start.total, 1);
+  });
+});
+
 describe("관리 Codex 훅 표시 문구", () => {
   it("두 handler의 표시 문구만 추가하고 타사 훅과 설정을 보존하며 멱등이다", () => {
     const codexHome = makeCodexHome();

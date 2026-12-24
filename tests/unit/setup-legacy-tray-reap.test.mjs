@@ -149,4 +149,27 @@ describe("setup legacy tray reap", () => {
     assert.deepEqual(kills, []);
     assert.deepEqual(reaped, []);
   });
+
+  it("Windows 와 ps 실패에서는 아무것도 하지 않는다", () => {
+    const killFn = () => assert.fail("kill must not be called");
+    assert.deepEqual(
+      reapLegacyTrayProcesses({
+        platform: "win32",
+        execFileSyncFn: () => assert.fail("ps must not run on win32"),
+        killFn,
+      }),
+      [],
+    );
+    assert.deepEqual(
+      reapLegacyTrayProcesses({
+        platform: "linux",
+        currentUid: UID,
+        execFileSyncFn: () => {
+          throw new Error("ps missing");
+        },
+        killFn,
+      }),
+      [],
+    );
+  });
 });

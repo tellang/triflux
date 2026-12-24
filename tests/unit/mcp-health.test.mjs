@@ -11,6 +11,7 @@ import {
   probeAll,
   probeHttp,
   probeStdio,
+  splitHealthy,
   writeCache,
 } from "../../scripts/lib/mcp-health.mjs";
 
@@ -73,6 +74,18 @@ args = [
 `;
     const servers = parseMcpServersFromToml(toml);
     assert.deepEqual(servers.bar.args, ["serve", "--path", "/tmp/data"]);
+  });
+});
+
+describe("mcp-health — splitHealthy", () => {
+  it("alive 여부로 healthy/dead 나눈다", () => {
+    const { healthy, dead } = splitHealthy({
+      a: { alive: true, ms: 10 },
+      b: { alive: false, reason: "timeout", ms: 3000 },
+      c: { alive: true, ms: 20 },
+    });
+    assert.deepEqual(healthy.sort(), ["a", "c"]);
+    assert.deepEqual(dead, ["b"]);
   });
 });
 
