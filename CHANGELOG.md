@@ -8,7 +8,8 @@ All notable changes to triflux will be documented in this file.
 - mods: 리드 세션으로 들어오는 4000자 초과 보고는 파일 경로가 없어도 줄인다. 원문을 `~/.local/state/triflux/reports/`에 저장하고 앞 800자와 경로만 남긴다. 저장하지 못하면 자르지 않고 경고한다.
 - `tfx-live list-sessions`와 피어 탐색이 pane마다 `ps`를 다시 실행하지 않고 결과를 나눠 쓴다. 피어 탐색과 ListAgents는 Claude, Codex, agy를 동시에 조회한다.
 - `tfx doctor`가 Claude 플러그인 조회와 셸별 CLI 조회를 동시에 실행한다.
-- `tfx-live`의 원격 tmux, `ps` 호출이 `remote-spawn`처럼 SSH 연결을 60초 동안 재사용한다. 호출마다 새로 연결하지 않는다.
+- `tfx doctor`가 이미 패치한 agy 바이너리(300MB 이상)를 통째로 메모리에 올리지 않고 해시만 비교한다.
+- `tfx-live`의 원격 tmux, `ps` 호출이 `remote-spawn`처럼 SSH 연결을 재사용한다. 마지막 호출 뒤 60초 동안 쓰지 않으면 끊는다.
 - `tfx-lead`: 호스트나 워커가 여럿이면 상태 확인, 세션 시작, 지시 전송을 동시에 하도록 적는다.
 
 ### Removed

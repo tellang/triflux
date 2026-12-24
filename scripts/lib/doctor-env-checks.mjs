@@ -2,9 +2,12 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   unlinkSync,
@@ -18,9 +21,12 @@ const AGY_INSTALL_PATH = join(homedir(), ".local", "bin", "agy");
 
 const defaultFs = {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   renameSync,
   unlinkSync,
@@ -221,6 +227,30 @@ function locatePeerWakeSite(buf, checks) {
   return matches ? base : -1;
 }
 
+function readPeerWakeRecord(patchJsonPath, fs) {
+  try {
+    const meta = JSON.parse(fs.readFileSync(patchJsonPath, "utf8"));
+    return Array.isArray(meta?.patches) && meta.patches.includes("peer-wake")
+      ? meta
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function hashFile(path, fs) {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(1024 * 1024);
+  const fd = fs.openSync(path, "r");
+  try {
+    for (let size; (size = fs.readSync(fd, chunk, 0, chunk.length, null)); )
+      hash.update(chunk.subarray(0, size));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
 export function inspectAgyPeerWakePatch({
   agyPath,
   platform = process.platform,
@@ -245,8 +275,22 @@ export function inspectAgyPeerWakePatch({
   }
 
   const patchJsonPath = `${resolvedPath}.patch.json`;
+  const record = readPeerWakeRecord(patchJsonPath, fs);
   let buf;
   try {
+    // agy 는 300MB 가 넘는다. 패치한 그대로면 나눠 읽어 해시만 비교하고 끝낸다.
+    if (record && record.sha256 === hashFile(resolvedPath, fs)) {
+      return {
+        ok: true,
+        status: "patched",
+        patchable: false,
+        binaryPatched: true,
+        path: resolvedPath,
+        patchJsonPath,
+        sha256: record.sha256,
+        variant: record.variant,
+      };
+    }
     buf = fs.readFileSync(resolvedPath);
   } catch (error) {
     return {
@@ -346,22 +390,10 @@ export function inspectAgyPeerWakePatch({
         .equals(encodeArm64Bl(base + at, target)),
     );
     if (!callsPatched) continue;
-    let metadataOk = false;
-    if (fs.existsSync(patchJsonPath)) {
-      try {
-        const meta = JSON.parse(fs.readFileSync(patchJsonPath, "utf8"));
-        metadataOk =
-          meta?.sha256 === sha256 &&
-          Array.isArray(meta?.patches) &&
-          meta.patches.includes("peer-wake");
-      } catch {
-        metadataOk = false;
-      }
-    }
     return {
-      ok: metadataOk,
-      status: metadataOk ? "patched" : "metadata-outdated",
-      patchable: !metadataOk,
+      ok: false,
+      status: "metadata-outdated",
+      patchable: true,
       binaryPatched: true,
       path: resolvedPath,
       patchJsonPath,
@@ -369,7 +401,7 @@ export function inspectAgyPeerWakePatch({
       variant: variant.name,
       callOffset: base,
       timeAfterOffset,
-      ...(metadataOk ? {} : { fix: "tfx doctor --fix" }),
+      fix: "tfx doctor --fix",
     };
   }
 
@@ -514,6 +546,8 @@ export function applyAgyPeerWakePatch({
       if (preRenameSha256 !== state.sha256) {
         throw new Error("agy binary changed before atomic replace");
       }
+      // 설치한 뒤에 다시 읽으면 그 사이 업데이트된 원본을 패치본으로 기록할 수 있다.
+      finalSha256 = hashFile(tmpPath, fs);
       fs.renameSync(tmpPath, state.path);
     } catch (error) {
       try {
@@ -521,9 +555,6 @@ export function applyAgyPeerWakePatch({
       } catch {}
       throw error;
     }
-    finalSha256 = createHash("sha256")
-      .update(fs.readFileSync(state.path))
-      .digest("hex");
   }
 
   let existingMeta = {};
@@ -561,6 +592,7 @@ export function applyAgyPeerWakePatch({
         ? resolvedVersion
         : existingMeta.version || "unknown",
     sha256: finalSha256,
+    variant: state.variant,
     patches,
     appliedAt: new Date().toISOString(),
     backups,
