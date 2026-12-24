@@ -30,6 +30,41 @@ test("getClaudeMcp discovers project .claude/mcp.json", () => {
   }
 });
 
+test("getClaudeMcp 는 ~/.claude.json 의 사용자와 프로젝트 서버를 읽고 설정에 없는 서버는 적지 않는다", () => {
+  const home = mkdtempSync(join(tmpdir(), "tfx-mcp-check-home-"));
+  const original = {
+    HOME: process.env.HOME,
+    USERPROFILE: process.env.USERPROFILE,
+  };
+  try {
+    const cwd = join(home, "project");
+    mkdirSync(cwd);
+    writeFileSync(
+      join(home, ".claude.json"),
+      JSON.stringify({
+        mcpServers: { "user-server": { command: "node" } },
+        projects: {
+          [cwd]: { mcpServers: { "project-server": { command: "node" } } },
+          "/other": { mcpServers: { "other-server": { command: "node" } } },
+        },
+      }),
+    );
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+    const names = getClaudeMcp(cwd).map((server) => server.name);
+    assert.ok(names.includes("user-server"));
+    assert.ok(names.includes("project-server"));
+    assert.ok(!names.includes("other-server"));
+    assert.ok(!names.includes("exa"));
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("parseCodexMcpList skips the second table header but keeps a server named Name", () => {
   const output = [
     "Name          Command  Args  Env  Cwd  Status   Auth",
