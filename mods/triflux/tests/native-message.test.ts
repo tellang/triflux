@@ -195,7 +195,7 @@ for (const failure of ['missing-binary', 'exit-code', 'not-ok', 'invalid-json', 
     })
     expect(await $.tool.call({ tool: 'ListAgents' })).toEqual(listing)
     expect(nativeCalls).toBe(1)
-    expect(processCalls).toBe(failure === 'missing-binary' ? 1 : 2)
+    expect(processCalls).toBe(2)
   })
 }
 

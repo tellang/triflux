@@ -4039,6 +4039,56 @@ test("Codex discovery enriches only matching panes with registry thread names", 
   }
 });
 
+test("Codex와 agy 세션 탐색은 pane 이 여럿이어도 ps 를 한 번만 실행한다", async () => {
+  const pane = (n) =>
+    `s${n}\t1735689600\t0\t0\t0\t/work\tnode\tzsh\t/dev/ttys00${n}\t${n}0\t%${n}`;
+  const calls = [];
+  const deps = {
+    env: { HOME: "/nonexistent" },
+    readCodexSessionRecords: () => [],
+    runTmux: async () => ({ stdout: [1, 2, 3].map(pane).join("\n") }),
+    psExec: async (_command, args) => {
+      calls.push(args.join(" "));
+      return {
+        stdout: args.includes("-ax")
+          ? "11 10 ttys001 codex\n31 30 ttys003 codex"
+          : "10 1 Ss ttys001 -zsh\n20 1 Ss ttys002 -zsh\n21 20 S+ ttys002 agy",
+      };
+    },
+    agyConversation: async () => null,
+  };
+  const codex = await tfxLive.discoverCodexTmuxSessions({}, deps);
+  assert.deepEqual(
+    codex.sessions.map((session) => session.session),
+    ["s1", "s3"],
+  );
+  const agy = await tfxLive.discoverAgyTmuxSessions({}, deps);
+  assert.deepEqual(
+    agy.sessions.map((session) => session.session),
+    ["s2"],
+  );
+  assert.equal(calls.length, new Set(calls).size);
+
+  let failed = false;
+  const flaky = await tfxLive.discoverCodexTmuxSessions(
+    {},
+    {
+      ...deps,
+      psExec: async (...args) => {
+        if (!failed) {
+          failed = true;
+          throw new Error("timeout");
+        }
+        return deps.psExec(...args);
+      },
+    },
+  );
+  assert.deepEqual(
+    flaky.sessions.map((session) => session.session),
+    ["s3"],
+  );
+});
+
 test("Claude list-sessions CLI reads the overridden registry and uses pane cwd", async () => {
   const dir = await fs.mkdtemp(path.resolve(".test-claude-cli-"));
   try {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { execFileSync, spawn } from "child_process";
+import { execFile, execFileSync, spawn } from "child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -20,6 +20,7 @@ import {
 import { homedir } from "os";
 import { basename, delimiter, dirname, join, relative, resolve } from "path";
 import { fileURLToPath } from "url";
+import { promisify } from "util";
 import { offerLeadLaunchers } from "../hub/team/lead-launch.mjs";
 import { ensureCodexHooks } from "./ensure-codex-hooks.mjs";
 import { ensureAgyProfiles } from "./lib/agy-profiles.mjs";
@@ -1392,29 +1393,38 @@ const MODS_PLUGIN_ID = "triflux-mods@triflux";
 export const MODS_UPDATE_COMMAND =
   "claude plugin marketplace update triflux && claude plugin update triflux-mods@triflux --scope user";
 
+const claudeCliOptions = (env) => ({
+  env,
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "pipe"],
+  timeout: 60_000,
+  windowsHide: true,
+  shell: process.platform === "win32",
+});
+
 function claudeCli(env, execFileSyncFn) {
-  return (args) =>
-    execFileSyncFn("claude", args, {
-      env,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: 60_000,
-      windowsHide: true,
-      shell: process.platform === "win32",
-    });
+  return (args) => execFileSyncFn("claude", args, claudeCliOptions(env));
+}
+
+function claudeCliAsync(env) {
+  return async (args) => {
+    const call = promisify(execFile)("claude", args, claudeCliOptions(env));
+    call.child.stdin?.end();
+    return (await call).stdout;
+  };
 }
 
 /** mods 설치 상태를 읽기만 한다. setup 과 doctor 가 같은 판정을 쓴다. */
-export function inspectTrifluxMods({
+export async function inspectTrifluxMods({
   env = process.env,
   pkgVersion = getPackageVersion(),
-  run = claudeCli(env, execFileSync),
+  run = claudeCliAsync(env),
 } = {}) {
   if (isProtectedSetupEnv(env) || env.npm_lifecycle_event === "postinstall")
     return { status: "skipped", reason: "protected-env" };
   let version;
   try {
-    version = String(run(["--version"]))
+    version = String(await run(["--version"]))
       .trim()
       .match(/^(\d+)\.(\d+)\.(\d+)(?:\s|$)/u);
   } catch {
@@ -1429,11 +1439,13 @@ export function inspectTrifluxMods({
   )
     return { status: "skipped", reason: "unsupported-version" };
   try {
-    const marketplaces = JSON.parse(
-      run(["plugin", "marketplace", "list", "--json"]),
-    );
+    const readJson = async (args) => JSON.parse(await run(args));
+    const [marketplaces, plugins] = await Promise.all([
+      readJson(["plugin", "marketplace", "list", "--json"]),
+      readJson(["plugin", "list", "--json"]),
+    ]);
     // setup 은 user scope 에만 설치한다. project/local 설치는 다른 프로젝트 것일 수 있어 보지 않는다.
-    const plugin = JSON.parse(run(["plugin", "list", "--json"])).find(
+    const plugin = plugins.find(
       (entry) =>
         entry.id === MODS_PLUGIN_ID && (entry.scope ?? "user") === "user",
     );
@@ -1467,7 +1479,7 @@ export async function ensureTrifluxMods({
   notice = console.log,
 } = {}) {
   const run = claudeCli(env, execFileSyncFn);
-  const mods = inspectTrifluxMods({ env, pkgVersion, run });
+  const mods = await inspectTrifluxMods({ env, pkgVersion, run });
   if (mods.status === "skipped") return "not-needed";
   if (mods.status === "current") return "present";
   try {

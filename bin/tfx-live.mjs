@@ -368,7 +368,22 @@ function inspectUnsetEnv(environment, patterns, platform) {
   };
 }
 
-async function paneCliProcess(session, cli, panePid) {
+// 여러 pane 을 훑는 동안 같은 ps(원격이면 ssh) 호출을 한 번만 실행해 결과를 나눠 쓴다.
+// 실패는 남기지 않아 다음 pane 이 다시 시도한다.
+function sharedExec(exec = execFileAsync) {
+  const runs = new Map();
+  return (command, args, options) => {
+    const key = JSON.stringify([command, args]);
+    if (!runs.has(key)) {
+      const run = exec(command, args, options);
+      runs.set(key, run);
+      run.catch(() => runs.delete(key));
+    }
+    return runs.get(key);
+  };
+}
+
+async function paneCliProcess(session, cli, panePid, psExec = execFileAsync) {
   if (!panePid) {
     const { stdout } = await runTmux(null, [
       "display-message",
@@ -379,7 +394,7 @@ async function paneCliProcess(session, cli, panePid) {
     ]);
     panePid = Number(stdout.trim());
   }
-  const { stdout } = await execFileAsync(
+  const { stdout } = await psExec(
     "ps",
     ["-eo", "pid=,ppid=,stat=,tty=,args="],
     {
@@ -490,6 +505,7 @@ async function discoverAgyTmuxSessions({ cwd = null } = {}, deps = {}) {
       error: error.message,
     };
   }
+  const psExec = sharedExec(deps.psExec);
   for (const line of stdout.split(/\r?\n/)) {
     const [
       session,
@@ -514,6 +530,7 @@ async function discoverAgyTmuxSessions({ cwd = null } = {}, deps = {}) {
       target,
       "agy",
       Number(pid),
+      psExec,
     );
     if (!agyProcess) continue;
     const conversation = await (deps.agyConversation ?? agyConversation)(
@@ -1169,6 +1186,7 @@ async function discoverCodexTmuxSessions(
       "-F",
       TMUX_DISCOVERY_FORMAT,
     ]);
+    const psExec = sharedExec(deps.psExec);
     const codexTargets = new Set();
     const panePids = new Map();
     for (const line of String(stdout).split(/\r?\n/)) {
@@ -1189,7 +1207,7 @@ async function discoverCodexTmuxSessions(
       panePids.set(paneId, Number(panePid));
       const result = await inspectCodexTmuxPane(
         { currentCommand, startCommand, paneTty, panePid, remote },
-        deps,
+        { ...deps, psExec },
       );
       if (result.isCodex) codexTargets.add(`${session}:${window}.${pane}`);
     }
@@ -5792,9 +5810,14 @@ async function discoverPeerTargets({
     (deps.discoverCodexTmuxSessions ? null : codexThreadNames);
 
   const candidates = [];
+  const discover = (cli, run) => (clis.includes(cli) ? run({ cwd }) : null);
+  const [claudeResult, codexResult, agyResult] = await Promise.all([
+    discover("claude", discoverClaude),
+    discover("codex", discoverCodex),
+    discover("agy", discoverAgy),
+  ]);
 
   if (clis.includes("claude")) {
-    const claudeResult = await discoverClaude({ cwd });
     for (const s of claudeResult?.sessions || []) {
       const name = s.name || s.session || s.target;
       const aliases = [
@@ -5818,7 +5841,6 @@ async function discoverPeerTargets({
   }
 
   if (clis.includes("codex")) {
-    const codexResult = await discoverCodex({ cwd });
     const rawSessions = Array.isArray(codexResult?.sessions)
       ? codexResult.sessions.map((s) => ({ ...s }))
       : [];
@@ -5868,7 +5890,6 @@ async function discoverPeerTargets({
   }
 
   if (clis.includes("agy")) {
-    const agyResult = await discoverAgy({ cwd });
     for (const s of agyResult?.sessions || []) {
       const name = s.name || s.session || s.conversationId || s.target;
       const aliases = [
