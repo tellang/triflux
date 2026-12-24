@@ -180,6 +180,8 @@ export function isPathWithin(resolvedPath, dir, options = {}) {
 
   return (
     relative === "" ||
-    (!relative.startsWith("..") && !pathApi.isAbsolute(relative))
+    (relative !== ".." &&
+      !relative.startsWith(`..${pathApi.sep}`) &&
+      !pathApi.isAbsolute(relative))
   );
 }
