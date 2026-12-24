@@ -6319,12 +6319,13 @@ async function doSend(opts = {}, deps = {}) {
         ? "agy-tmux"
         : "claude-tmux";
   const transport = askResult?.transport || defaultTransport;
+  // tmux 로 답을 기다린 결과에는 ok 없이 done 만 있다.
+  const ok = Boolean(askResult?.ok ?? askResult?.done);
   const status =
-    askResult?.status ||
-    (askResult?.ok ? (noWait ? "sent" : "completed") : "failed");
+    askResult?.status || (ok ? (noWait ? "sent" : "completed") : "failed");
 
   return {
-    ok: Boolean(askResult?.ok),
+    ok,
     to: summarizePeerCandidate(target),
     from: sender,
     transport,

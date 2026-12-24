@@ -543,6 +543,42 @@ describe("tfx-live send", () => {
     );
   });
 
+  it("tmux 로 받은 답은 done 으로 성공을 판정한다", async () => {
+    const { deps } = makeFakeDeps({
+      agySessions: [
+        {
+          name: "agy-peer",
+          session: "agy-peer",
+          target: "agy-peer:0.0",
+          conversationId: "847c0490-8c04-443a-80af-c370837d48cb",
+        },
+      ],
+    });
+    const send = (done) =>
+      doSend(
+        {
+          to: "agy:agy-peer",
+          message: "질문",
+          from: "codex:lead",
+          viaTmux: true,
+        },
+        {
+          ...deps,
+          // doAskViaTmux 의 대기 반환값에는 ok 와 status 가 없다.
+          doAsk: async () => ({ transport: "tmux", response: "답", done }),
+        },
+      );
+
+    const answered = await send(true);
+    assert.equal(answered.ok, true);
+    assert.equal(answered.status, "completed");
+    assert.equal(answered.response, "답");
+
+    const unanswered = await send(false);
+    assert.equal(unanswered.ok, false);
+    assert.equal(unanswered.status, "failed");
+  });
+
   it("resolvePeerSender prioritizes --from over TFX_LIVE_FROM and env", async () => {
     const { deps } = makeFakeDeps({
       agySessions: [
