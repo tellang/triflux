@@ -347,6 +347,7 @@ for (const [label, overrides] of [
   ["explicit subagent", { threadSource: "subagent" }],
   ["explicit unknown classification", { threadSource: "unknown" }],
   ["unknown source", { source: "unknown" }],
+  ["exec source", { source: "exec" }],
   ["subagent source", { source: { subAgent: "other" } }],
   ["missing source", { source: undefined }],
   ["missing threadSource", { threadSource: undefined }],

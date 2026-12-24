@@ -240,6 +240,15 @@ test("readBridgePayload parses --payload-file - from stdin text", () => {
   });
 });
 
+test("daemon-attach reports unsent input for pre-attach errors", async () => {
+  const out = await runBridge(
+    ["daemon-attach", "--payload", JSON.stringify({ prompt: "" })],
+    { allowFailure: true },
+  );
+  assert.equal(out.inputSent, false);
+  assert.equal(out.status, "failed");
+});
+
 test("daemon-probe lists fake daemon sessions and resolves target by short", async () => {
   await withTempConfig(async (configDir) => {
     const paths = deriveClaudeDaemonPaths({

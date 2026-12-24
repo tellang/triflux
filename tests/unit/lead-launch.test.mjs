@@ -89,7 +89,18 @@ describe("tfx lead", () => {
       });
     }
   }
-  for (const mode of ["applied", "explicit", "launcher", "throw", "disabled"]) {
+  for (const mode of [
+    "applied",
+    "explicit",
+    "launcher",
+    "not_ready",
+    "throw",
+    "ask_throw",
+    "low",
+    "disabled",
+    "stats_off",
+    "custom_no_file",
+  ]) {
     it(`lead_model_selection은 시작 인자 선택과 ready를 구분한다: ${mode}`, async (t) => {
       const home = mkdtempSync(join(tmpdir(), "lead-history-"));
       t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -102,15 +113,15 @@ describe("tfx lead", () => {
       const options = {
         modelOptions: { home, env: {} },
         jevOptions: {
-          statsFile,
+          ...(mode === "custom_no_file" ? {} : { statsFile }),
           env: {
             TFX_JEV: mode === "disabled" ? "0" : "",
-            TFX_JEV_STATS: "",
+            TFX_JEV_STATS: mode === "stats_off" ? "off" : "",
           },
           batchClient: async () => ({
             complexity: {
               choice: "deep",
-              confidence: 0.95,
+              confidence: mode === "low" ? 0.2 : 0.95,
             },
             execution_mode: { choice: "workspace_auto", confidence: 0.86 },
             mcp_profile: { choice: "none", confidence: 0.28 },
@@ -118,10 +129,16 @@ describe("tfx lead", () => {
         },
         run: async (_node, [, ...args]) => {
           calls.push(args);
-          if (mode === "throw" && args[0] === "start") throw error;
+          if (
+            (mode === "throw" && args[0] === "start") ||
+            (mode === "ask_throw" && args[0] === "ask")
+          )
+            throw error;
           return {
             stdout: JSON.stringify(
-              args[0] === "start" ? { ready: true } : { ok: true },
+              args[0] === "start"
+                ? { ready: mode !== "not_ready" }
+                : { ok: true },
             ),
           };
         },
@@ -134,12 +151,12 @@ describe("tfx lead", () => {
         ...(mode === "explicit" ? { model: "chosen-model" } : {}),
       };
       const invoke = () => launchLead(input, options);
-      if (mode === "throw")
+      if (["throw", "ask_throw"].includes(mode))
         await assert.rejects(invoke, (caught) => caught === error);
       else await invoke();
       const text = existsSync(statsFile) ? readFileSync(statsFile, "utf8") : "";
       assert.doesNotMatch(text, /private (role|task|launcher|start exception)/);
-      if (mode === "disabled") {
+      if (["disabled", "stats_off", "custom_no_file"].includes(mode)) {
         assert.equal(text, "");
         assert.equal(
           existsSync(DEFAULT_JEV_STATS_PATH)
@@ -153,24 +170,28 @@ describe("tfx lead", () => {
       const history = rows.filter((row) => row.hook === "lead_model_selection");
       assert.equal(history.length, 1);
       const row = history[0];
-      const applied = mode === "applied";
+      const applied = ["applied", "not_ready", "ask_throw"].includes(mode);
       assert.equal(row.appliedTo, applied ? "start_args" : null);
-      assert.equal(row.startReady, mode !== "throw");
+      assert.equal(row.startReady, !["throw", "not_ready"].includes(mode));
       assert.equal(row.startStatus, mode === "throw" ? "threw" : "returned");
       assert.equal(
         row.source,
-        ["explicit", "launcher"].includes(mode) ? "explicit" : "jev",
+        ["explicit", "launcher"].includes(mode)
+          ? "explicit"
+          : mode === "low"
+            ? "default"
+            : "jev",
       );
-      assert.equal(row.recommendedEffort, "xhigh");
+      assert.equal(row.recommendedEffort, mode === "low" ? null : "xhigh");
       assert.equal(
         row.effectiveEffort,
-        ["explicit", "launcher"].includes(mode) ? null : "xhigh",
+        ["explicit", "launcher", "low"].includes(mode) ? null : "xhigh",
       );
       assert.equal(
         row.effectiveModel,
         mode === "explicit"
           ? "chosen-model"
-          : mode === "launcher"
+          : ["launcher", "low"].includes(mode)
             ? null
             : row.recommendedModel,
       );
@@ -182,9 +203,11 @@ describe("tfx lead", () => {
             ? "explicit_model_effort_preserved"
             : mode === "launcher"
               ? "launcher_preserved"
-              : "jev_applied",
+              : mode === "low"
+                ? "complexity_low_confidence"
+                : "jev_applied",
       );
-      assert.equal(row.confidence, 0.905);
+      if (mode !== "low") assert.equal(row.confidence, 0.905);
       assert.equal(calls.filter((args) => args[0] === "start").length, 1);
       assert.ok(!calls.some((args) => args[0] === "stop"));
       if (mode === "throw") assert.equal(calls.length, 1);
@@ -427,6 +450,62 @@ describe("tfx lead", () => {
       assert.equal(result.routing.source, "default");
       assert.equal(result.routing.attempted, mode !== "disabled");
       assert.equal(result.routing.appliedTo, null);
+    });
+  }
+
+  for (const modeConfidence of [0.16, 0.86]) {
+    it(`lead는 complexity 신뢰도 0.61을 보류하고 기본 시작을 유지한다: mode=${modeConfidence}`, async () => {
+      const { calls, run } = fakeRun({ start: { ready: false } });
+      const result = await launchLead(
+        {
+          cli: "claude",
+          role: "MnK 개발리드",
+          task: "프로젝트 개발 리드: 워커 재분배와 승인, 평가와 배포 조율",
+        },
+        {
+          run,
+          jevOptions: {
+            env: { JEV_API_KEY: "test-key", TFX_JEV_STATS: "0" },
+            fetchImpl: async () => ({
+              ok: true,
+              json: async () => ({
+                answers: {
+                  complexity: {
+                    choice: "deep",
+                    confidence: 0.61,
+                    probabilities: {
+                      trivial: 0,
+                      standard: 0,
+                      deep: 0.71,
+                      high_risk: 0.29,
+                    },
+                  },
+                  execution_mode: {
+                    choice: "bypass",
+                    confidence: modeConfidence,
+                  },
+                  mcp_profile: { choice: "none", confidence: 0.38 },
+                },
+              }),
+            }),
+          },
+        },
+      );
+      assert.equal(result.routing.reason, "complexity_low_confidence");
+      assert.deepEqual(result.routing.diagnostics, {
+        reason: "low_confidence",
+        rawChoice: "deep",
+        rawConfidence: 0.61,
+      });
+      assert.equal(result.routing.complexity, null);
+      assert.equal(result.routing.recommendedProfile, null);
+      assert.equal(result.routing.effectiveModel, null);
+      assert.equal(result.routing.effectiveEffort, null);
+      assert.equal(result.routing.source, "default");
+      assert.equal(result.routing.appliedTo, null);
+      assert.equal(calls.length, 1);
+      assert.ok(!calls[0].includes("--model"));
+      assert.ok(!calls[0].includes("--effort"));
     });
   }
 

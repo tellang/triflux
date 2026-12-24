@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
@@ -10,6 +11,7 @@ import {
   buildDaemonControlAuth,
   deriveClaudeDaemonPaths,
   extractClaudeDaemonAttachText,
+  findDaemonJobByShort,
   interruptClaudeDaemonSession,
   resolveDaemonBridgeSessionId,
   sendKillBySessionId,
@@ -36,6 +38,30 @@ function listenJsonServer(sockPath, handler) {
     server.listen(sockPath, () => resolve({ server, requests }));
   });
 }
+
+test("deriveClaudeDaemonPaths matches Claude daemon hash convention", () => {
+  const configDir = path.join(os.tmpdir(), "claude-control-test");
+  const hash = crypto
+    .createHash("sha256")
+    .update(path.resolve(configDir))
+    .digest("hex")
+    .slice(0, 8);
+
+  const paths = deriveClaudeDaemonPaths({
+    configDir,
+    uid: 501,
+    tmpRoot: "/tmp",
+  });
+
+  assert.equal(paths.configDir, path.resolve(configDir));
+  assert.equal(paths.daemonDir, `/tmp/cc-daemon-501/${hash}`);
+  assert.equal(paths.controlSock, `/tmp/cc-daemon-501/${hash}/control.sock`);
+  assert.equal(
+    paths.sessionsDir,
+    path.join(path.resolve(configDir), "sessions"),
+  );
+  assert.equal(paths.jobsDir, path.join(path.resolve(configDir), "jobs"));
+});
 
 test("extractClaudeDaemonAttachText returns the last assistant block without chrome", () => {
   const text = [
@@ -734,6 +760,24 @@ test("attachClaudeDaemonSession rejects malformed daemon attach handshakes", asy
   }
 });
 
+test("findDaemonJobByShort returns a daemon list job by short id", () => {
+  const job = findDaemonJobByShort(
+    { ok: true, jobs: [{ short: "11111111" }, { short: "22222222", pid: 42 }] },
+    "22222222",
+  );
+
+  assert.deepEqual(job, {
+    short: "22222222",
+    pid: 42,
+    id: "22222222",
+    sessionId: "",
+    session_id: "",
+    state: "unknown",
+    status: "unknown",
+  });
+  assert.equal(findDaemonJobByShort({ ok: true, jobs: [] }, "missing"), null);
+});
+
 test("resolveDaemonBridgeSessionId reads Claude job state bridge id", async () => {
   const configDir = await fs.mkdtemp(
     path.join(os.tmpdir(), "claude-bridge-session-"),
@@ -822,6 +866,41 @@ test("killDaemonJobBySessionId resolves short then sends kill", async () => {
     assert.deepEqual(seen, [
       { proto: 1, op: "list" },
       { proto: 1, op: "kill", short: "kill2222", auth: "kill-secret" },
+    ]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("killDaemonJobBySessionId omits auth when control.key is absent", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-kill-noauth-"));
+  const sockPath = path.join(dir, "control.sock");
+  const configDir = path.join(dir, "claude");
+  const seen = [];
+  const { server } = await listenJsonServer(sockPath, (request) => {
+    seen.push(request);
+    if (request.op === "list") {
+      return {
+        ok: true,
+        op: "list",
+        jobs: [{ short: "kill3333", sessionId: "session-target" }],
+      };
+    }
+    return { ok: true, op: request.op, killed: request.short };
+  });
+
+  try {
+    const result = await sendKillBySessionId({
+      daemonPaths: { controlSock: sockPath, configDir },
+      sessionId: "session-target",
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.killed, "kill3333");
+    assert.deepEqual(seen, [
+      { proto: 1, op: "list" },
+      { proto: 1, op: "kill", short: "kill3333" },
     ]);
   } finally {
     await new Promise((resolve) => server.close(resolve));

@@ -13,9 +13,11 @@ import {
   buildTmuxRemoteLaneCommand,
   classifyClaudeScreen,
   collectRemoteBinDirs,
+  formatMonitorEvent,
   inferRemoteHostFromSessionName,
   killSpawnSession,
   monitorClaudeSession,
+  parseRemoteProcessCount,
   remoteRunDir,
   resolveRemoteBinDirs,
   resolveSpawnLane,
@@ -71,6 +73,12 @@ describe("classifyClaudeScreen()", () => {
 
   it("홈 화면의 Needs input을 needs_input으로 우선 판정한다", () => {
     assert.equal(classifyClaudeScreen(CAPTURE_NEEDS_INPUT), "needs_input");
+  });
+
+  it("빈 캡처와 미지의 화면은 unknown이다", () => {
+    assert.equal(classifyClaudeScreen(""), "unknown");
+    assert.equal(classifyClaudeScreen("   \n  \n"), "unknown");
+    assert.equal(classifyClaudeScreen("Last login: Tue Sep 2"), "unknown");
   });
 });
 
@@ -169,6 +177,40 @@ describe("collectRemoteBinDirs() / spawn 명령 조립", () => {
     assert.equal(commands.length, 3);
     assert.equal(commands[0], "export PATH='/usr/local/bin':\"$PATH\"");
     assert.equal(commands[1], "cd '/Users/example/projects/triflux'");
+  });
+
+  it("posix spawn 명령은 PATH prefix → cd → claude 순서다", () => {
+    const commands = buildRemotePosixSpawnCommands({
+      binDirs: collectRemoteBinDirs(m2Host),
+      claudePath: "/Users/example/.nvm/versions/node/v22.22.2/bin/claude",
+      dir: "/Users/example/projects/triflux",
+      permissionFlags: "--dangerously-skip-permissions",
+    });
+
+    assert.equal(commands.length, 3);
+    assert.match(commands[0], /^export PATH=/);
+    assert.match(
+      commands[0],
+      /'\/Users\/example\/\.nvm\/versions\/node\/v22\.22\.2\/bin'/,
+    );
+    assert.match(commands[0], /:"\$PATH"$/);
+    assert.equal(commands[1], "cd '/Users/example/projects/triflux'");
+    assert.match(commands[2], /--dangerously-skip-permissions/);
+    assert.match(commands[2], /exit \$\?$/);
+  });
+
+  it("프롬프트 파일이 있으면 리다이렉트 + 정리를 붙인다", () => {
+    const commands = buildRemotePosixSpawnCommands({
+      binDirs: [],
+      claudePath: "/usr/local/bin/claude",
+      dir: "~",
+      promptFile: "/tmp/tfx-remote/session/prompt.md",
+    });
+    assert.match(commands.at(-1), /< '\/tmp\/tfx-remote\/session\/prompt\.md'/);
+    assert.match(
+      commands.at(-1),
+      /rm -f '\/tmp\/tfx-remote\/session\/prompt\.md'/,
+    );
   });
 
   it("호스트 조회 실패는 빈 목록으로 흡수한다", () => {
@@ -277,6 +319,15 @@ describe("monitorClaudeSession()", () => {
 
     assert.deepEqual(sent, ["tfx-spawn-m2-lifecycle"]);
   });
+
+  it("구조화 보고 라인은 prefix + JSON이다", () => {
+    const line = formatMonitorEvent({ event: "stall", state: "busy" });
+    assert.match(line, /^TFX_REMOTE_EVENT \{/);
+    assert.deepEqual(JSON.parse(line.slice("TFX_REMOTE_EVENT ".length)), {
+      event: "stall",
+      state: "busy",
+    });
+  });
 });
 
 describe("killSpawnSession()", () => {
@@ -295,6 +346,13 @@ describe("killSpawnSession()", () => {
       inferRemoteHostFromSessionName("other-session", hostNames),
       null,
     );
+  });
+
+  it("pgrep 카운트를 파싱하고 실패는 null로 남긴다", () => {
+    assert.equal(parseRemoteProcessCount("       0\n"), 0);
+    assert.equal(parseRemoteProcessCount("3"), 3);
+    assert.equal(parseRemoteProcessCount(""), null);
+    assert.equal(parseRemoteProcessCount(undefined), null);
   });
 
   it("readback이 0이면 양측 성공으로 보고하고 데몬 전체는 건드리지 않는다", async () => {
@@ -513,6 +571,26 @@ describe("parseArgs() 수명주기 플래그", () => {
     assert.equal(parsed.autoTrust, false);
     assert.equal(parsed.attach, true);
   });
+
+  it("--kill / --monitor 를 커맨드로 인식한다", () => {
+    const killArgs = parseArgs([
+      "node",
+      "remote-spawn.mjs",
+      "--kill",
+      "tfx-spawn-m2-lifecycle",
+    ]);
+    assert.equal(killArgs.command, "kill");
+    assert.equal(killArgs.sessionName, "tfx-spawn-m2-lifecycle");
+
+    const monitorArgs = parseArgs([
+      "node",
+      "remote-spawn.mjs",
+      "--monitor",
+      "tfx-spawn-m2-lifecycle",
+    ]);
+    assert.equal(monitorArgs.command, "monitor");
+    assert.equal(monitorArgs.sessionName, "tfx-spawn-m2-lifecycle");
+  });
 });
 
 describe("resolveSpawnLane() 레인 선택", () => {
@@ -551,6 +629,28 @@ describe("resolveSpawnLane() 레인 선택", () => {
         remoteOs: "win32",
       }),
       "psmux",
+    );
+  });
+
+  it("windows 로컬에 psmux가 없으면 기존 fallback이다", () => {
+    assert.equal(
+      resolveSpawnLane({
+        multiplexerAvailable: false,
+        platform: "win32",
+        remoteOs: "darwin",
+      }),
+      "fallback",
+    );
+  });
+
+  it("tmux 부재 darwin은 기존 fallback이다", () => {
+    assert.equal(
+      resolveSpawnLane({
+        multiplexerAvailable: false,
+        platform: "darwin",
+        remoteOs: "darwin",
+      }),
+      "fallback",
     );
   });
 

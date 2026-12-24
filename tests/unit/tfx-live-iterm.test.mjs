@@ -108,6 +108,29 @@ test("iTerm project identity unites worktrees and resolves non-git cwd", async (
   }
 });
 
+test("명시 legacy 새 탭은 미정의 변수 없이 생성한 view ID를 반환한다", async () => {
+  let script;
+  const result = await tfxLive.openItermSession(
+    "legacy-explicit",
+    "group",
+    { key: "/repo/.git", name: "repo" },
+    {
+      focus: true,
+      noSplits: true,
+      env: { ITERM_SESSION_ID: "w:leader-id" },
+      execFile: async (command, args) => {
+        if (command === "which") return { stdout: process.execPath };
+        script = args[1];
+        return { stdout: "created-view\nfalse\n" };
+      },
+    },
+  );
+  assert.equal(result.sessionId, "created-view");
+  assert.equal(result.split, false);
+  assert.match(script, /return \(id of newSession\) & linefeed/);
+  assert.doesNotMatch(script, /newSessionId|originalSessionId/);
+});
+
 test("stop closes a recorded iTerm pane anywhere and searches by name only inside iTerm", async () => {
   for (const [id, ttys, env, closes, fallback] of [
     ["stale-id", [], {}, true, false],
@@ -165,6 +188,46 @@ test("iTerm close script prefers stored ID then session variable and preserves a
   assert.match(script, /attachedTtys contains/);
   assert.match(script, /set shellsOnly to false/);
   assert.match(script, /if shellsOnly then tell targetTab to close/);
+});
+
+test("peer shares one generated or explicit group across all participants", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-iterm-peer-"));
+  try {
+    const groups = [];
+    for (const group of [undefined, undefined, "chosen-group"]) {
+      const starts = [];
+      await tfxLive.peer(
+        {
+          "cli-a": "claude",
+          "cli-b": "claude",
+          group,
+          rounds: "1",
+        },
+        {
+          peerArtifactPaths: () => ({
+            transcriptPath: path.join(dir, "transcript.json"),
+            statusPath: path.join(dir, "status.json"),
+          }),
+          doStart: async (_adapter, opts) => starts.push(opts),
+          doAsk: async () => ({
+            transport: "tmux",
+            done: true,
+            response: "ok",
+          }),
+          stopAfterLifecycle: async () => {},
+          printJson: () => {},
+        },
+      );
+      assert.equal(starts.length, 2);
+      assert.ok(starts[0].group);
+      assert.ok(starts.every((opts) => opts.group === starts[0].group));
+      if (group) assert.equal(starts[0].group, group);
+      groups.push(starts[0].group);
+    }
+    assert.notEqual(groups[0], groups[1]);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("project lookup reports git failures instead of splitting repository identity", async () => {

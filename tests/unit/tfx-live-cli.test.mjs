@@ -868,6 +868,66 @@ test("tmux busy wait, fail, and interrupt gate prompt submission", async () => {
   }
 });
 
+test("CLI ask applies tmux busy policy before sending the prompt", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-cli-busy-"));
+  try {
+    await writeBusyFakeTmux(dir);
+    for (const mode of ["wait", "fail", "interrupt"]) {
+      const logPath = path.join(dir, `${mode}.jsonl`);
+      const env = {
+        PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+        TMUX_LOG: logPath,
+        TMUX_STATE: path.join(dir, `${mode}.json`),
+        TMUX_BUSY_CAPTURES: mode === "wait" ? "1" : "100",
+      };
+      const args = [
+        "ask",
+        "--cli",
+        "codex",
+        "--session",
+        "busy:0.1",
+        "--prompt",
+        "hello",
+        "--if-busy",
+        mode,
+        "--busy-timeout",
+        "4",
+        "--timeout",
+        "1",
+        "--settle",
+        "1",
+        "--poll-interval",
+        "1",
+      ];
+      if (mode === "fail") {
+        await assert.rejects(runTfxLive(args, { env }), (error) => {
+          assert.match(
+            JSON.parse(error.stdout).error,
+            /target busy \(--if-busy fail\)/,
+          );
+          return true;
+        });
+      } else {
+        const result = JSON.parse(await runTfxLive(args, { env }));
+        assert.equal(result.ifBusy, mode);
+      }
+      const log = await readTmuxLog(logPath);
+      assert.equal(
+        log.some((entry) => entry[0] === "set-buffer"),
+        mode !== "fail",
+      );
+      assert.equal(
+        log.some(
+          (entry) => entry[0] === "send-keys" && entry.at(-1) === "Escape",
+        ),
+        mode === "interrupt",
+      );
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("tmux busy wait uses the final idle capture even when it finishes after deadline", async () => {
   const dir = await fs.mkdtemp(
     path.join(os.tmpdir(), "tfx-live-busy-deadline-"),
@@ -1722,6 +1782,13 @@ test("tfx-live peer SIGINT emits aborted output and leaves transcript/status fil
   }
 });
 
+test("buildLaunchKeys adds only a Codex effort override", () => {
+  assert.deepEqual(buildLaunchKeys(ADAPTERS.codex, { effort: "xhigh" }), [
+    "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model_reasoning_effort=\"xhigh\"'",
+    "Enter",
+  ]);
+});
+
 test("buildLaunchKeys shell-quotes a Codex override containing spaces", () => {
   assert.deepEqual(
     buildLaunchKeys(ADAPTERS.codex, {
@@ -1732,6 +1799,13 @@ test("buildLaunchKeys shell-quotes a Codex override containing spaces", () => {
       "Enter",
     ],
   );
+});
+
+test("buildLaunchKeys adds only a Claude effort override", () => {
+  assert.deepEqual(buildLaunchKeys(ADAPTERS.claude, { effort: "high" }), [
+    "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --effort high",
+    "Enter",
+  ]);
 });
 
 test("buildLaunchKeys shell-quotes a Claude override containing spaces", () => {
@@ -3689,6 +3763,17 @@ const claudeTitleFixtures = [
     expected: "Latest AI",
   },
   {
+    label: "customTitle wins over aiTitle on the same line",
+    transcript: '{"type":"ai-title","customTitle":" Custom ","aiTitle":"AI"}\n',
+    expected: "Custom",
+  },
+  {
+    label: "blank customTitle skips the line even when aiTitle is present",
+    transcript:
+      '{"type":"ai-title","aiTitle":"Earlier"}\n{"type":"custom-title","customTitle":"  ","aiTitle":"Ignored"}\n',
+    expected: "Earlier",
+  },
+  {
     label: "malformed, unrelated, and empty title lines are skipped",
     transcript:
       '{"type":"ai-title","aiTitle":"Earlier"}\r\n{bad\nnull\n{"type":"user","customTitle":"Ignored"}\n{"type":"ai-title","aiTitle":12}\n{"type":"custom-title","customTitle":" \\n "}\n{"type":"ai-title"}\n',
@@ -3724,6 +3809,17 @@ const claudeTitleFixtures = [
       `{"type":"assistant","text":"${"가".repeat(100000)}"}\n` +
       '{"type":"ai-title","aiTitle":"  꼬리 제목  "}\n{partial',
     expected: "꼬리 제목",
+  },
+  {
+    label: "a title at the start of the 262144-byte tail is included",
+    transcript:
+      "x".repeat(262144) +
+      '{"type":"ai-title","aiTitle":"Boundary"}\n' +
+      "x".repeat(
+        262144 -
+          Buffer.byteLength('{"type":"ai-title","aiTitle":"Boundary"}\n'),
+      ),
+    expected: "Boundary",
   },
 ];
 
@@ -3958,7 +4054,21 @@ for (const scenario of [
     approvalPolicy: "on-request",
     sandbox: "workspaceWrite",
   },
+  {
+    label: "invalid kebab response",
+    ready: false,
+    readback: {
+      thread: { id: "019a0000-0000-7000-8000-000000000001" },
+      approvalPolicy: "never",
+      sandbox: { type: "danger-full-access" },
+    },
+  },
   { label: "readback failure", ready: false, error: true },
+  {
+    label: "missing permissions",
+    ready: false,
+    readback: { thread: { id: "019a0000-0000-7000-8000-000000000001" } },
+  },
   {
     label: "different thread",
     ready: false,

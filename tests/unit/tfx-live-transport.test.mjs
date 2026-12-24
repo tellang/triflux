@@ -148,6 +148,72 @@ test("remote Codex preflight runs ps remotely and warns only when inspection fai
   );
 });
 
+test("peer reports remote ps failure as a preflight warning and preserves attached sessions", async () => {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "preflight-"));
+  const log = path.join(dir, "ssh.jsonl");
+  try {
+    await fs.writeFile(
+      path.join(dir, "ssh"),
+      `#!${process.execPath}
+const fs = require('node:fs');
+const command = process.argv.at(-1);
+fs.appendFileSync(process.env.SSH_LOG, JSON.stringify(command) + '\\n');
+if (command.startsWith('ps ')) { console.error('ps unavailable'); process.exit(1); }
+if (command.startsWith('tmux display-message')) console.log('node\\t\\t/dev/pts/3\\t100');
+else if (command.startsWith('tmux capture-pane')) console.log('Working (esc to interrupt)');
+else if (!command.startsWith('tmux has-session')) process.exit(92);
+`,
+      { mode: 0o755 },
+    );
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [
+        CLI,
+        "peer",
+        "--remote",
+        "host",
+        "--session-a",
+        "A",
+        "--session-b",
+        "B",
+        "--attach-a",
+        "--attach-b",
+        "--if-busy",
+        "fail",
+        "--rounds",
+        "1",
+      ],
+      {
+        env: {
+          ...process.env,
+          PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+          SSH_LOG: log,
+          TFX_LIVE_ARTIFACT_DIR: dir,
+        },
+        timeout: 5000,
+      },
+    );
+    const output = JSON.parse(stdout);
+    assert.match(output.preflightWarning[0].message, /ps unavailable/);
+    assert.equal(output.preflightWarning[0].side, "a");
+    assert.equal(output.error, "target busy (--if-busy fail)");
+    assert.equal(output.stoppedA, false);
+    assert.equal(output.stoppedB, false);
+    const commands = (await fs.readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map(JSON.parse);
+    assert.ok(commands.some((command) => command.startsWith("ps ")));
+    assert.ok(
+      commands.every(
+        (command) => !/new-session|kill-session|paste-buffer/.test(command),
+      ),
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("remote Codex relay allows the lifecycle check after a nonaligned hard ceiling", async () => {
   await callRemoteLive(
     "ask",
@@ -663,6 +729,29 @@ test("resolveAskTransport reports none when neither transport target exists", as
   });
 });
 
+test("resolveAskTransport surfaces absent daemon directory diagnostics", async () => {
+  const result = await resolveWith({
+    tmux: false,
+    daemonProbe: {
+      ok: false,
+      reason: "daemon-unavailable",
+      raw: {
+        reason: "daemon-unavailable",
+        candidateResults: [
+          {
+            ok: false,
+            errorCode: "daemon-dir-missing",
+            controlSock: "/tmp/cc-daemon-501/abc/control.sock",
+          },
+        ],
+      },
+    },
+  });
+
+  assert.equal(result.transportSelected, "none");
+  assert.equal(result.transportProbe.daemonReason, "daemon-dir-missing");
+});
+
 test("resolveAskTransport surfaces stale control socket diagnostics", async () => {
   const result = await resolveWith({
     tmux: false,
@@ -713,6 +802,28 @@ test("buildRemoteLiveCommand wraps darwin zsh remote tfx-live ask", () => {
     /'\\''--config-dir'\\'' '\\''\/Users\/example\/\.claude\/\.omc-launch'\\''/,
   );
   assert.match(plan.args[1], /'\\''--timeout'\\'' '\\''7'\\''/);
+  assert.doesNotMatch(plan.args[1], /'\\''--json'\\''/);
+});
+
+test("buildRemoteLiveCommand wraps linux posix remote tfx-live ask", () => {
+  const plan = buildRemoteLiveCommand(
+    "linux-box",
+    "ask",
+    {
+      prompt: "hello",
+      sessionId: "sess-1",
+      timeoutMs: 1000,
+      transport: "auto",
+    },
+    { os: "linux", shell: "bash" },
+  );
+
+  assert.equal(plan.args.length, 2);
+  assert.equal(plan.args[0], "linux-box");
+  assert.match(plan.args[1], /^sh -lc '/);
+  assert.match(plan.args[1], /'\\''tfx-live'\\'' '\\''ask'\\'' /);
+  assert.match(plan.args[1], /'\\''--transport'\\'' '\\''auto'\\''/);
+  assert.match(plan.args[1], /'\\''--session-id'\\'' '\\''sess-1'\\''/);
   assert.doesNotMatch(plan.args[1], /'\\''--json'\\''/);
 });
 
