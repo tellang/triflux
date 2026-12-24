@@ -108,7 +108,6 @@ export async function startMuxTeam({
     postSave() {
       const taskListCommand = `${process.execPath} ${join(PKG_ROOT, "bin", "triflux.mjs")} team tasks`;
       configureTeammateKeybindings(sessionId, {
-        inProcess: false,
         taskListCommand,
       });
       console.log(`\n  ${GREEN}${BOLD}팀 세션 준비 완료${RESET}`);

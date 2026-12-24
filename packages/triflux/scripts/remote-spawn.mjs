@@ -2727,11 +2727,10 @@ if (selfRun) {
 export const __remoteSpawnTest = {
   buildPromptContext,
   parseArgs,
+  resolveRemoteDir,
+  resolveRemoteStageDir,
   rewritePromptPaths,
   runSpawnCleanupWatcher,
   startSpawnExitWatcher,
-  stageRemotePromptFiles,
-  validateTransferCandidate,
-  waitForClaudeReady,
   watchSpawnSessionExit,
 };

@@ -8,7 +8,6 @@ describe("wt-manager non-Windows stub", () => {
     assert.ok(wt, "stub manager 반환되어야 함");
     assert.equal(typeof wt.createTab, "function");
     assert.equal(typeof wt.ensureWtProfile, "function");
-    assert.equal(typeof wt.getEnvironmentInfo, "function");
   });
 
   it("stub createTab 은 false 를 비동기 반환한다", async () => {

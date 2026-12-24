@@ -16,7 +16,6 @@ import { afterEach, describe, it } from "node:test";
 import {
   createRetryStateMachine,
   loadSnapshot,
-  resumeFromStateFile,
   STATES,
   saveSnapshot,
 } from "../../hub/team/retry-state-machine.mjs";
@@ -118,7 +117,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
     assert.equal(result.to, STATES.BUDGET_EXCEEDED);
     assert.equal(result.reason, "escalation-not-promoted");
     assert.equal(result.escalated, false);
-    assert.equal(sm.getCurrent().cliIndex, 0);
+    assert.equal(sm.serialize().cliIndex, 0);
     rmSync(join(codexHome, "models_cache.json"));
     const uncached = createRetryStateMachine(options);
     uncached.startIteration();
@@ -132,7 +131,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         sm.startIteration();
         sm.reportVerifyFail(`fail-${i}`);
       }
-      const cur = sm.getCurrent();
+      const cur = sm.serialize();
       assert.equal(cur.current, STATES.BUDGET_EXCEEDED);
       assert.equal(cur.iterations, 5);
     });
@@ -143,7 +142,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         sm.startIteration();
         sm.reportVerifyFail(`reason-${i}`);
       }
-      const cur = sm.getCurrent();
+      const cur = sm.serialize();
       assert.notEqual(cur.current, STATES.BUDGET_EXCEEDED);
       assert.equal(cur.maxIterations, 0);
     });
@@ -154,7 +153,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         sm.startIteration();
         sm.reportVerifyFail(`different-${i}`);
       }
-      assert.equal(sm.getCurrent().current, STATES.BUDGET_EXCEEDED);
+      assert.equal(sm.serialize().current, STATES.BUDGET_EXCEEDED);
     });
   });
 
@@ -165,7 +164,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         sm.startIteration();
         sm.reportVerifyFail("same-reason");
       }
-      const cur = sm.getCurrent();
+      const cur = sm.serialize();
       assert.equal(cur.current, STATES.STUCK);
       assert.equal(cur.stuckCounter, 3);
       assert.equal(cur.lastFailureReason, "same-reason");
@@ -179,7 +178,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       sm.reportVerifyFail("A");
       sm.startIteration();
       sm.reportVerifyFail("B");
-      const cur = sm.getCurrent();
+      const cur = sm.serialize();
       assert.equal(cur.current, STATES.DIAGNOSING);
       assert.equal(cur.stuckCounter, 1);
       assert.equal(cur.lastFailureReason, "B");
@@ -202,7 +201,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         sm.startIteration();
         sm.reportVerifyFail(`A-fail-${i}`);
       }
-      const cur = sm.getCurrent();
+      const cur = sm.serialize();
       assert.equal(cur.current, STATES.EXECUTING);
       assert.equal(cur.cliIndex, 1);
       assert.equal(cur.iterations, 0);
@@ -229,7 +228,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         sm.startIteration();
         sm.reportVerifyFail(`s2-${i}`);
       }
-      const cur = sm.getCurrent();
+      const cur = sm.serialize();
       assert.equal(cur.current, STATES.BUDGET_EXCEEDED);
       const last = cur.history.at(-1);
       assert.equal(last.reason, "escalation-chain-exhausted");
@@ -246,12 +245,12 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         },
       });
 
-      assert.equal(sm.getCurrent().cliChain.length, 3);
-      assert.equal(sm.getCurrent().cliChain[0].cli, "codex");
-      assert.equal(sm.getCurrent().cliChain[1].cli, "antigravity");
-      assert.equal(sm.getCurrent().cliChain[1].profile, "carbon_high");
-      assert.equal(sm.getCurrent().cliChain[2].cli, "claude");
-      assert.equal(sm.getCurrent().cliChain[2].model, "claude-opus-5");
+      assert.equal(sm.serialize().cliChain.length, 3);
+      assert.equal(sm.serialize().cliChain[0].cli, "codex");
+      assert.equal(sm.serialize().cliChain[1].cli, "antigravity");
+      assert.equal(sm.serialize().cliChain[1].profile, "carbon_high");
+      assert.equal(sm.serialize().cliChain[2].cli, "claude");
+      assert.equal(sm.serialize().cliChain[2].model, "claude-opus-5");
     });
 
     it("custom Codex ultra retry profile은 Astra max로 정규화한다", () => {
@@ -267,7 +266,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         ],
       });
 
-      assert.equal(sm.getCurrent().cliChain[0].profile, "astra_max");
+      assert.equal(sm.serialize().cliChain[0].profile, "astra_max");
     });
 
     it("옛 스냅샷은 가족 profile로 정규화하고 고정 model을 버린다", () => {
@@ -286,7 +285,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
             { cli: "claude", model: "fable" },
           ],
         });
-        const [step] = sm.getCurrent().cliChain;
+        const [step] = sm.serialize().cliChain;
         assert.equal(step.profile, profile);
         assert.equal(step.model, undefined);
       }
@@ -326,7 +325,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
         projectRoot: dir,
         env: { TFX_ESCALATION_CLAUDE_MODEL: "claude-opus-5" },
       });
-      assert.deepEqual(sm.getCurrent().cliChain, [
+      assert.deepEqual(sm.serialize().cliChain, [
         {
           cli: "codex",
           profile: "astra_xhigh",
@@ -395,22 +394,6 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
       assert.equal(last.to, STATES.DIAGNOSING);
       assert.equal(last.reason, "reason-x");
     });
-
-    it("resumeFromStateFile 은 마지막 transition 을 복원", () => {
-      const dir = makeTempDir();
-      const stateFile = join(dir, "ralph.jsonl");
-      const sm = createRetryStateMachine({
-        mode: "ralph",
-        maxIterations: 3,
-        stateFile,
-      });
-      sm.startIteration();
-      sm.reportVerifyFail("only");
-
-      const last = resumeFromStateFile(stateFile);
-      assert.equal(last.to, STATES.DIAGNOSING);
-      assert.equal(last.iteration, 1);
-    });
   });
 
   describe("full-snapshot serialize / applySnapshot — Phase 3 Step C2", () => {
@@ -436,7 +419,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
 
       const sm2 = createRetryStateMachine({ mode: "auto-escalate" });
       sm2.applySnapshot(snap);
-      const cur = sm2.getCurrent();
+      const cur = sm2.serialize();
       assert.equal(cur.current, snap.current);
       assert.equal(cur.iterations, snap.iterations);
       assert.equal(cur.stuckCounter, 2);
@@ -477,7 +460,7 @@ describe("retry-state-machine — bounded / ralph / auto-escalate", () => {
 
       const restored = createRetryStateMachine({ mode: "auto-escalate" });
       restored.applySnapshot(loaded);
-      assert.deepEqual(restored.getCurrent().cliChain, loaded.cliChain);
+      assert.deepEqual(restored.serialize().cliChain, loaded.cliChain);
     });
 
     it("loadSnapshot 지원 안 하는 version 은 throw", () => {

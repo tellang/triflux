@@ -544,8 +544,8 @@ it("의미 입력 폴백은 서로 다른 불안전 실패를 STUCK 근거로 �
   ]) {
     sm.startIteration();
     await sm.reportVerifyFailAsync(reason, options);
-    assert.equal(sm.getCurrent().current, "DIAGNOSING");
-    assert.equal(sm.getCurrent().stuckCounter, 1);
+    assert.equal(sm.serialize().current, "DIAGNOSING");
+    assert.equal(sm.serialize().stuckCounter, 1);
   }
   assert.deepEqual(payloads, []);
 });

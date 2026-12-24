@@ -38,7 +38,6 @@ function createHarness(options = {}) {
   let nextPid = options.startPid ?? 2_000;
   const spawnCalls = [];
   const killCalls = [];
-  const sendKeysCalls = [];
   const sleepCalls = [];
   const environment = options.environment || {
     shell: { name: "pwsh", path: "pwsh.exe", version: null },
@@ -84,9 +83,6 @@ function createHarness(options = {}) {
     kill: (pid) => {
       killCalls.push(pid);
     },
-    sendKeysToPane: (pane, command, submit) => {
-      sendKeysCalls.push({ pane, command, submit });
-    },
   };
 
   return {
@@ -94,7 +90,6 @@ function createHarness(options = {}) {
     environment,
     spawnCalls,
     killCalls,
-    sendKeysCalls,
     sleepCalls,
     advanceTime(ms) {
       currentTime += ms;
@@ -155,7 +150,6 @@ describe("wt-manager: createTab", () => {
     assert.deepEqual(manager.listTabs(), [
       { title: "lead", pid: call.pid, createdAt: 0 },
     ]);
-    assert.equal(manager.getTabCount(), 1);
   });
 
   it("최대 탭 수를 넘기면 에러를 던진다", async () => {
@@ -216,7 +210,6 @@ describe("wt-manager: createTab", () => {
       installHint: "wt.exe: winget install Microsoft.WindowsTerminal",
     });
     assert.equal(harness.spawnCalls.length, 0);
-    assert.equal(manager.getTabCount(), 0);
   });
 });
 
@@ -232,7 +225,6 @@ describe("wt-manager: lifecycle helpers", () => {
     await manager.closeTab("monitor");
 
     assert.deepEqual(harness.killCalls, [harness.spawnCalls[0].pid]);
-    assert.equal(manager.getTabCount(), 0);
     assert.deepEqual(manager.listTabs(), []);
   });
 
@@ -262,29 +254,6 @@ describe("wt-manager: lifecycle helpers", () => {
       manager.listTabs().map((tab) => tab.title),
       ["lead", "worker-2"],
     );
-  });
-
-  it("createSession은 탭 생성 후 psmux send-keys를 연결한다", async () => {
-    const harness = createHarness();
-    const manager = createWtManager({
-      pidDir: createTempPidDir(),
-      deps: harness.deps,
-    });
-
-    await manager.createSession({
-      tab: { title: "swarm lead", profile: "triflux" },
-      pane: "swarm:0.0",
-      command: "npm run watch",
-    });
-
-    assert.equal(manager.getTabCount(), 1);
-    assert.deepEqual(harness.sendKeysCalls, [
-      {
-        pane: "swarm:0.0",
-        command: "npm run watch",
-        submit: true,
-      },
-    ]);
   });
 
   it("renameTab은 pid 파일과 메모리 인덱스를 함께 갱신한다", async () => {

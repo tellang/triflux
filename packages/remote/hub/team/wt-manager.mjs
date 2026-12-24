@@ -10,7 +10,6 @@ import { platform as osPlatform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { getEnvironment } from "@triflux/core/hub/lib/env-detect.mjs";
 import * as childProcess from "@triflux/core/hub/lib/spawn-trace.mjs";
-import { sendKeysToPane } from "./psmux.mjs";
 
 const DEFAULT_WINDOW_NAME = "triflux";
 const DEFAULT_MAX_TABS = 8;
@@ -159,16 +158,8 @@ function createNonWindowsStubManager() {
     closeTab: asyncFalse,
     listTabs: async () => [],
     closeStale: async () => 0,
-    createSession: asyncFalse,
     splitPane: asyncFalse,
     applySplitLayout: asyncFalse,
-    getEnvironmentInfo: () => ({
-      platform: process.platform,
-      hasWindowsTerminal: false,
-      hasWt: false,
-      isWindowsTerminalSession: false,
-    }),
-    getTabCount: () => 0,
   });
 }
 
@@ -185,7 +176,6 @@ export function createWtManager(opts = {}) {
   const spawnFn = deps.spawn || childProcess.spawn;
   const execFileSyncFn = deps.execFileSync || childProcess.execFileSync;
   const killFn = deps.kill || ((pid) => process.kill(pid));
-  const sendKeysFn = deps.sendKeysToPane || sendKeysToPane;
   const getEnvironmentFn = deps.getEnvironment || getEnvironment;
   const isPidAlive =
     deps.isPidAlive || ((pid) => defaultIsPidAlive(pid, execFileSyncFn));
@@ -471,10 +461,6 @@ export function createWtManager(opts = {}) {
     });
   }
 
-  function getEnvironmentInfo() {
-    return getEnvironmentFn();
-  }
-
   async function closeTab(title) {
     const normalizedTitle = String(title || "").trim();
     if (!normalizedTitle) return;
@@ -594,35 +580,6 @@ export function createWtManager(opts = {}) {
     return createResult;
   }
 
-  async function createSession(sessionOpts = {}) {
-    const tab =
-      typeof sessionOpts.tab === "string"
-        ? { title: sessionOpts.tab }
-        : sessionOpts.tab;
-
-    if (!tab || typeof tab !== "object") {
-      throw new Error("tab is required");
-    }
-    if (!sessionOpts.pane) {
-      throw new Error("pane is required");
-    }
-    if (!sessionOpts.command) {
-      throw new Error("command is required");
-    }
-
-    const createResult = await createTab(tab);
-    if (createResult?.success === false) {
-      return createResult;
-    }
-    sendKeysFn(String(sessionOpts.pane), String(sessionOpts.command), true);
-    return createResult;
-  }
-
-  function getTabCount() {
-    pruneDeadTabs();
-    return tabs.size;
-  }
-
   return Object.freeze({
     ensureWtProfile,
     createTab,
@@ -630,10 +587,7 @@ export function createWtManager(opts = {}) {
     closeTab,
     listTabs,
     closeStale,
-    createSession,
     splitPane,
     applySplitLayout,
-    getEnvironmentInfo,
-    getTabCount,
   });
 }
