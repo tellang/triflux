@@ -302,7 +302,20 @@ const LINUX_ENV = Object.freeze({
   shell: "bash",
   claudePath: "/home/test/.local/bin/claude",
 });
+const DARWIN_ENV = Object.freeze({
+  home: "/Users/test",
+  os: "darwin",
+  shell: "zsh",
+  claudePath: "/Users/test/.local/bin/claude",
+});
+
 describe("remote-session — validateHost", () => {
+  it("R-01: 유효한 호스트명 통과", () => {
+    assert.equal(validateHost("ultra4"), "ultra4");
+    assert.equal(validateHost("my-server.local"), "my-server.local");
+    assert.equal(validateHost("192.168.1.1"), "192.168.1.1");
+  });
+
   it("R-02: 위험한 호스트명 거부", () => {
     assert.throws(() => validateHost("host;rm -rf"), /invalid host/);
     assert.throws(() => validateHost("host$(cmd)"), /invalid host/);
@@ -340,6 +353,14 @@ describe("remote-session — resolveRemoteDir", () => {
       "/home/test/projects",
     );
     assert.equal(resolveRemoteDir("", LINUX_ENV), "/home/test");
+  });
+
+  it("R-07: macOS — 동일 posix 로직", () => {
+    assert.equal(
+      resolveRemoteDir("~/Desktop", DARWIN_ENV),
+      "/Users/test/Desktop",
+    );
+    assert.equal(resolveRemoteDir("", DARWIN_ENV), "/Users/test");
   });
 
   it("R-08: Windows — backslash 정규화 + 절대경로", () => {

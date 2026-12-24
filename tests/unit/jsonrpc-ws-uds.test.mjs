@@ -135,6 +135,8 @@ describe("JsonRpcWsUdsClient over fake WebSocket-over-UDS", () => {
       "socket not found",
     ],
     ["denied", "Access is denied.", 1, "access denied"],
+    ["Winsock refused", "(os error 10061)", 1, "connection refused"],
+    ["Winsock denied", "(os error 10013)", 1, "access denied"],
     ["unknown", " Connection refused", 7, "exited (7)", 65536],
     ["clean EOF", "", 0, "EOF during handshake"],
   ]) {
@@ -193,6 +195,51 @@ describe("JsonRpcWsUdsClient over fake WebSocket-over-UDS", () => {
       }
     });
   }
+
+  it("connects, completes the initialize handshake, and runs a turn", async () => {
+    const { child, sockPath } = await startFakeServer(dir, {
+      FAKE_DELTAS: "P,O,N,G",
+    });
+    const client = new JsonRpcWsUdsClient({ socketPath: sockPath });
+    try {
+      await client.connect();
+      assert.equal(client.isOpen(), true);
+
+      const init = await client.request(
+        "initialize",
+        { clientInfo: { name: "test", version: "0" } },
+        3000,
+      );
+      assert.equal(typeof init.codexHome, "string");
+      assert.equal(init.platformFamily, "unix");
+
+      client.notify("initialized", {});
+
+      const threadStart = await client.request("thread/start", {}, 3000);
+      const threadId = threadStart?.thread?.id;
+      assert.equal(typeof threadId, "string");
+
+      const parts = [];
+      const completed = new Promise((res) => {
+        client.onNotification("item/agentMessage/delta", (p) => {
+          if (typeof p?.delta === "string") parts.push(p.delta);
+        });
+        client.onNotification("turn/completed", (p) => res(p?.turn?.status));
+      });
+      await client.request(
+        "turn/start",
+        { threadId, input: [{ type: "text", text: "Say PONG" }] },
+        3000,
+      );
+      const status = await completed;
+      assert.equal(status, "completed");
+      assert.equal(parts.join(""), "PONG");
+    } finally {
+      client.close();
+      assert.equal(client.isOpen(), false);
+      killChild(child);
+    }
+  });
 
   it("reassembles fragmented server messages (text + continuation)", async () => {
     const { child, sockPath } = await startFakeServer(dir, {

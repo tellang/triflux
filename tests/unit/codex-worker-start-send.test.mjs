@@ -18,6 +18,7 @@ for (const [label, turn] of [
     "failed",
     { id: "turn-1", status: "failed", error: { message: "wake rejected" } },
   ],
+  ["interrupted", { id: "turn-1", status: "interrupted" }],
   ["missing", undefined],
   ["empty ID", { id: "", status: "inProgress" }],
 ]) {

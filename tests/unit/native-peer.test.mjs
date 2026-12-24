@@ -345,16 +345,20 @@ it("Codex unloaded or subagent target is rejected before injection", async () =>
 
 for (const [label, overrides] of [
   ["explicit subagent", { threadSource: "subagent" }],
+  ["explicit worker", { threadSource: "worker" }],
   ["explicit unknown classification", { threadSource: "unknown" }],
   ["unknown source", { source: "unknown" }],
   ["exec source", { source: "exec" }],
   ["subagent source", { source: { subAgent: "other" } }],
+  ["null source", { source: null }],
   ["missing source", { source: undefined }],
   ["missing threadSource", { threadSource: undefined }],
   ["missing parentThreadId", { parentThreadId: undefined }],
   ["missing agentRole", { agentRole: undefined }],
   ["parent thread", { parentThreadId: "parent" }],
+  ["empty parent thread", { parentThreadId: "" }],
   ["worker role", { agentRole: "executor" }],
+  ["empty role", { agentRole: "" }],
   ["ID mismatch", { id: "other" }],
   ["direct input denied", { canAcceptDirectInput: false }],
   ["direct input unavailable", { canAcceptDirectInput: null }],
@@ -396,6 +400,22 @@ for (const [label, overrides] of [
     assert.deepEqual(calls, ["thread/loaded/list", "thread/read"]);
   });
 }
+
+it("Codex nullable root rejects explicitly undefined threadSource", () => {
+  assert.throws(() =>
+    validateCodexTarget(
+      {
+        id: "wanted",
+        canAcceptDirectInput: true,
+        threadSource: undefined,
+        parentThreadId: null,
+        agentRole: null,
+        source: "vscode",
+      },
+      "wanted",
+    ),
+  );
+});
 
 it("wake failure is partial, never reinjects", async () => {
   const calls = [];

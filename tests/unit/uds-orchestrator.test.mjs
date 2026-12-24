@@ -362,6 +362,24 @@ test("Codex UDS ignores another turn and preserves tool-only activity", async ()
   );
 });
 
+test("Codex UDS error notification fails the turn", async () => {
+  await withFakeCodexServer(
+    { FAKE_MODE: "error-notification" },
+    async (socketPath) => {
+      await assert.rejects(
+        () =>
+          askCodexAppServerThread({
+            socketPath,
+            threadId: "fake-thread-ws",
+            prompt: "ping",
+            timeoutMs: 200,
+          }),
+        /fake turn error/,
+      );
+    },
+  );
+});
+
 test("Codex UDS busy wait, fail, and steer respect active thread", async () => {
   await withFakeCodexServer({ FAKE_ACTIVE_READS: "2" }, async (socketPath) => {
     const result = await askCodexAppServerThread({

@@ -29,6 +29,12 @@ for (const [label, commands, expected] of [
     1,
   ],
   [
+    "TUI 둘과 helper",
+    ["/opt/codex/bin/codex", "codex resume thread", "codex-code-mode-host"],
+    2,
+  ],
+  ["helper만 실행", ["codex-code-mode-host"], 0],
+  [
     "app-server와 helper",
     ["codex app-server --listen unix://", "codex-code-mode-host"],
     0,

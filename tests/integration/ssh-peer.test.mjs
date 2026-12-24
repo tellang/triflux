@@ -252,9 +252,11 @@ for (const mode of [
   "empty",
   "garbage",
   "large",
+  "wrong-version",
   "wrong-id",
   "wrong-status",
   "exit-mismatch",
+  "early-close",
   "partial",
   "throw",
   "timeout",
@@ -577,6 +579,32 @@ it("UUID가 없는 이름 회신도 따옴표와 셸 코드를 데이터로 보�
   assert.equal(argv[6], `codex:${name}`);
   assert.equal(fs.existsSync(sentinel), false);
   assert.equal(f.logs()[0].envelope.sender.id, undefined);
+});
+
+it("수신 registry에 자기 항목이 없어도 실제 회신 상대만 있으면 전달한다", async (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(
+    f.hostsPath,
+    JSON.stringify({
+      hosts: {
+        m2: { os: "darwin", ssh: { host: "m2.test", user: "fixture" } },
+      },
+    }),
+  );
+  let writes = 0;
+  const result = await main(["_receive"], {
+    ...f,
+    input: PassThrough.from([
+      JSON.stringify({ ...envelope(), to: "claude:수신" }),
+    ]),
+    resolveClaudeRegistryTarget: () => ({ sessionId: receiverId }),
+    deliverClaude: () => {
+      writes++;
+      return { status: "written" };
+    },
+  });
+  assert.equal(result.result.status, "written");
+  assert.equal(writes, 1);
 });
 
 it("실제 회신 상대가 수신 registry에 없으면 native 전달 전에 거부한다", async (t) => {

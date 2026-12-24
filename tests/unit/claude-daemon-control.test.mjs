@@ -14,6 +14,7 @@ import {
   findDaemonJobByShort,
   interruptClaudeDaemonSession,
   resolveDaemonBridgeSessionId,
+  sendClaudeControlRequest,
   sendKillBySessionId,
 } from "../../hub/team/claude-daemon-control.mjs";
 
@@ -61,6 +62,29 @@ test("deriveClaudeDaemonPaths matches Claude daemon hash convention", () => {
     path.join(path.resolve(configDir), "sessions"),
   );
   assert.equal(paths.jobsDir, path.join(path.resolve(configDir), "jobs"));
+});
+
+test("sendClaudeControlRequest sends one JSON line and parses first response line", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-control-"));
+  const sockPath = path.join(dir, "control.sock");
+  const { server, requests } = await listenJsonServer(sockPath, (request) => ({
+    ok: true,
+    op: request.op,
+    jobs: [],
+  }));
+
+  try {
+    const response = await sendClaudeControlRequest(sockPath, {
+      proto: 1,
+      op: "list",
+    });
+
+    assert.deepEqual(response, { ok: true, op: "list", jobs: [] });
+    assert.deepEqual(requests, [{ proto: 1, op: "list" }]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("extractClaudeDaemonAttachText returns the last assistant block without chrome", () => {
@@ -116,6 +140,21 @@ test("extractClaudeDaemonAttachText stops before settings overlays", () => {
   );
 });
 
+test("extractClaudeDaemonAttachText stops before transient runtime status lines", () => {
+  const text = [
+    "⏺ STRUCTURED_RETURN_OK",
+    "2",
+    "·3",
+    "W(3s · ↓1 tokens)",
+    "Undulating…(1s · ↓1 tokens)",
+    "Smooshing…",
+    "2 MCP servers failed · /mcp",
+    "❯ ",
+  ].join("\n");
+
+  assert.equal(extractClaudeDaemonAttachText(text), "STRUCTURED_RETURN_OK");
+});
+
 test("extractClaudeDaemonAttachText strips transient status lines after numeric replies", () => {
   assert.equal(
     extractClaudeDaemonAttachText(
@@ -153,6 +192,17 @@ test("extractClaudeDaemonAttachText strips transient status lines after numeric 
       ].join("\n"),
     ),
     "SELF_PEER_OK",
+  );
+});
+
+test("extractClaudeDaemonAttachText rejoins soft-wrapped rows without dropping boundary spaces", () => {
+  const text = ["⏺ 캡처에서 completion까지 보존", "✻ Brewed for 1s", "❯ "].join(
+    "\n",
+  );
+
+  assert.equal(
+    extractClaudeDaemonAttachText(text, { cols: 8 }),
+    "캡처에서 completion까지 보존",
   );
 });
 
@@ -368,6 +418,64 @@ test("interruptClaudeDaemonSession includes auth in attach request when provided
     });
     assert.equal(result.inputSent, true);
     assert.match(attachedInput, /\x1b/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("attachClaudeDaemonSession extracts only the response after injected input", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "claude-attach-delta-"));
+  const sockPath = path.join(dir, "control.sock");
+  let attachedInput = "";
+  const server = net.createServer((socket) => {
+    socket.setEncoding("utf8");
+    let firstLine = "";
+    socket.on("data", (chunk) => {
+      if (!firstLine.includes("\n")) {
+        firstLine += chunk;
+        if (!firstLine.includes("\n")) return;
+        socket.write(
+          `${JSON.stringify({
+            ok: true,
+            op: "attach",
+            via: "spare",
+            tempo: "idle",
+            state: "done",
+          })}\n`,
+        );
+        socket.write("⏺ OLD_READY_TEXT\n");
+        socket.write("❯ \n");
+        return;
+      }
+
+      attachedInput += chunk;
+      if (!attachedInput.includes("\r")) return;
+      socket.write("❯ injected prompt\n");
+      socket.write("✻ Fermenting… (esc to interrupt)\n");
+      socket.write("⏺ STRUCTURED_RETURN_OK\n");
+      socket.write("❯ \n");
+    });
+  });
+
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(sockPath, resolve);
+    });
+
+    const result = await attachClaudeDaemonSession({
+      controlSock: sockPath,
+      short: "df3d9c2d",
+      input: "Reply with exactly STRUCTURED_RETURN_OK and then stop.",
+      timeoutMs: 1000,
+    });
+
+    assert.equal(result.inputSent, true);
+    assert.equal(result.matchedCompletion, true);
+    assert.equal(result.timedOut, false);
+    assert.equal(result.text, "STRUCTURED_RETURN_OK");
+    assert.doesNotMatch(result.text, /OLD_READY_TEXT/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(dir, { recursive: true, force: true });

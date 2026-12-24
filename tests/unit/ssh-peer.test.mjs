@@ -387,6 +387,32 @@ it("native Codex 적격성 거부는 기록 전 확정 거부로 구분한다", 
   assert.equal(injected, 0);
 });
 
+it("로컬 send의 원격 플래그는 탐색과 SSH 전에 거부한다", async () => {
+  for (const flags of [
+    ["--remote", "m5", "--reply-host", "m2"],
+    ["--host", "m5", "--reply-host", "m2"],
+    ["--reply-host", "m2"],
+  ]) {
+    let effects = 0;
+    await assert.rejects(
+      main(["send", "--to", "codex:수신", "--message", "본문", ...flags], {
+        env: { TFX_LIVE_FROM: "codex:발신" },
+        discover: async () => {
+          effects++;
+          return [];
+        },
+        resolveRemoteHost: () => ({ name: "m5", os: "linux" }),
+        spawn: () => {
+          effects++;
+          throw new Error("unexpected SSH");
+        },
+      }),
+      /Invalid peer argument/,
+    );
+    assert.equal(effects, 0);
+  }
+});
+
 it("remote-send는 host와 reply-host를 모두 요구한다", () => {
   for (const flags of [
     [],

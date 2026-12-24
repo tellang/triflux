@@ -9,6 +9,7 @@ import {
   formatPeerReply,
   formatPeerSendMessage,
   isClaudeCaller,
+  parsePeerToSpec,
   resolvePeerSender,
 } from "../../bin/tfx-live.mjs";
 
@@ -98,6 +99,25 @@ describe("tfx-live send", () => {
       assert.equal((await doSend({ ...opts, to }, deps)).ok, true);
     }
     assert.equal(askCalls.length, 2);
+  });
+
+  it("parsePeerToSpec separates optional cli prefix and query", () => {
+    assert.deepEqual(parsePeerToSpec("codex:10.14 리뷰"), {
+      cli: "codex",
+      query: "10.14 리뷰",
+    });
+    assert.deepEqual(parsePeerToSpec("claude:triflux-d9"), {
+      cli: "claude",
+      query: "triflux-d9",
+    });
+    assert.deepEqual(parsePeerToSpec("agy:847c0490"), {
+      cli: "agy",
+      query: "847c0490",
+    });
+    assert.deepEqual(parsePeerToSpec("10.14 리뷰"), {
+      cli: null,
+      query: "10.14 리뷰",
+    });
   });
 
   it("formatPeerSendMessage wraps message with header and reply footer", () => {

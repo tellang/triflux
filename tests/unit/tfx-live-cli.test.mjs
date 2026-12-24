@@ -387,6 +387,64 @@ test("peer attached tmux session survives SIGINT and SIGTERM", async (t) => {
   }
 });
 
+test("peer attached tmux session survives a first-hop busy error", async () => {
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "tfx-live-attach-error-"),
+  );
+  try {
+    await writeBusyFakeTmux(dir);
+    const logPath = path.join(dir, "tmux-log.jsonl");
+    const statePath = path.join(dir, "tmux-state.json");
+    const output = JSON.parse(
+      await runTfxLive(
+        [
+          "peer",
+          "--cli-a",
+          "codex",
+          "--session-a",
+          "attachedA",
+          "--attach-a",
+          "--cli-b",
+          "claude",
+          "--transport-b",
+          "uds",
+          "--short-b",
+          "bbbbbbbb",
+          "--rounds",
+          "1",
+          "--if-busy",
+          "fail",
+          "--timeout",
+          "1",
+        ],
+        {
+          env: {
+            PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+            TMUX_LOG: logPath,
+            TMUX_STATE: statePath,
+            TMUX_BUSY_CAPTURES: "10000",
+            TFX_LIVE_ARTIFACT_DIR: dir,
+          },
+        },
+      ),
+    );
+    const log = await readTmuxLog(logPath);
+    assert.equal(output.attachedA, true);
+    assert.equal(output.stoppedA, false);
+    assert.equal(output.stoppedB, false);
+    assert.equal(output.hops_completed, 0);
+    assert.match(output.error, /target busy/);
+    assert.equal(
+      log.some((args) =>
+        ["new-session", "kill-session", "set-buffer"].includes(args[0]),
+      ),
+      false,
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("Codex daemon default socket follows CODEX_HOME symlink and rejects missing socket", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-socket-"));
   const oldCodexHome = process.env.CODEX_HOME;
@@ -980,6 +1038,19 @@ test("tmux busy wait uses the final idle capture even when it finishes after dea
   }
 });
 
+test("extractResponseSinceMarker extracts only the new overlapped region", () => {
+  const response = tfxLive.extractResponseSinceMarker?.({
+    beforeRaw: ["old response", "›"].join("\n"),
+    raw: ["old response", "›", "• 실제 답변", PEER_HOP_DONE_MARKER, "›"].join(
+      "\n",
+    ),
+    doneMarker: PEER_HOP_DONE_MARKER,
+    adapter: ADAPTERS.codex,
+  });
+
+  assert.equal(response, "실제 답변");
+});
+
 test("extractResponseSinceMarker filters interleaved status and chrome lines", () => {
   const response = tfxLive.extractResponseSinceMarker?.({
     beforeRaw: "old response",
@@ -1384,6 +1455,29 @@ test("peer harness derives complete, partial, and failed independently", () => {
   );
 });
 
+test("peer signal controller persists transcript/status before stop and aborts", async () => {
+  const events = [];
+  const exits = [];
+  const output = { hops: [{ hop: 1 }] };
+  const controller = tfxLive.createPeerSignalController?.({
+    output,
+    timeoutMs: 50,
+    persistTranscript: () => events.push("transcript"),
+    persistStatus: () => events.push("status"),
+    stopSessions: async () => events.push("stop"),
+    printOutput: () => events.push("print"),
+    exitProcess: (code) => exits.push(code),
+  });
+
+  assert.ok(controller);
+  await controller.handle("SIGINT");
+  assert.deepEqual(events, ["transcript", "status", "stop", "print"]);
+  assert.deepEqual(exits, [130]);
+  assert.equal(output.status, "aborted");
+  assert.equal(output.exit_reason, "user_interrupt");
+  assert.equal(output.hops_completed, 1);
+});
+
 test("peer signal controller force-exits immediately on a second signal", async () => {
   const exits = [];
   let releaseStop;
@@ -1782,11 +1876,38 @@ test("tfx-live peer SIGINT emits aborted output and leaves transcript/status fil
   }
 });
 
+test("buildLaunchKeys adds only a Codex model override", () => {
+  assert.deepEqual(buildLaunchKeys(ADAPTERS.codex, { model: "gpt-5.6-sol" }), [
+    "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model=\"gpt-5.6-sol\"'",
+    "Enter",
+  ]);
+});
+
 test("buildLaunchKeys adds only a Codex effort override", () => {
   assert.deepEqual(buildLaunchKeys(ADAPTERS.codex, { effort: "xhigh" }), [
     "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model_reasoning_effort=\"xhigh\"'",
     "Enter",
   ]);
+});
+
+test("buildLaunchKeys adds Codex model and effort overrides", () => {
+  assert.deepEqual(
+    buildLaunchKeys(ADAPTERS.codex, {
+      model: "gpt-5.6-sol",
+      effort: "xhigh",
+    }),
+    [
+      "codex --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust -c features.hooks=false -c 'model=\"gpt-5.6-sol\"' -c 'model_reasoning_effort=\"xhigh\"'",
+      "Enter",
+    ],
+  );
+});
+
+test("buildLaunchKeys preserves Codex launchKeys when no override is set", () => {
+  assert.strictEqual(
+    buildLaunchKeys(ADAPTERS.codex, {}),
+    ADAPTERS.codex.launchKeys,
+  );
 });
 
 test("buildLaunchKeys shell-quotes a Codex override containing spaces", () => {
@@ -1801,11 +1922,41 @@ test("buildLaunchKeys shell-quotes a Codex override containing spaces", () => {
   );
 });
 
+test("buildLaunchKeys adds only a Claude model override", () => {
+  assert.deepEqual(
+    buildLaunchKeys(ADAPTERS.claude, { model: "claude-opus-4-1" }),
+    [
+      "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --model claude-opus-4-1",
+      "Enter",
+    ],
+  );
+});
+
 test("buildLaunchKeys adds only a Claude effort override", () => {
   assert.deepEqual(buildLaunchKeys(ADAPTERS.claude, { effort: "high" }), [
     "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --effort high",
     "Enter",
   ]);
+});
+
+test("buildLaunchKeys adds Claude model and effort overrides", () => {
+  assert.deepEqual(
+    buildLaunchKeys(ADAPTERS.claude, {
+      model: "claude-opus-4-1",
+      effort: "high",
+    }),
+    [
+      "DISABLE_OMC=1 OMC_SKIP_HOOKS=all TFX_SKIP_HOOKS=1 claude --model claude-opus-4-1 --effort high",
+      "Enter",
+    ],
+  );
+});
+
+test("buildLaunchKeys preserves Claude launchKeys when no override is set", () => {
+  assert.strictEqual(
+    buildLaunchKeys(ADAPTERS.claude, {}),
+    ADAPTERS.claude.launchKeys,
+  );
 });
 
 test("buildLaunchKeys shell-quotes a Claude override containing spaces", () => {
@@ -2262,6 +2413,62 @@ test("새 agy start 는 /rename 을 보내지 않고 이름을 첫 입력 뒤로
           args[0] === "set-option" &&
           args.at(-2) === "@tfx_agy_name" &&
           args.at(-1) === result.name,
+      ),
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("local start fixes tmux title to the explicit name outside iTerm", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-title-"));
+  try {
+    await writeReadyFakeTmux(dir);
+    const logPath = path.join(dir, "tmux-log.jsonl");
+    const result = JSON.parse(
+      await runTfxLive(
+        [
+          "start",
+          "--cli",
+          "claude",
+          "--session",
+          "titleB",
+          "--name",
+          "10.14 제목 #1",
+          "--ready-timeout",
+          "0.2",
+          "--poll-interval",
+          "1",
+        ],
+        {
+          env: {
+            PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+            TMUX_LOG: logPath,
+            TMUX_STATE: path.join(dir, "tmux-state.json"),
+          },
+        },
+      ),
+    );
+    const log = await readTmuxLog(logPath);
+    assert.equal(result.ready, true);
+    assert.ok(
+      log.some(
+        (args) =>
+          JSON.stringify(args) ===
+          JSON.stringify(["set-option", "-t", "=titleB:", "set-titles", "on"]),
+      ),
+    );
+    assert.ok(
+      log.some(
+        (args) =>
+          JSON.stringify(args) ===
+          JSON.stringify([
+            "set-option",
+            "-t",
+            "=titleB:",
+            "set-titles-string",
+            "10.14 제목 ##1",
+          ]),
       ),
     );
   } finally {
@@ -3679,6 +3886,86 @@ test("Codex와 agy 세션 탐색은 pane 이 여럿이어도 ps 를 한 번만 �
   );
 });
 
+test("Claude list-sessions CLI reads the overridden registry and uses pane cwd", async () => {
+  const dir = await fs.mkdtemp(path.resolve(".test-claude-cli-"));
+  try {
+    const sessionsDir = path.join(dir, "sessions");
+    await fs.mkdir(sessionsDir);
+    await fs.writeFile(
+      path.join(sessionsDir, `${process.pid}.json`),
+      JSON.stringify({
+        pid: process.pid,
+        sessionId: "abcdef12-session",
+        cwd: "/stale/cwd",
+        tmux: "claude:work.tree:@4.%17",
+        name: "Work",
+        nameSource: "user",
+        status: "idle",
+      }),
+    );
+    const paneCwd = await fs.realpath(dir);
+    await fs.writeFile(
+      path.join(dir, "tmux"),
+      [
+        "#!/usr/bin/env node",
+        `console.log(${JSON.stringify(`claude:work.tree\t1735689600\t0\t2\t3\t${paneCwd}\tclaude\tclaude\t/dev/ttys1\t${process.pid}\t%17`)});`,
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    await fs.writeFile(
+      path.join(dir, "ps"),
+      "#!/usr/bin/env node\nconsole.log('');\n",
+      { mode: 0o755 },
+    );
+    const env = {
+      TFX_CLAUDE_SESSIONS_DIR: sessionsDir,
+      PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+    };
+    const result = JSON.parse(
+      await runTfxLive(["list-sessions", "--cli", "claude", "--cwd", dir], {
+        env,
+      }),
+    );
+    const automatic = JSON.parse(
+      await runTfxLive(
+        [
+          "list-sessions",
+          "--cli",
+          "claude",
+          "--transport",
+          "auto",
+          "--cwd",
+          dir,
+        ],
+        { env },
+      ),
+    );
+    assert.deepEqual(automatic, result);
+    assert.deepEqual(result, {
+      ok: true,
+      cli: "claude",
+      cwd: paneCwd,
+      sessions: [
+        {
+          session: "claude:work.tree",
+          target: "claude:work.tree:2.3",
+          paneId: "%17",
+          cwd: paneCwd,
+          pid: process.pid,
+          sessionId: "abcdef12-session",
+          short: "abcdef12",
+          name: "Work",
+          title: "Work",
+          nameSource: "user",
+          status: "idle",
+        },
+      ],
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("Claude tmux wait reads the pane transcript and waits for the idle record", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tfx-live-tmux-wait-"));
   try {
@@ -3774,15 +4061,35 @@ const claudeTitleFixtures = [
     expected: "Earlier",
   },
   {
+    label: "null customTitle falls back to aiTitle",
+    transcript:
+      '{"type":"ai-title","customTitle":null,"aiTitle":" AI fallback "}\n',
+    expected: "AI fallback",
+  },
+  {
     label: "malformed, unrelated, and empty title lines are skipped",
     transcript:
       '{"type":"ai-title","aiTitle":"Earlier"}\r\n{bad\nnull\n{"type":"user","customTitle":"Ignored"}\n{"type":"ai-title","aiTitle":12}\n{"type":"custom-title","customTitle":" \\n "}\n{"type":"ai-title"}\n',
     expected: "Earlier",
   },
   {
+    label: "an empty user name triggers transcript lookup",
+    name: "",
+    nameSource: "user",
+    transcript: '{"type":"ai-title","aiTitle":"Recovered"}\n',
+    expected: "Recovered",
+  },
+  {
     label: "a missing name triggers transcript lookup",
     name: null,
     nameSource: "auto",
+    transcript: '{"type":"ai-title","aiTitle":"Recovered"}\n',
+    expected: "Recovered",
+  },
+  {
+    label: "a whitespace-only name triggers transcript lookup",
+    name: " \t ",
+    nameSource: "user",
     transcript: '{"type":"ai-title","aiTitle":"Recovered"}\n',
     expected: "Recovered",
   },
@@ -3794,7 +4101,37 @@ const claudeTitleFixtures = [
     expected: "  User name  ",
   },
   {
+    label: "an automatic registry name is preserved",
+    name: "Auto name",
+    nameSource: "auto",
+    transcript: '{"type":"ai-title","aiTitle":"Ignored"}\n',
+    expected: "Auto name",
+  },
+  {
+    label: "a name without nameSource is preserved",
+    name: "Legacy name",
+    nameSource: null,
+    transcript: '{"type":"ai-title","aiTitle":"Ignored"}\n',
+    expected: "Legacy name",
+  },
+  {
     label: "a missing transcript returns null instead of the derived handle",
+    expected: null,
+  },
+  {
+    label: "an empty transcript returns null",
+    transcript: "",
+    expected: null,
+  },
+  {
+    label: "a transcript without valid titles returns null",
+    transcript:
+      '{bad\n{"type":"assistant","aiTitle":"Ignored"}\n{"type":"custom-title","customTitle":" "}\n',
+    expected: null,
+  },
+  {
+    label: "a missing projects directory returns null",
+    missingProjects: true,
     expected: null,
   },
   {

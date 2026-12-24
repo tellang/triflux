@@ -113,7 +113,7 @@ test('Codex exit 1 은 빈 stdout 대신 stderr 오류를 반환한다', async (
   expect(nativeCalls).toBe(0)
 })
 
-for (const message of [{ type: 'shutdown_request', reason: '끝' }, '{"type":"shutdown_request","reason":"끝"}']) {
+for (const message of [{ type: 'shutdown_request', reason: '끝' }, { type: 'shutdown_response', request_id: 'r1', approve: true }, { type: 'plan_approval_response', request_id: 'r1', approve: false }, '{"type":"shutdown_request","reason":"끝"}']) {
   test(`구조화 메시지 ${JSON.stringify(message)} 는 그대로 통과한다`, async ($, on) => {
     const seen: unknown[] = []
     on('tool.call', { tool: 'SendMessage' }, (_, e) => { seen.push(e.message); return { result: 'native' } })

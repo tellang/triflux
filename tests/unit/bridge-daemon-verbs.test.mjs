@@ -233,6 +233,35 @@ async function withTempClaudeHome(fn) {
   }
 }
 
+test("readBridgePayload parses --payload JSON", () => {
+  const args = parseArgs(["--payload", '{"prompt":"hello","timeoutMs":123}']);
+  assert.deepEqual(readBridgePayload(args), {
+    prompt: "hello",
+    timeoutMs: 123,
+  });
+});
+
+test("readBridgePayload parses --payload-file JSON", async () => {
+  const dir = await fs.mkdtemp(
+    path.join(os.tmpdir(), "triflux-bridge-payload-"),
+  );
+  try {
+    const payloadPath = path.join(dir, "payload.json");
+    await fs.writeFile(
+      payloadPath,
+      '{"short":"abc12345","prompt":"from file"}\n',
+      "utf8",
+    );
+    const args = parseArgs(["--payload-file", payloadPath]);
+    assert.deepEqual(readBridgePayload(args), {
+      short: "abc12345",
+      prompt: "from file",
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("readBridgePayload parses --payload-file - from stdin text", () => {
   const args = parseArgs(["--payload-file", "-"]);
   assert.deepEqual(readBridgePayload(args, '{"prompt":"stdin"}'), {
@@ -286,6 +315,47 @@ test("daemon-probe lists fake daemon sessions and resolves target by short", asy
         status: "ready",
       });
       assert.deepEqual(fake.requests, [{ proto: 1, op: "list" }]);
+    } finally {
+      await new Promise((resolve) => fake.server.close(resolve));
+    }
+  });
+});
+
+test("daemon-probe normalizes Claude agent-view state/status row variants", async () => {
+  await withTempConfig(async (configDir) => {
+    const paths = deriveClaudeDaemonPaths({
+      configDir,
+      tmpRoot: TEST_DAEMON_TMP_ROOT,
+    });
+    const fake = await listenFakeDaemon(paths.controlSock, {
+      jobs: [
+        {
+          id: "beadfeed",
+          cwd: "/tmp/repo",
+          kind: "bg",
+          sessionId: "session-beadfeed",
+          state: "blocked",
+          waitingFor: "permission prompt",
+        },
+      ],
+    });
+    try {
+      const payload = {
+        configDir,
+        sessionId: "session-beadfeed",
+        timeoutMs: 1000,
+      };
+      const out = await runBridge([
+        "daemon-probe",
+        "--payload",
+        JSON.stringify(payload),
+      ]);
+      assert.equal(out.ok, true);
+      assert.equal(out.sessions[0].short, "beadfeed");
+      assert.equal(out.sessions[0].state, "blocked");
+      assert.equal(out.sessions[0].status, "blocked");
+      assert.equal(out.target.short, "beadfeed");
+      assert.equal(out.target.waitingFor, "permission prompt");
     } finally {
       await new Promise((resolve) => fake.server.close(resolve));
     }

@@ -71,8 +71,16 @@ describe("classifyClaudeScreen()", () => {
     assert.equal(classifyClaudeScreen(CAPTURE_REPL), "repl");
   });
 
+  it("trust 프롬프트를 trust_prompt로 판정한다", () => {
+    assert.equal(classifyClaudeScreen(CAPTURE_TRUST), "trust_prompt");
+  });
+
   it("홈 화면의 Needs input을 needs_input으로 우선 판정한다", () => {
     assert.equal(classifyClaudeScreen(CAPTURE_NEEDS_INPUT), "needs_input");
+  });
+
+  it("실행 중 화면을 busy로 판정한다", () => {
+    assert.equal(classifyClaudeScreen(CAPTURE_BUSY), "busy");
   });
 
   it("빈 캡처와 미지의 화면은 unknown이다", () => {

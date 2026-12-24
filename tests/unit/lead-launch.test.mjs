@@ -16,6 +16,7 @@ import { readLeadMarker } from "../../hub/lib/lead-marker.mjs";
 import {
   launchLead as launchLeadActual,
   leadDisplayName,
+  leadEntryPrompt,
   leadSessionName,
   offerLeadLaunchers,
   resolveLauncher,
@@ -642,6 +643,14 @@ describe("tfx lead", () => {
     assert.equal(result.start.error, "duplicate session");
   });
 
+  it("Codex, agy 리드는 mod 가 없어 스킬 파일을 읽게 한다", () => {
+    assert.equal(leadEntryPrompt("claude", "개발리드"), "/tfx-lead 개발리드");
+    assert.match(
+      leadEntryPrompt("codex", "개발리드"),
+      /skills\/tfx-lead\/SKILL\.md 를 읽고 이 세션이 개발리드 리드/u,
+    );
+  });
+
   for (const cli of ["codex", "agy"]) {
     it(`${cli} 실행 진입에 공통 스킬과 자산 선택 안내를 전달한다`, async () => {
       const { calls, run } = fakeRun({
@@ -771,6 +780,18 @@ describe("tfx lead", () => {
     });
     assert.equal(status, "deferred");
     assert.equal(resolveLauncher({ configPath: path }), "claude");
+  });
+
+  it("세션이 준비되지 않으면 /tfx-lead 를 보내지 않는다", async () => {
+    const { calls, run } = fakeRun({
+      start: { ready: false, blockedBy: "claude-trust-folder" },
+    });
+    const result = await launchLead(
+      { role: "리드", cwd: "/p/app", launcher: "claude" },
+      { run, jevOptions: { env: { TFX_JEV: "0" } } },
+    );
+    assert.equal(result.ok, false);
+    assert.equal(calls.length, 1);
   });
 
   it("launchLead 성공 시 사람이 적은 role 원문과 paneId를 lead-roles 표지에 기록한다", async (t) => {

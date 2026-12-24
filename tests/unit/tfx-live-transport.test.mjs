@@ -13,6 +13,7 @@ import {
   buildRemoteLiveCommand,
   buildTmuxCommand,
   callRemoteLive,
+  parseRemoteLiveJson,
   resolveAskTransport,
 } from "../../bin/tfx-live.mjs";
 import { buildSshOptions } from "../../hub/team/remote-session.mjs";
@@ -715,6 +716,16 @@ test("resolveAskTransport selects tmux when only the tmux session exists", async
   });
 });
 
+test("resolveAskTransport selects UDS when only the daemon target exists", async () => {
+  const result = await resolveWith({
+    tmux: false,
+    daemonProbe: { ok: true, raw: { target: { short: "facefeed" } } },
+  });
+
+  assert.equal(result.transportSelected, "uds");
+  assert.deepEqual(result.transportProbe, { tmux: false, daemon: true });
+});
+
 test("resolveAskTransport reports none when neither transport target exists", async () => {
   const result = await resolveWith({
     tmux: false,
@@ -850,6 +861,47 @@ test("buildRemoteLiveCommand wraps windows remote tfx-live interrupt with pwsh",
     /'\\''--config-dir'\\'' '\\''C:\\Users\\me\\.claude'\\''/,
   );
   assert.doesNotMatch(plan.args[1], /'\\''--json'\\''/);
+});
+
+test("buildRemoteLiveCommand keeps darwin ssh remote command as one host-side argument", () => {
+  const plan = buildRemoteLiveCommand(
+    "m2",
+    "ask",
+    {
+      prompt: "LIVE_UDS_REMOTE_OK",
+      short: "facefeed",
+      timeoutMs: 1000,
+      transport: "uds",
+    },
+    { os: "darwin", shell: "zsh" },
+  );
+
+  assert.deepEqual(plan.args, ["m2", plan.args[1]]);
+  assert.equal(plan.args.length, 2);
+  assert.match(plan.args[1], /^zsh -lc '.+'$/);
+  assert.doesNotMatch(plan.args[1], /^zsh\s+-lc\s+'tfx-live'/);
+  assert.match(plan.args[1], /'\\''--transport'\\'' '\\''uds'\\''/);
+});
+
+test("parseRemoteLiveJson extracts the JSON object from noisy stdout", () => {
+  const parsed = parseRemoteLiveJson(
+    [
+      "remote shell banner",
+      "debug: daemon attach starting",
+      "{",
+      '  "ok": true,',
+      '  "transport": "uds",',
+      '  "response": "REMOTE_OK"',
+      "}",
+      "",
+    ].join("\n"),
+  );
+
+  assert.deepEqual(parsed, {
+    ok: true,
+    transport: "uds",
+    response: "REMOTE_OK",
+  });
 });
 
 test("callRemoteLive uses injected remote env probe and ssh exec", async () => {
