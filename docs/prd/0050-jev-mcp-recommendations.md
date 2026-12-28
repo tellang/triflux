@@ -5,6 +5,7 @@
 - 기존 triflux 워커와 리드 호출에서 프로젝트와 맡은 작업에 맞는 MCP를 추천한다.
 - Claude, Codex, Antigravity를 같은 추천 계약으로 지원한다.
 - 사용자가 합의한 첫 단계는 추천이며 자동 활성화는 세션 격리가 확인된 경로부터 후속 구현한다.
+- 추천은 기본으로 끈다. `TFX_MCP_RECOMMENDATIONS=1`이나 `jev.json`의 `"enabled": true`와 `"mcpRecommendations": true`로 켠 호스트에서만 아래 흐름이 동작한다.
 
 ## 사용자 흐름
 

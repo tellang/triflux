@@ -36,6 +36,7 @@ function fixture(t) {
       XDG_CONFIG_HOME: join(home, ".config"),
       XDG_CACHE_HOME: join(home, "cache"),
       TFX_JEV: "0",
+      TFX_MCP_RECOMMENDATIONS: "1",
     },
   };
 }
@@ -145,6 +146,33 @@ test("Disabled Jev does not read the catalog or refresh Registry", async (t) => 
   assert.deepEqual(result.diagnostics, ["jev_disabled"]);
   assert.equal(formatMcpRecommendation(result), "");
   assert.ok(readMcpCatalog(f).entries.some((e) => e.name === "context7"));
+});
+
+test("MCP recommendations stay off until the host opts in", async (t) => {
+  const f = fixture(t);
+  const configFile = join(f.env.XDG_CONFIG_HOME, "triflux", "jev.json");
+  const isOn = async (flag, config) => {
+    save(configFile, { enabled: true, ...config });
+    const capture = [];
+    const result = await recommendMcp(
+      { cliType: "codex", cwd: f.home, task: "문서를 확인한다" },
+      {
+        ...f,
+        env: { ...f.env, TFX_MCP_RECOMMENDATIONS: flag },
+        jevOptions: chooser(capture),
+      },
+    );
+    const off = result.diagnostics.includes("mcp_recommendations_disabled");
+    assert.equal(capture.length > 0, !off);
+    return !off;
+  };
+  assert.equal(await isOn(undefined, {}), false);
+  assert.equal(await isOn(undefined, { mcpRecommendations: false }), false);
+  assert.equal(await isOn("1", { mcpRecommendations: false }), true);
+  assert.equal(await isOn("0", { mcpRecommendations: true }), false);
+  // Windows 는 파일 소유자를 확인할 수 없어 jev.json 을 읽지 않는다.
+  if (process.platform !== "win32")
+    assert.equal(await isOn(undefined, { mcpRecommendations: true }), true);
 });
 
 for (const cli of ["claude", "codex", "antigravity"]) {

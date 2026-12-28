@@ -295,6 +295,7 @@ psmux on Windows defaults to PowerShell. Tabs and panes go through the `tfx-wt` 
 Jev is an optional external service that triflux asks for decisions such as routing, mid-task intervention, and session selection.
 
 - It turns on with `JEV_API_KEY` or `TYPESAFE_API_KEY`, `TFX_JEV_CLI`, `TFX_JEV=1` with `jev` (or `jev-cli`, `jevctl`) on PATH, or a `jev.json` with `enabled: true`. `TFX_JEV` set to `0`, `false`, or `off` turns it off regardless.
+- MCP recommendations stay off by default even when Jev is on. Turn them on with `TFX_MCP_RECOMMENDATIONS=1` or with both `"enabled": true` and `"mcpRecommendations": true` in `jev.json`. A non-empty environment variable wins.
 - `jev.json` must be owned by the current user and not writable by others. The key file it names must be an absolute path owned by the current user with mode `0600`. Only `KEY=VALUE` lines are read; nothing is executed by a shell.
 - With an API key, requests go over HTTP; otherwise they go to the Jev CLI as arguments. On failure the built-in rules decide.
 - A sanitizer masks private keys, Bearer tokens, and credential assignments before sending. It is regex-based and cannot guarantee that every secret is removed.

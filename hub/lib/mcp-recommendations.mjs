@@ -12,6 +12,7 @@ import {
   judgeMcpRecommendation,
   sanitizeJevInput,
 } from "./jev-addon.mjs";
+import { readJevHostConfig } from "./jev-host-config.mjs";
 
 const require = createRequire(import.meta.url);
 const toml = require("@iarna/toml");
@@ -167,6 +168,14 @@ function searchWords(text) {
     .map((part) => part.segment);
 }
 
+function mcpRecommendationsEnabled(env) {
+  const flag = String(env.TFX_MCP_RECOMMENDATIONS ?? "")
+    .trim()
+    .toLowerCase();
+  if (flag) return ["1", "true", "on", "yes"].includes(flag);
+  return readJevHostConfig(env)?.mcpRecommendations === true;
+}
+
 export async function recommendMcp(input = {}, options = {}) {
   const cli = input.cliType === "antigravity" ? "agy" : input.cliType;
   const result = {
@@ -192,6 +201,12 @@ export async function recommendMcp(input = {}, options = {}) {
         ...result,
         status: "deferred",
         diagnostics: ["jev_disabled"],
+      };
+    if (!mcpRecommendationsEnabled(env))
+      return {
+        ...result,
+        status: "deferred",
+        diagnostics: ["mcp_recommendations_disabled"],
       };
     const catalog = readMcpCatalog(options);
     result.diagnostics = [...catalog.diagnostics];

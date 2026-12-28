@@ -37,7 +37,11 @@ test("Claude direct backend receives recommendation on stdin with the original t
   const recommendation = await prepareHeadlessMcpRecommendation(
     { cli: "claude", cwd: home, prompt: "원 작업" },
     {
-      env: { HOME: home, XDG_CACHE_HOME: join(home, "cache") },
+      env: {
+        HOME: home,
+        XDG_CACHE_HOME: join(home, "cache"),
+        TFX_MCP_RECOMMENDATIONS: "1",
+      },
       jevOptions: {
         env: {},
         batchClient: async ({ state, questions }) => {
@@ -132,6 +136,7 @@ for (const cli of ["codex", "antigravity", "claude"]) {
         TFX_TEAM_NAME: "",
         TFX_JEV_STATS: "0",
         JEV_API_KEY: "fixture-key",
+        TFX_MCP_RECOMMENDATIONS: "1",
         TFX_JEV: mode === "disabled" ? "0" : "1",
         TFX_TEST_NODE_REAL: process.execPath,
         TFX_TEST_NODE_LOG: join(home, "node.log"),
