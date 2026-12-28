@@ -144,7 +144,7 @@ test("Jev 배포 tarball과 공유 설치 경로에서 bridge가 개발 root 없
     const route = readFileSync(join(installed, "scripts/tfx-route.sh"), "utf8");
     const guard = route.slice(
       route.indexOf("jev_enabled() {"),
-      route.indexOf("\nbridge_json_get()"),
+      route.indexOf("\nteam_complete_task()"),
     );
     const script = `resolve_bridge_script() { printf '%s\\n' "$INSTALLED_BRIDGE"; }; ${guard}\njev_enabled`;
     const result = spawnSync("bash", ["-c", script], {

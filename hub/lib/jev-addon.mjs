@@ -60,10 +60,6 @@ export function resolveJevCliBin(env = process.env) {
   return cachedCliBin || null;
 }
 
-export function resetJevAddonCache() {
-  cachedCliBin = undefined;
-}
-
 function isDirectEnvObject(obj) {
   if (!obj || typeof obj !== "object") return false;
   if (
@@ -397,22 +393,6 @@ async function callJevCli(request, options = {}) {
 
 export async function queryJevBatch(input = {}, options = {}) {
   if (!isJevEnabled(options)) return null;
-  if (Array.isArray(input)) {
-    const questions = {};
-    const contexts = [];
-    input.forEach((item, idx) => {
-      const key = `q_${idx}`;
-      questions[key] = item;
-      if (item.context) contexts.push(item.context);
-    });
-    const objRes = await queryJevBatch(
-      { state: contexts[0] || "", questions },
-      options,
-    );
-    if (!objRes) return null;
-    return input.map((_, idx) => objRes[`q_${idx}`] || null);
-  }
-
   const { state = "", questions = {} } = sanitizeJevInput(input);
   const entries = Object.entries(questions || {});
   const startedAt = Date.now();
@@ -849,33 +829,18 @@ export async function judgePeerConvergence(
 }
 
 export async function judgeBusyAction(
-  {
-    prompt = "",
-    incomingMessage = "",
-    threadSummary = "",
-    currentOutput = "",
-    allowDrop = false,
-  } = {},
+  { prompt = "", threadSummary = "" } = {},
   options = {},
 ) {
   if (!isJevEnabled(options)) return null;
-  const resolvedPrompt = prompt || incomingMessage;
-  const resolvedSummary = threadSummary || currentOutput;
-  const trimmed = clampText(resolvedPrompt, 1000);
+  const trimmed = clampText(prompt, 1000);
   if (!trimmed) return null;
 
-  const includeDrop =
-    allowDrop === true || Boolean(incomingMessage || currentOutput);
-  const allowed = includeDrop ? ["steer", "wait", "drop"] : ["steer", "wait"];
+  const allowed = ["steer", "wait"];
   const criteria = {
     steer:
       "Urgent course correction, constraint change, or abort instruction that must interrupt the active turn immediately.",
     wait: "Sequential follow-up task or next step that should wait in queue until the active turn finishes.",
-    ...(includeDrop
-      ? {
-          drop: "Duplicate or redundant instruction already present in the active output that should be skipped.",
-        }
-      : {}),
   };
   const res = await queryJev(
     {
@@ -883,12 +848,11 @@ export async function judgeBusyAction(
       kind: "choice",
       options: allowed,
       criteria,
-      query: includeDrop
-        ? "The worker is currently busy executing a turn. Choose 'steer' if this message corrects course or aborts current work immediately, 'wait' if it is a sequential follow-up task, or 'drop' if it duplicates work already running."
-        : "The worker is currently busy executing a turn. Choose 'steer' if this message corrects course, changes constraints, or aborts current work immediately; choose 'wait' if this message is a sequential follow-up task to run after the current turn finishes.",
+      query:
+        "The worker is currently busy executing a turn. Choose 'steer' if this message corrects course, changes constraints, or aborts current work immediately; choose 'wait' if this message is a sequential follow-up task to run after the current turn finishes.",
       context: [
-        resolvedSummary
-          ? `Active thread metadata: ${outputMetadata(resolvedSummary)}`
+        threadSummary
+          ? `Active thread metadata: ${outputMetadata(threadSummary)}`
           : "",
         `Incoming message:\n${trimmed}`,
       ]
@@ -903,21 +867,12 @@ export async function judgeBusyAction(
 }
 
 export async function judgeWorkerHealth(
-  {
-    stdoutTail = "",
-    stderrTail = "",
-    rolloutTail = "",
-    recentOutput = "",
-    elapsedSec = 0,
-  } = {},
+  { stdoutTail = "", stderrTail = "", rolloutTail = "", elapsedSec = 0 } = {},
   options = {},
 ) {
   if (!isJevEnabled(options)) return null;
-  const resolvedStdoutTail = stdoutTail || recentOutput;
   const combined = [
-    resolvedStdoutTail
-      ? `stdout_metadata: ${outputMetadata(resolvedStdoutTail)}`
-      : "",
+    stdoutTail ? `stdout_metadata: ${outputMetadata(stdoutTail)}` : "",
     stderrTail ? `stderr_metadata: ${outputMetadata(stderrTail)}` : "",
     rolloutTail ? `rollout_metadata: ${outputMetadata(rolloutTail)}` : "",
   ]
@@ -949,132 +904,37 @@ export async function judgeWorkerHealth(
   if (!allowed.includes(res.choice)) return null;
   return {
     status: res.choice,
-    healthState: res.choice,
     confidence: res.confidence,
-  };
-}
-
-export function executionFlagsForCli(
-  cliType = "codex",
-  executionMode = "bypass",
-) {
-  const normalizedCli = String(cliType || "codex")
-    .trim()
-    .toLowerCase();
-  const mode = ["read_only", "workspace_auto", "bypass"].includes(executionMode)
-    ? executionMode
-    : "bypass";
-
-  if (normalizedCli === "antigravity" || normalizedCli === "agy") {
-    if (mode === "read_only" || mode === "workspace_auto") {
-      return {
-        cliType: "antigravity",
-        executionMode: mode,
-        args: ["--print", "--sandbox"],
-        flagsString: "--print --sandbox",
-      };
-    }
-    return {
-      cliType: "antigravity",
-      executionMode: "bypass",
-      args: ["--print", "--dangerously-skip-permissions"],
-      flagsString: "--print --dangerously-skip-permissions",
-    };
-  }
-
-  if (normalizedCli === "claude") {
-    if (mode === "read_only") {
-      return {
-        cliType: "claude",
-        executionMode: "read_only",
-        args: ["--permission-mode", "plan"],
-        flagsString: "--permission-mode plan",
-      };
-    }
-    if (mode === "workspace_auto") {
-      return {
-        cliType: "claude",
-        executionMode: "workspace_auto",
-        args: ["--permission-mode", "acceptEdits"],
-        flagsString: "--permission-mode acceptEdits",
-      };
-    }
-    return {
-      cliType: "claude",
-      executionMode: "bypass",
-      args: [
-        "--permission-mode",
-        "bypassPermissions",
-        "--allow-dangerously-skip-permissions",
-      ],
-      flagsString:
-        "--permission-mode bypassPermissions --allow-dangerously-skip-permissions",
-    };
-  }
-
-  if (mode === "read_only") {
-    return {
-      cliType: "codex",
-      executionMode: "read_only",
-      args: ["--sandbox", "read-only", "--skip-git-repo-check"],
-      flagsString: "--sandbox read-only --skip-git-repo-check",
-    };
-  }
-  if (mode === "workspace_auto") {
-    return {
-      cliType: "codex",
-      executionMode: "workspace_auto",
-      args: ["--sandbox", "workspace-write", "--skip-git-repo-check"],
-      flagsString: "--sandbox workspace-write --skip-git-repo-check",
-    };
-  }
-  return {
-    cliType: "codex",
-    executionMode: "bypass",
-    args: [
-      "--dangerously-bypass-approvals-and-sandbox",
-      "--skip-git-repo-check",
-    ],
-    flagsString:
-      "--dangerously-bypass-approvals-and-sandbox --skip-git-repo-check",
   };
 }
 
 const COMPLEXITY_ROUTE_MAP = Object.freeze({
   trivial: Object.freeze({
-    tier: "low",
     codexProfile: "luna_low",
     agyProfile: "helium_low",
     claudeModel: "haiku",
     claudeEffort: "low",
-    tierShift: "lower",
     expectedDurationSec: 60,
   }),
   standard: Object.freeze({
-    tier: "high",
     codexProfile: "sol_high",
     agyProfile: "helium",
     claudeModel: "sonnet",
     claudeEffort: "medium",
-    tierShift: "keep",
     expectedDurationSec: 300,
   }),
   deep: Object.freeze({
-    tier: "top",
     codexProfile: "astra_xhigh",
     agyProfile: "carbon_high",
     claudeModel: "opus",
     claudeEffort: "high",
-    tierShift: "higher",
     expectedDurationSec: 600,
   }),
   high_risk: Object.freeze({
-    tier: "top",
     codexProfile: "astra_max",
     agyProfile: "carbon_high",
     claudeModel: "opus",
     claudeEffort: "high",
-    tierShift: "higher",
     expectedDurationSec: 900,
   }),
 });
@@ -1386,9 +1246,6 @@ export async function judgeTaskRouting(
     codexProfile = "sol_med";
   }
 
-  const execFlags = executionMode
-    ? executionFlagsForCli(cliType, executionMode)
-    : null;
   const confidences = [
     complexity ? compRes : null,
     executionMode ? modeRes : null,
@@ -1418,8 +1275,6 @@ export async function judgeTaskRouting(
     claudeEffort: routeSpec ? routeSpec.claudeEffort : null,
     expectedDurationSec: routeSpec ? routeSpec.expectedDurationSec : null,
     executionMode,
-    executionFlags: execFlags ? execFlags.flagsString : null,
-    executionArgs: execFlags ? execFlags.args : null,
     mcpProfile,
     neededMcpServers,
     tierShift,
@@ -1567,75 +1422,6 @@ export async function recordMcpSelectionShadow(
   return selection;
 }
 
-export async function judgeTargetSession(
-  { prompt = "", candidates = [] } = {},
-  options = {},
-) {
-  if (!isJevEnabled(options)) return null;
-  const trimmedPrompt = clampText(prompt, 1000);
-  if (!trimmedPrompt) return null;
-  if (!Array.isArray(candidates) || candidates.length < 2) return null;
-
-  const normalized = candidates
-    .map((c, idx) => {
-      if (typeof c === "string") {
-        return { id: c, summary: `Session ${idx + 1}: ${c}` };
-      }
-      const id = String(c?.id || c?.threadId || c?.name || "").trim();
-      if (!id) return null;
-      const summary = [
-        c.name ? `name=${c.name}` : "",
-        c.cwd ? `cwd=${c.cwd}` : "",
-        c.preview ? `preview_metadata=${outputMetadata(c.preview)}` : "",
-        c.status ? `status=${c.status}` : "",
-      ]
-        .filter(Boolean)
-        .join(", ");
-      return { id, summary: summary || id };
-    })
-    .filter(Boolean);
-
-  if (normalized.length < 2) return null;
-
-  const allowedIds = normalized.map((c) => c.id);
-  const candidateKeys = normalized.map((_, idx) => `candidate_${idx}`);
-  const criteria = Object.fromEntries(
-    normalized.map((c, idx) => [`candidate_${idx}`, `${c.id}: ${c.summary}`]),
-  );
-
-  const res = await queryJev(
-    {
-      hook: "target_session",
-      kind: "choice",
-      options: [...allowedIds, ...candidateKeys],
-      criteria,
-      query:
-        "Multiple active worker sessions exist. Select the session ID whose working directory, topic, or recent preview best matches the incoming prompt.",
-      context: [
-        "Candidates:",
-        ...normalized.map(
-          (c, idx) => `- candidate_${idx} (${c.id}): ${c.summary}`,
-        ),
-        "",
-        `Prompt:\n${trimmedPrompt}`,
-      ].join("\n"),
-    },
-    options,
-  );
-  if (!res || res.confidence < minConfidence(options)) return null;
-  let selectedIdx = allowedIds.indexOf(res.choice);
-  if (selectedIdx === -1) {
-    selectedIdx = candidateKeys.indexOf(res.choice);
-  }
-  if (selectedIdx === -1) return null;
-  return {
-    sessionId: normalized[selectedIdx].id,
-    selectedIndex: selectedIdx,
-    selected: candidates[selectedIdx],
-    confidence: res.confidence,
-  };
-}
-
 export async function judgeTaskAssignment(
   { subtasks = [], workers = ["codex", "claude", "antigravity"] } = {},
   options = {},
@@ -1743,191 +1529,6 @@ export async function judgeTaskAssignment(
   return {
     assignments,
     confidence: assignments[0]?.confidence ?? threshold,
-  };
-}
-
-export async function judgeComposerState(
-  { capturedText = "", promptPrefix = "" } = {},
-  options = {},
-) {
-  if (!isJevEnabled(options)) return null;
-  if (!String(capturedText).trim()) return null;
-
-  const allowed = ["submitted_running", "stuck_in_composer", "modal_blocking"];
-  const res = await queryJev(
-    {
-      hook: "composer_state",
-      kind: "choice",
-      options: allowed,
-      criteria: {
-        submitted_running:
-          "The prompt has been submitted and the agent is now thinking, running tools, or streaming output.",
-        stuck_in_composer:
-          "The prompt text is still sitting unsubmitted inside the input composer box waiting for Enter.",
-        modal_blocking:
-          "A modal dialog, trust prompt, or confirmation popup is blocking input submission.",
-      },
-      query:
-        "Inspect the terminal pane capture after sending a prompt. Determine whether the prompt was submitted and is running, is still stuck unsubmitted in the input composer, or is blocked by a modal dialog.",
-      context: [
-        promptPrefix
-          ? `Expected prompt prefix: ${clampText(promptPrefix, 200)}`
-          : "",
-        `Terminal pane metadata: ${outputMetadata(capturedText)}`,
-        `prompt_prefix_visible: ${Boolean(promptPrefix && capturedText.includes(promptPrefix))}`,
-      ]
-        .filter(Boolean)
-        .join("\n\n"),
-    },
-    options,
-  );
-  if (!res || res.confidence < minConfidence(options)) return null;
-  if (!allowed.includes(res.choice)) return null;
-  return { state: res.choice, confidence: res.confidence };
-}
-
-export async function judgeInstructionAck(
-  { instruction = "", recentOutput = "" } = {},
-  options = {},
-) {
-  if (!isJevEnabled(options)) return null;
-  const inst = clampText(instruction, 600);
-  if (!inst || !String(recentOutput).trim()) return null;
-
-  const contextText = `Injected instruction:\n${inst}\n\nRecent worker output metadata: ${outputMetadata(recentOutput)}`;
-  if (typeof options.batchClient === "function") {
-    const batchRes = await queryJevBatch(
-      {
-        state: contextText,
-        questions: {
-          ack: {
-            hook: "instruction_ack",
-            kind: "noul",
-            query:
-              "Did the worker acknowledge, adopt, or act upon the injected instruction in its recent output?",
-          },
-          status: {
-            hook: "instruction_ack_status",
-            kind: "choice",
-            options: [
-              "acknowledged_executing",
-              "acknowledged",
-              "ignored",
-              "blocked",
-            ],
-            query: "Classify the worker's response to the instruction.",
-          },
-        },
-      },
-      options,
-    );
-    if (!batchRes?.ack) return null;
-    if (batchRes.ack.confidence < minConfidence(options)) return null;
-    return {
-      acknowledged: Boolean(batchRes.ack.value),
-      ackStatus:
-        batchRes.status?.choice ||
-        (batchRes.ack.value ? "acknowledged" : "ignored"),
-      confidence: batchRes.ack.confidence,
-    };
-  }
-
-  const res = await queryJev(
-    {
-      hook: "instruction_ack",
-      kind: "noul",
-      query:
-        "Did the worker acknowledge, adopt, or act upon the injected instruction in its recent output?",
-      context: contextText,
-    },
-    options,
-  );
-  if (!res || res.confidence < minConfidence(options)) return null;
-  return {
-    acknowledged: res.value,
-    ackStatus: res.value ? "acknowledged" : "ignored",
-    confidence: res.confidence,
-  };
-}
-
-export async function judgeReviewGate(
-  {
-    diffStat = "",
-    handoffSummary = "",
-    previousReviews = "",
-    currentReview = "",
-  } = {},
-  options = {},
-) {
-  if (!isJevEnabled(options)) return null;
-  const summary = handoffSummary || diffStat;
-  if (!summary && !currentReview) return null;
-
-  const allowedGates = ["skip_review", "cross_review", "escalate_to_lead"];
-  const stateText = [
-    diffStat ? `diff_stat_metadata: ${outputMetadata(diffStat)}` : "",
-    summary ? `handoff_summary_metadata: ${outputMetadata(summary)}` : "",
-    previousReviews
-      ? `previous_reviews_metadata: ${outputMetadata(previousReviews)}`
-      : "",
-    currentReview
-      ? `current_review_metadata: ${outputMetadata(currentReview)}`
-      : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-
-  const questions = {
-    gate: {
-      hook: "review_gate",
-      kind: "choice",
-      options: allowedGates,
-      criteria: {
-        skip_review:
-          "Trivial formatting, comment, or small isolated test change with passing tests that needs no separate cross-review.",
-        cross_review:
-          "Standard logic, feature, or refactoring change that benefits from automated peer cross-review.",
-        escalate_to_lead:
-          "High-risk architectural, security, or breaking API change that requires direct lead review.",
-      },
-      query:
-        "Choose the appropriate review gate for this worker handoff and diff.",
-    },
-  };
-
-  const hasReviewPair = Boolean(
-    String(previousReviews || "").trim() && String(currentReview || "").trim(),
-  );
-  if (hasReviewPair) {
-    questions.converged = {
-      hook: "review_loop_converged",
-      kind: "noul",
-      query:
-        "Has the review loop converged (either approved with no remaining blockers or repeating minor stylistic nitpicks)?",
-    };
-  }
-
-  const results = await queryJevBatch({ state: stateText, questions }, options);
-  if (!results?.gate) return null;
-
-  const threshold = minConfidence(options);
-  const gateRes = results.gate;
-  if (
-    gateRes.confidence < threshold ||
-    !allowedGates.includes(gateRes.choice)
-  ) {
-    return null;
-  }
-
-  const loopRes = hasReviewPair ? results.converged : null;
-  const converged =
-    loopRes && loopRes.confidence >= threshold ? Boolean(loopRes.value) : false;
-
-  return {
-    gate: gateRes.choice,
-    reviewGate: gateRes.choice,
-    converged,
-    confidence: gateRes.confidence,
   };
 }
 

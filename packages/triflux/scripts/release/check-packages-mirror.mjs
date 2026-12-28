@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_ENTRIES, rewriteRemoteSource } from "../pack.mjs";
+import { buildFileSet, CORE_ENTRIES, rewriteRemoteSource } from "../pack.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO_ROOT = join(SCRIPT_DIR, "..", "..");
@@ -94,6 +94,7 @@ function checkRemoteMirror(repoRoot) {
   const remoteRoot = join(repoRoot, "packages", "remote");
   const coreRoot = join(repoRoot, "packages", "core");
   if (!existsSync(remoteRoot)) return issues;
+  const coreFiles = buildFileSet(coreRoot);
 
   for (const rel of walkRelFiles(remoteRoot)) {
     if (REMOTE_NON_MIRROR.has(rel)) continue;
@@ -126,6 +127,7 @@ function checkRemoteMirror(repoRoot) {
           remotePath,
           remoteRoot,
           coreRoot,
+          coreFiles,
         );
         if (content !== expected) {
           issues.push({

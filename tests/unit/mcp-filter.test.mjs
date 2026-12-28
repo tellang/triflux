@@ -6,10 +6,7 @@ import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  buildMcpPolicy,
-  getCodexConfigOverrides,
-} from "../../scripts/lib/mcp-filter.mjs";
+import { buildMcpPolicy } from "../../scripts/lib/mcp-filter.mjs";
 
 const fixtureDir = mkdtempSync(join(tmpdir(), "tfx-mcp-policy-"));
 const codexConfig = join(fixtureDir, "config.toml");
@@ -31,7 +28,7 @@ writeFileSync(
 after(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
 describe("mcp-filter", () => {
-  it("delimited 출력은 라우터가 읽는 6필드를 레코드 구분자로 잇는다", (t) => {
+  it("delimited 출력은 라우터가 읽는 5필드를 레코드 구분자로 잇는다", (t) => {
     const dir = mkdtempSync(join(tmpdir(), "tfx-mcp-filter-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const inventoryFile = join(dir, "inventory.json");
@@ -81,15 +78,6 @@ describe("mcp-filter", () => {
         "-c",
         "mcp_servers.playwright.enabled=false",
       ].join("\x1f"),
-      JSON.stringify({
-        mcp_servers: {
-          context7: {
-            enabled: true,
-            enabled_tools: ["resolve-library-id", "query-docs"],
-          },
-          playwright: { enabled: false },
-        },
-      }),
     ]);
   });
 
@@ -119,10 +107,12 @@ describe("mcp-filter", () => {
   });
 
   it("codex override 플래그는 비허용 서버를 disabled=false가 아닌 enabled=false로 차단한다", () => {
-    const overrides = getCodexConfigOverrides({
+    const servers = ["context7", "brave-search", "exa", "tavily"];
+    const { codexConfigOverrides: overrides } = buildMcpPolicy({
       agentType: "writer",
       requestedProfile: "writer",
-      availableServers: ["context7", "brave-search", "exa", "tavily"],
+      availableServers: servers,
+      registeredServers: servers,
     });
 
     assert.ok(overrides.includes("mcp_servers.context7.enabled=true"));

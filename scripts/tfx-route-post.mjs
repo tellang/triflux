@@ -148,14 +148,14 @@ function appendCodexResumeHint(output, rawOutput, stderrContent = "") {
 function prepareCliOutput(
   rawOutput,
   cliType,
-  { cleanTui = true, stderrContent = "", sessionRawOutput = rawOutput } = {},
+  { cleanTui = true, stderrContent = "" } = {},
 ) {
   let prepared = cliType === "codex" ? filterCodexOutput(rawOutput) : rawOutput;
   if (cleanTui && process.env.TFX_CLEAN_TUI !== "0") {
     prepared = cleanTuiArtifacts(prepared, cliType);
   }
   if (cliType === "codex") {
-    prepared = appendCodexResumeHint(prepared, sessionRawOutput, stderrContent);
+    prepared = appendCodexResumeHint(prepared, rawOutput, stderrContent);
   }
   return prepared;
 }
@@ -242,45 +242,6 @@ function logExecution(params) {
   } catch {}
 }
 
-function accumulateTokens(tokens) {
-  if (tokens.input + tokens.output === 0) return;
-
-  const accFile = join(CACHE_DIR, "sv-accumulator.json");
-  try {
-    mkdirSync(CACHE_DIR, { recursive: true });
-    let data;
-    try {
-      data = JSON.parse(readFileSync(accFile, "utf-8"));
-    } catch {
-      data = {};
-    }
-
-    if (!data.codex) data.codex = { tokens: 0, calls: 0 };
-    data.codex.tokens += tokens.input + tokens.output;
-    data.codex.calls += 1;
-    data.lastUpdated = new Date().toISOString();
-
-    writeFileSync(accFile, JSON.stringify(data, null, 2));
-  } catch {}
-}
-
-function recordBatchEvent(result, agent) {
-  const eventsFile = join(CACHE_DIR, "batch-events.jsonl");
-  try {
-    mkdirSync(CACHE_DIR, { recursive: true });
-    appendFileSync(
-      eventsFile,
-      JSON.stringify({ ts: Date.now(), agent, result }) + "\n",
-    );
-
-    const content = readFileSync(eventsFile, "utf-8").trim();
-    const lines = content.split("\n");
-    if (lines.length > 200) {
-      writeFileSync(eventsFile, lines.slice(-100).join("\n") + "\n");
-    }
-  } catch {}
-}
-
 // Codex 는 배너, 설정, 프롬프트 에코, 명령 출력을 stderr 로 낸다. 그 안의 "error:" 줄은
 // 지시문이나 읽은 파일 내용일 수 있다. 성공 실행은 Codex 자체 tracing 줄만, 실패 실행은
 // 오류 형태 줄과 transport 크래시 줄까지 검사한다.
@@ -303,7 +264,8 @@ function issueDiagnostics(stderrContent, cliType, exitCode) {
 
 function trackCliIssue(cliType, agent, stderrText, exitCode) {
   const issuesFile = join(CACHE_DIR, "cli-issues.jsonl");
-  if (!stderrText && exitCode === 0) return;
+  // 성공한 실행의 stderr 에는 읽은 파일 이름과 종료 로그가 섞여 있어 오류 근거가 되지 않는다.
+  if (exitCode === 0) return;
 
   const patterns = [
     {
@@ -326,13 +288,15 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
       severity: "warn",
     },
     {
-      regex: /ECONNREFUSED|ENOTFOUND|network/i,
+      regex:
+        /ECONNREFUSED|ENOTFOUND|network (?:error|request failed|is unreachable|connection (?:failed|lost))/i,
       pattern: "network_error",
       msg: "Network connection failed",
       severity: "error",
     },
     {
-      regex: /deprecated/i,
+      regex:
+        /\bdeprecated (?:flag|option|argument|feature|command|model)\b|\b(?:flag|option|argument|feature|command|model)\b.* is deprecated\b/i,
       pattern: "deprecated_flag",
       msg: "Deprecated flag/feature detected",
       severity: "warn",
@@ -344,7 +308,7 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
       severity: "error",
     },
     {
-      regex: /ENOMEM|out of memory|heap/i,
+      regex: /ENOMEM|out of memory/i,
       pattern: "oom",
       msg: "Out of memory",
       severity: "error",
@@ -359,19 +323,12 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
     }
   }
 
-  if (!matched && exitCode !== 0 && exitCode !== 124) {
+  if (!matched && exitCode !== 124) {
     matched = {
       pattern: "unknown_error",
       msg: `Exit code ${exitCode}`,
       severity: "warn",
     };
-  }
-
-  // mcp_transport 는 실행 실패를 유발한 크래시일 때만 이슈로 기록한다. exit 0
-  // (진짜 산출물이 있어 가드가 미승격)에서의 "Transport channel closed" 는 정상
-  // 종료 teardown 노이즈이므로 관측 오탐을 피해 제외한다(#result-verification P3-3).
-  if (matched && matched.pattern === "mcp_transport" && exitCode === 0) {
-    matched = null;
   }
 
   if (!matched) return;
@@ -408,7 +365,6 @@ function trackCliIssue(cliType, agent, stderrText, exitCode) {
       msg: matched.msg,
       severity: matched.severity,
       snippet,
-      resolved: false,
     };
 
     appendFileSync(issuesFile, JSON.stringify(issueEntry) + "\n");
@@ -491,13 +447,16 @@ function main() {
     exitCode === 0 ||
     exitCode === 124 ||
     Boolean(displayOutput);
-  const preparedBody = shouldEmitBody
-    ? prepareCliOutput(displayOutput, cliType, {
-        cleanTui: a.clean_tui !== "false",
-        stderrContent,
-        sessionRawOutput: rawOutput,
-      })
-    : "";
+  // 최종 답 파일에는 이벤트 줄도 TUI 장식도 없다. 필터를 거치면 답의 JSON 줄과 빈 줄이 사라진다.
+  let preparedBody = "";
+  if (shouldEmitBody && lastMessage) {
+    preparedBody = appendCodexResumeHint(lastMessage, rawOutput, stderrContent);
+  } else if (shouldEmitBody) {
+    preparedBody = prepareCliOutput(rawOutput, cliType, {
+      cleanTui: a.clean_tui !== "false",
+      stderrContent,
+    });
+  }
   const truncatedBody = shouldEmitBody
     ? truncateOutput(preparedBody, maxBytes)
     : "";
@@ -520,12 +479,6 @@ function main() {
     raw_stdout_bytes: rawStdoutBytes,
     output_bytes: outputBytes,
   });
-
-  if (exitCode === 0) accumulateTokens(tokens);
-
-  const aimdResult =
-    exitCode === 0 ? "success" : exitCode === 124 ? "timeout" : "failed";
-  recordBatchEvent(aimdResult, agent);
 
   trackCliIssue(
     cliType,

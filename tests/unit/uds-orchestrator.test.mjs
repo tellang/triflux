@@ -460,6 +460,31 @@ test("Codex UDS uses turn/steer when the active turn id is available", async () 
   );
 });
 
+test("Codex UDS auto는 진행 중인 턴을 읽어 Jev에 넘기고 그 턴에 끼어든다", async () => {
+  await withFakeCodexServer(
+    { FAKE_MODE: "active-turns-visible", FAKE_ACTIVE_READS: "100" },
+    async (socketPath) => {
+      let summary;
+      const result = await askCodexAppServerThread({
+        socketPath,
+        threadId: "fake-thread-ws",
+        prompt: "ping",
+        ifBusy: "auto",
+        jevOptions: {
+          enabled: true,
+          client: async (request) => {
+            summary = JSON.stringify(request);
+            return { choice: "steer", confidence: 1 };
+          },
+        },
+      });
+      // Jev 에는 원문 대신 메타데이터만 간다. 진행 표시는 최신 턴에만 있다.
+      assert.match(summary, /hasProgress\W+true/);
+      assert.equal(result.steered, true);
+    },
+  );
+});
+
 test("Codex UDS busy wait uses an idle final read at the deadline", async () => {
   let reads = 0;
   let turnStarts = 0;

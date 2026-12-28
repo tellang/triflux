@@ -8,7 +8,6 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const CLAUDE_WORKER_CANDIDATES = [
   resolve(SCRIPT_DIR, "../hub/workers/claude-worker.mjs"),
   resolve(SCRIPT_DIR, "./hub/workers/claude-worker.mjs"),
-  resolve(process.cwd(), "hub/workers/claude-worker.mjs"),
 ];
 
 const WORKER_UNAVAILABLE_EXIT_CODE = 70;
@@ -71,10 +70,6 @@ function parseArgs(argv) {
         break;
       case "--timeout-ms":
         args.timeoutMs = Number(next);
-        index += 1;
-        break;
-      case "--stall-ms":
-        args.stallMs = Number(next);
         index += 1;
         break;
       case "--permission-mode":
@@ -147,7 +142,6 @@ const worker = new ClaudeWorker({
   model: args.model,
   effort: args.effort,
   timeoutMs: args.timeoutMs,
-  stallMs: args.stallMs,
   permissionMode: args.permissionMode,
   allowDangerouslySkipPermissions: args.allowDangerouslySkipPermissions,
   extraArgs: args.extraArgs,
@@ -167,21 +161,6 @@ try {
   if (error.stderr) {
     process.stderr.write(String(error.stderr));
     if (!String(error.stderr).endsWith("\n")) process.stderr.write("\n");
-  }
-
-  // stderr 가 비어 있으면 조용한 실패 원인을 추적하도록 result 진단 정보를 출력한다.
-  if (!error.stderr && error.result) {
-    const r = error.result;
-    const diag = [
-      `[tfx-route-worker] diagnostics: exitCode=${r.exitCode ?? "null"} signal=${r.exitSignal ?? "none"} timedOut=${r.timedOut ?? false}`,
-      r.events?.length
-        ? `[tfx-route-worker] events(${r.events.length}): ${JSON.stringify(r.events.slice(-3))}`
-        : "[tfx-route-worker] events: none",
-      r.stdout
-        ? `[tfx-route-worker] child stdout(${r.stdout.length}B): ${r.stdout.slice(0, 512)}`
-        : "[tfx-route-worker] child stdout: empty",
-    ];
-    process.stderr.write(diag.join("\n") + "\n");
   }
 
   process.exitCode = error.code === "ETIMEDOUT" ? 124 : 1;

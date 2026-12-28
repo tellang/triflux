@@ -28,12 +28,9 @@ export function renderTasks(tasks = []) {
 
   console.log(`\n  ${AMBER}${BOLD}⬡ Team Tasks${RESET}\n`);
   for (const task of tasks) {
-    const dep = task.depends_on?.length
-      ? ` ${DIM}(deps: ${task.depends_on.join(",")})${RESET}`
-      : "";
     const owner = task.owner ? ` ${GRAY}[${task.owner}]${RESET}` : "";
     console.log(
-      `    ${WHITE}${task.id}${RESET} ${String(task.status || "").padEnd(11)} ${task.title}${owner}${dep}`,
+      `    ${WHITE}${task.id}${RESET} ${String(task.status || "").padEnd(11)} ${task.title}${owner}`,
     );
   }
   console.log("");

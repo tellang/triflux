@@ -78,13 +78,6 @@ describe("Phase 4b integration — hosts v1/v2 compatibility matrix", () => {
       expected: {
         os: "windows",
         ssh_user: "alice",
-        capabilities: ["codex", "claude"],
-        capabilities_v2: {
-          codex: true,
-          claude: true,
-        },
-        default_host: "ultra4",
-        trigger: "원격에서",
       },
     },
     {
@@ -125,19 +118,6 @@ describe("Phase 4b integration — hosts v1/v2 compatibility matrix", () => {
       expected: {
         os: "darwin",
         ssh_user: "bob",
-        capabilities: ["codex", "gemini", "high-memory"],
-        capabilities_v2: {
-          codex: true,
-          gemini: true,
-          high_memory: true,
-        },
-        default_host: "m2",
-        trigger: "다른 머신에서",
-        last_probe: {
-          ok: true,
-          ts: "2026-04-18T12:34:56Z",
-          latency_ms: 143,
-        },
       },
     },
   ];
@@ -153,23 +133,12 @@ describe("Phase 4b integration — hosts v1/v2 compatibility matrix", () => {
 
       assert.equal(relative(repoRoot, registry.path), testCase.location);
       assert.equal(resolve(targetPath), resolve(registry.path));
-      assert.equal(registry.default_host, testCase.expected.default_host);
-      assert.equal(registry.triggers[0], testCase.expected.trigger);
 
       assert.ok(host, "normalized host should exist");
       assert.equal(host.name, hostName);
       assert.equal(host.os, testCase.expected.os);
       assert.equal(host.ssh_user, testCase.expected.ssh_user);
       assert.equal(host.ssh.user, testCase.expected.ssh_user);
-      assert.deepEqual(host.capabilities, testCase.expected.capabilities);
-      assert.deepEqual(host.capabilities_v2, testCase.expected.capabilities_v2);
-
-      if (testCase.expected.last_probe) {
-        assert.deepEqual(host.last_probe, testCase.expected.last_probe);
-      } else {
-        assert.equal(host.last_probe, null);
-      }
-
       assert.equal(readHost(testCase.query, repoRoot)?.name, hostName);
       assert.equal(resolveHost(testCase.query, repoRoot)?.name, hostName);
       assert.equal(resolveHost(testCase.sshAddress, repoRoot)?.name, hostName);

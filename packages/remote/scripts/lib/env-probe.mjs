@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { whichCommand, whichCommandAsync } from "@triflux/core/hub/platform.mjs";
+import { whichCommandAsync } from "@triflux/core/hub/platform.mjs";
 
 const CLI_PROBE_CACHE = new Map();
 const CLI_PROBE_PROMISES = new Map();
@@ -82,20 +81,6 @@ async function checkCli(name, options = {}) {
   return nextProbe.then(cloneCliResult);
 }
 
-export function checkCliSync(name, options = {}) {
-  const cliName = normalizeCliName(name);
-  if (!cliName) return { ok: false };
-
-  const cached = readCachedCliResult(cliName);
-  if (cached) return cached;
-
-  const path = (options.whichCommandFn || whichCommand)(
-    cliName,
-    buildCliProbeOptions(options),
-  );
-  return storeCliResult(cliName, toCliResult(path));
-}
-
 export async function probeClis(names, options = {}) {
   const cliNames = normalizeCliNames(names);
   const results = await Promise.all(
@@ -111,36 +96,16 @@ export function detectCodexAuthState({
 } = {}) {
   try {
     const authPath = join(homeDir, ".codex", "auth.json");
-    if (!existsSyncFn(authPath))
-      return { plan: "unknown", source: "no_auth", fingerprint: "no_auth" };
+    if (!existsSyncFn(authPath)) return { plan: "unknown", source: "no_auth" };
 
     const auth = JSON.parse(readFileSyncFn(authPath, "utf8"));
     if (auth.auth_mode !== "chatgpt") {
-      const fingerprint = createHash("sha256")
-        .update(
-          JSON.stringify({
-            auth_mode: auth.auth_mode || "api_key",
-            has_api_key: Boolean(auth.api_key || auth.apiKey),
-          }),
-        )
-        .digest("hex");
-      return { plan: "api", source: "api_key", fingerprint };
+      return { plan: "api", source: "api_key" };
     }
 
     const token = auth.tokens?.id_token || auth.tokens?.access_token;
     if (!token) {
-      return {
-        plan: "unknown",
-        source: "no_token",
-        fingerprint: createHash("sha256")
-          .update(
-            JSON.stringify({
-              auth_mode: auth.auth_mode || "chatgpt",
-              token: null,
-            }),
-          )
-          .digest("hex"),
-      };
+      return { plan: "unknown", source: "no_token" };
     }
 
     const payload = JSON.parse(
@@ -148,19 +113,9 @@ export function detectCodexAuthState({
     );
     const plan =
       payload?.["https://api.openai.com/auth"]?.chatgpt_plan_type || "unknown";
-    const fingerprint = createHash("sha256")
-      .update(
-        JSON.stringify({
-          auth_mode: auth.auth_mode || "chatgpt",
-          plan,
-          sub: payload?.sub || null,
-          exp: payload?.exp || null,
-        }),
-      )
-      .digest("hex");
-    return { plan, source: "jwt", fingerprint };
+    return { plan, source: "jwt" };
   } catch {
-    return { plan: "unknown", source: "error", fingerprint: "error" };
+    return { plan: "unknown", source: "error" };
   }
 }
 

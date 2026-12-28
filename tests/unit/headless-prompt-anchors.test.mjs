@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { buildHeadlessCommand } from "../../hub/team/headless.mjs";
@@ -29,31 +27,5 @@ describe("headless prompt grounding anchors", () => {
       content.indexOf(workspace) < content.indexOf("--- HANDOFF ---"),
       `workspace grounding은 handoff 전에 있어야 함: ${content}`,
     );
-  });
-
-  it("32KB 초과 prior_context는 truncated=true와 절단 마커를 표시한다", () => {
-    const dir = mkdtempSync(join(tmpdir(), "triflux-headless-context-"));
-    try {
-      const contextFile = join(dir, "large.md");
-      writeFileSync(contextFile, "A".repeat(33000), "utf8");
-      const cmd = buildHeadlessCommand("codex", "new task", "/tmp/r.txt", {
-        handoff: false,
-        contextFile,
-      });
-      const content = readGeneratedPrompt(cmd);
-
-      assert.ok(
-        content.startsWith(
-          `<prior_context source="${contextFile}" truncated="true">`,
-        ),
-        `truncated 속성 누락: ${content.slice(0, 120)}`,
-      );
-      assert.ok(
-        content.includes("[... truncated at 32KB]"),
-        `절단 마커 누락: ${content.slice(-200)}`,
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

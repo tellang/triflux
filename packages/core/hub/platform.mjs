@@ -7,7 +7,6 @@ export const IS_WINDOWS = process.platform === "win32";
 export const IS_MAC = process.platform === "darwin";
 export const IS_LINUX = process.platform === "linux";
 export const TEMP_DIR = IS_WINDOWS ? os.tmpdir() : "/tmp";
-export const PATH_SEP = path.sep;
 
 function getPathApi(platform) {
   return platform === "win32" ? path.win32 : path.posix;
@@ -181,6 +180,8 @@ export function isPathWithin(resolvedPath, dir, options = {}) {
 
   return (
     relative === "" ||
-    (!relative.startsWith("..") && !pathApi.isAbsolute(relative))
+    (relative !== ".." &&
+      !relative.startsWith(`..${pathApi.sep}`) &&
+      !pathApi.isAbsolute(relative))
   );
 }

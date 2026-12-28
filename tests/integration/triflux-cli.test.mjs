@@ -73,7 +73,7 @@ function parseStdoutJson(result) {
 }
 
 describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
-  it("CLI startup should sweep stale triflux-cli temp dirs without deleting the active HOME dir", () => {
+  it("조회 명령은 오래된 임시 디렉터리를 지우지 않고 doctor --fix 는 활성 HOME 만 남기고 지운다", () => {
     const activeHomeDir = createHomeDir();
     const staleHomeDir = createHomeDir();
     const staleDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
@@ -82,10 +82,17 @@ describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
       utimesSync(activeHomeDir, staleDate, staleDate);
       utimesSync(staleHomeDir, staleDate, staleDate);
 
-      const result = runCli(["version", "--json"], { homeDir: activeHomeDir });
-      const payload = parseStdoutJson(result);
-
-      assert.ok(payload.triflux);
+      const env = { TFX_DISABLE_CODEX: "1", TFX_DISABLE_ANTIGRAVITY: "1" };
+      for (const args of [
+        ["version", "--json"],
+        ["setup", "--dry-run"],
+        ["doctor", "--json"],
+      ]) {
+        runCli(args, { homeDir: activeHomeDir, env });
+        assert.equal(existsSync(staleHomeDir), true, args.join(" "));
+      }
+      utimesSync(activeHomeDir, staleDate, staleDate);
+      runCli(["doctor", "--fix", "--json"], { homeDir: activeHomeDir, env });
       assert.equal(
         existsSync(activeHomeDir),
         true,
@@ -94,7 +101,7 @@ describe("triflux CLI JSON surface", { timeout: 30000 }, () => {
       assert.equal(
         existsSync(staleHomeDir),
         false,
-        "stale triflux-cli dir should be swept on startup",
+        "stale triflux-cli dir should be swept by doctor --fix",
       );
     } finally {
       rmSync(activeHomeDir, { recursive: true, force: true });

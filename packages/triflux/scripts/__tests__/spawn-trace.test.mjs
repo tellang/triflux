@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { performance } from "node:perf_hooks";
 import { after, before, describe, it } from "node:test";
 
 const TEST_LOG_DIR = join(tmpdir(), `spawn-trace-test-${Date.now()}`);
@@ -136,7 +135,7 @@ describe("spawn-trace", () => {
 
   it("strips trace-specific options before passing to child_process", async () => {
     const mod = await loadSpawnTraceModule();
-    // reason and dedupe should not cause child_process to error
+    // reason should not cause child_process to error
     const result = mod.execFileSync(
       "node",
       ["-e", 'process.stdout.write("ok")'],
@@ -144,79 +143,25 @@ describe("spawn-trace", () => {
         encoding: "utf8",
         windowsHide: true,
         reason: "test:strip-options",
-        dedupe: "test-key",
       },
     );
     assert.equal(result.trim(), "ok");
   });
 
-  it("rethrows the original rate limit error when the retry also hits the limit", async () => {
+  it("초당 생성 한도를 넘으면 프로세스를 띄우지 않고 rate_limit 오류를 낸다", async () => {
     const originalEnv = process.env.TRIFLUX_MAX_SPAWN_RATE;
-    const originalDateNow = Date.now;
     process.env.TRIFLUX_MAX_SPAWN_RATE = "1";
-    Date.now = () => 1_000;
-
     try {
       const mod = await loadSpawnTraceModule();
-      const blocker = mod.spawn(
-        "node",
-        ["-e", "setTimeout(() => process.exit(0), 1500)"],
-        { windowsHide: true },
+      const first = mod.spawn("node", ["-e", ""], { windowsHide: true });
+      assert.throws(
+        () => mod.spawn("node", ["-e", ""], { windowsHide: true }),
+        { reasonCode: "rate_limit", maxPerSec: 1 },
       );
-
-      const startedAt = performance.now();
-      await assert.rejects(
-        () =>
-          mod.spawnWithBackoff("node", ["-e", "process.exit(0)"], {
-            windowsHide: true,
-          }),
-        (error) => {
-          assert.equal(error?.reasonCode, "rate_limit");
-          assert.equal(error?.maxPerSec, 1);
-          return true;
-        },
-      );
-      const elapsedMs = performance.now() - startedAt;
-      assert.ok(elapsedMs >= 900, `expected retry delay, got ${elapsedMs}ms`);
-
-      blocker.kill();
-      await waitForClose(blocker);
+      await waitForClose(first);
     } finally {
-      Date.now = originalDateNow;
-      if (originalEnv == null) {
-        delete process.env.TRIFLUX_MAX_SPAWN_RATE;
-      } else {
-        process.env.TRIFLUX_MAX_SPAWN_RATE = originalEnv;
-      }
+      if (originalEnv == null) delete process.env.TRIFLUX_MAX_SPAWN_RATE;
+      else process.env.TRIFLUX_MAX_SPAWN_RATE = originalEnv;
     }
-  });
-
-  it("throws non-rate-limit guard errors immediately", async () => {
-    const mod = await loadSpawnTraceModule();
-    const blocker = mod.spawn(
-      "node",
-      ["-e", "setTimeout(() => process.exit(0), 250)"],
-      { dedupe: "same-key", windowsHide: true },
-    );
-
-    const startedAt = performance.now();
-    await assert.rejects(
-      () =>
-        mod.spawnWithBackoff("node", ["-e", "process.exit(0)"], {
-          dedupe: "same-key",
-          windowsHide: true,
-        }),
-      (error) => {
-        assert.equal(error?.reasonCode, "dedupe");
-        return true;
-      },
-    );
-    const elapsedMs = performance.now() - startedAt;
-    assert.ok(
-      elapsedMs < 500,
-      `expected immediate failure, got ${elapsedMs}ms`,
-    );
-
-    await waitForClose(blocker);
   });
 });

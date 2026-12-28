@@ -75,7 +75,6 @@ describe("quota-snapshot: Claude / Codex / Antigravity 스냅샷 해석", () => 
     });
     assert.equal(snap.claude.usedPercent, 97);
     assert.equal(snap.claude.status, "over_95");
-    assert.equal(snap.claude.demote, true);
     assert.equal(snap.claude.exhausted, false);
 
     // 5시간 한도 리셋 시각 경과 시 0%로 보정되어 주간(62%)만 남음
@@ -174,8 +173,8 @@ describe("quota-snapshot: Claude / Codex / Antigravity 스냅샷 해석", () => 
       env: sb.env,
       now: NOW,
     });
-    assert.equal(snap.codex.primaryPercent, 0);
-    assert.equal(snap.codex.secondaryPercent, 96);
+    assert.equal(snap.codex.fiveHourPercent, 0);
+    assert.equal(snap.codex.weeklyPercent, 96);
     assert.equal(snap.codex.usedPercent, 96);
     assert.equal(snap.codex.status, "over_95");
 

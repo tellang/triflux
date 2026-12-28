@@ -89,24 +89,9 @@ export class JsonRpcDispatchBase {
     };
   }
 
-  // reason === "closing" 이면 후속 EOF를 정상 종료로 취급하는 중간 상태로 전이한다.
-  close(reason) {
+  close() {
     if (this._state === "closed") return;
-
-    if (reason === "closing" && this._state === "running") {
-      this._state = "closing";
-      this._onEnterClosing();
-      return;
-    }
     this._closeWith("closed");
-  }
-
-  isOpen() {
-    return this._state === "running";
-  }
-
-  getState() {
-    return this._state;
   }
 
   _handleInboundMessage(line) {
@@ -145,13 +130,6 @@ export class JsonRpcDispatchBase {
       this._dispatchResponse(frame);
       return;
     }
-
-    /*
-     * FUTURE-EXTENSION: server->client requests (inbound frames with both
-     * `id` and `method`) can dispatch from this shared routing point later,
-     * for example via a `_dispatchServerRequest(frame)` branch, so backlog #1
-     * only needs to touch the base. Do not implement that branch here.
-     */
 
     // Notification: method + no id (or id === null for responses we treated above)
     if (typeof frame.method === "string" && !Object.hasOwn(frame, "id")) {
@@ -222,8 +200,6 @@ export class JsonRpcDispatchBase {
     if (this._state === "closed") return;
     this._state = target;
 
-    this._beforeRejectPending();
-
     const rejectErr =
       rejectReason instanceof Error
         ? rejectReason
@@ -250,10 +226,6 @@ export class JsonRpcDispatchBase {
   _encodeAndSend() {
     throw new Error("JsonRpcDispatchBase._encodeAndSend not implemented");
   }
-
-  _onEnterClosing() {}
-
-  _beforeRejectPending() {}
 
   _teardownTransport() {}
 }

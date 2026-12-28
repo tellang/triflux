@@ -170,16 +170,7 @@ function normalizeLock(raw) {
       timeout_ms: Number(parsed.timeout_ms) || DEFAULT_TIMEOUT_MS,
     };
   } catch {
-    const [pidStr, tsStr] = raw.trim().split("\n");
-    const parentPid = Number(pidStr);
-    const startedAt = Number(tsStr);
-    if (!Number.isFinite(parentPid)) return null;
-    return {
-      parent_pid: parentPid,
-      child_pid: null,
-      started_at: Number.isFinite(startedAt) ? startedAt : 0,
-      timeout_ms: DEFAULT_TIMEOUT_MS,
-    };
+    return null;
   }
 }
 

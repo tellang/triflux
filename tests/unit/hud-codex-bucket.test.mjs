@@ -47,9 +47,6 @@ function rateLimitEvent({
   resetsAt,
   secondaryUsedPercent = 20,
   secondaryResetsAt = resetsAt + 7 * 24 * 60 * 60,
-  credits,
-  totalTokenUsage,
-  contextWindow,
 }) {
   return {
     timestamp,
@@ -67,11 +64,6 @@ function rateLimitEvent({
           window_minutes: 10080,
           resets_at: secondaryResetsAt,
         },
-        credits,
-      },
-      info: {
-        total_token_usage: totalTokenUsage,
-        model_context_window: contextWindow,
       },
     },
   };
@@ -495,7 +487,6 @@ describe("Codex multi-window selection", () => {
       const buckets = getCodexRateLimits({ sessionsRoot, now });
 
       assert.equal(buckets.codex.primary.used_percent, 40);
-      assert.equal(buckets.codex.primary.expired, undefined);
     } finally {
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
@@ -583,7 +574,6 @@ describe("Codex multi-window selection", () => {
       const buckets = getCodexRateLimits({ sessionsRoot, now });
 
       assert.equal(buckets.codex.primary.used_percent, 0);
-      assert.equal(buckets.codex.primary.expired, true);
     } finally {
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
@@ -602,9 +592,6 @@ describe("Codex multi-window selection", () => {
           secondaryUsedPercent: 4,
           // 하루 전에 열린 창이라 무거운 창이 관측된 시각과 겹친다.
           secondaryResetsAt: nowSec + 6 * 24 * 60 * 60,
-          credits: { balance: 9 },
-          totalTokenUsage: { total_tokens: 1234 },
-          contextWindow: 200_000,
         }),
       ]);
       writeRollout(sessionsRoot, now, "rollout-heavy-weekly.jsonl", [
@@ -614,9 +601,6 @@ describe("Codex multi-window selection", () => {
           resetsAt: nowSec - 60,
           secondaryUsedPercent: 43,
           secondaryResetsAt: nowSec + 5 * 24 * 60 * 60,
-          credits: { balance: 1 },
-          totalTokenUsage: { total_tokens: 9999 },
-          contextWindow: 99_999,
         }),
       ]);
 
@@ -625,13 +609,6 @@ describe("Codex multi-window selection", () => {
       assert.equal(buckets.codex.primary.used_percent, 12);
       assert.equal(buckets.codex.secondary.used_percent, 43);
       assert.equal(buckets.codex.timestamp, "2026-07-11T06:45:00.000Z");
-      assert.equal(
-        buckets.codex.secondaryTimestamp,
-        "2026-07-10T08:21:00.000Z",
-      );
-      assert.deepEqual(buckets.codex.credits, { balance: 9 });
-      assert.deepEqual(buckets.codex.tokens, { total_tokens: 1234 });
-      assert.equal(buckets.codex.contextWindow, 200_000);
     } finally {
       rmSync(sessionsRoot, { recursive: true, force: true });
     }
@@ -809,18 +786,13 @@ describe("Codex multi-window selection", () => {
       ]);
       const probeWithoutLength = {
         limitId: "codex",
-        limitName: null,
         primary: {
           used_percent: 12,
           window_minutes: null,
           resets_at: nowSec + 3 * 60 * 60,
         },
         secondary: null,
-        credits: null,
-        tokens: null,
-        contextWindow: null,
         timestamp: now.toISOString(),
-        probe: true,
       };
 
       const buckets = getCodexRateLimits({
@@ -883,18 +855,13 @@ describe("Codex multi-window selection", () => {
       ]);
       const probeSnapshot = {
         limitId: "codex",
-        limitName: null,
         primary: {
           used_percent: 34,
           window_minutes: 10080,
           resets_at: 1790754846,
         },
         secondary: null,
-        credits: null,
-        tokens: null,
-        contextWindow: null,
         timestamp: now.toISOString(),
-        probe: true,
       };
 
       const buckets = getCodexRateLimits({
@@ -968,7 +935,7 @@ describe("Codex multi-window selection", () => {
     }
   });
 
-  it("marks stale cached windows expired and zeroes their usage", () => {
+  it("zeroes the usage of stale cached windows", () => {
     const nowSec = 1_800_000_000;
     const buckets = expireStaleCodexBuckets(
       {
@@ -983,7 +950,6 @@ describe("Codex multi-window selection", () => {
     assert.deepEqual(buckets.codex.primary, {
       used_percent: 0,
       resets_at: nowSec - 1,
-      expired: true,
     });
     assert.deepEqual(buckets.codex.secondary, {
       used_percent: 45,

@@ -48,9 +48,8 @@ function createHarness(options = {}) {
   const spawnCalls = [];
   const sleepCalls = [];
   const environment = options.environment || {
-    shell: { name: "pwsh", path: "pwsh.exe", version: null },
+    shell: { name: "pwsh", path: "pwsh.exe" },
     terminal: { name: "windows-terminal", hasWt: true, installHint: null },
-    multiplexer: { name: "none", path: null },
     platform: options.platform || "win32",
   };
 

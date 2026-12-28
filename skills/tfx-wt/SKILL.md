@@ -22,9 +22,9 @@ Windows 전용이다. frontmatter `platform: [win32]` 때문에 `tfx setup` 은 
 | OS | 동작 | 담당 |
 |----|------|------|
 | Windows | `wt.exe` 실제 호출(`hub/team/wt-manager.mjs`) | tfx-wt |
-| macOS / Linux | `createWtManager()` 가 stub 을 반환해 모든 action 이 no-op | `hub/team/terminal-opener.mjs` 의 tmux 경로 |
+| macOS / Linux | `createWtManager()` 가 stub 을 반환해 모든 action 이 no-op | 없음. 사용자가 tmux 로 직접 연다 |
 
-macOS/Linux 에서 "탭 열어" 요청으로 들어오면 실행하지 말고 "Windows Terminal 은 macOS/Linux 에 없다. 새 탭/패인 자동 생성은 `terminal-opener.mjs` 의 tmux 경로가 맡는다"고 안내한 뒤 끝낸다.
+macOS/Linux 에서 "탭 열어" 요청으로 들어오면 실행하지 말고 "Windows Terminal 은 macOS/Linux 에 없다. 새 창이나 패인은 tmux 로 직접 연다"고 안내한 뒤 끝낸다.
 
 ## 시작 전 확인
 

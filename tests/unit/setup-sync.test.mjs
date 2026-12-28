@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { execFileSync } from "child_process";
 import {
   existsSync,
@@ -18,15 +18,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, "..", "..");
 
 // dynamic import to pick up fresh module state
-const {
-  SYNC_MAP,
-  isSetupUserStateFile,
-  SETUP_USER_STATE_FILES,
-  getWorkerPackageSyncEntries,
-  syncCodexHarnessAdapter,
-  syncWorkerPackages,
-  syncSkills,
-} = await import("../../scripts/setup.mjs");
+const { SYNC_MAP, syncCodexHarnessAdapter, syncSkills } = await import(
+  "../../scripts/setup.mjs"
+);
 
 // ── helpers ──
 
@@ -77,7 +71,7 @@ describe("setup-sync: Codex tfx-harness adapter", () => {
   it("temp HOME에 Codex 관리 스킬 두 개를 동기화하고 재실행해도 idempotent하다", () => {
     execFileSync(
       process.execPath,
-      [join(PROJECT_ROOT, "scripts", "setup.mjs"), "--sync"],
+      [join(PROJECT_ROOT, "scripts", "setup.mjs")],
       {
         timeout: 15000,
         encoding: "utf8",
@@ -302,106 +296,7 @@ describe("setup-sync: SYNC_MAP", () => {
   });
 });
 
-describe("setup-sync: worker package mirrors", () => {
-  before(ensureTmpDir);
-  after(cleanTmpDir);
-
-  it("syncs @triflux package code into Claude worker node_modules", () => {
-    const pluginRoot = join(TMP_DIR, "worker-package-root");
-    const workerNodeModules = join(TMP_DIR, "claude-worker-node-modules");
-
-    const coreSrc = join(pluginRoot, "packages", "core");
-    const remoteSrc = join(pluginRoot, "packages", "remote");
-    mkdirSync(join(coreSrc, "scripts", "lib"), { recursive: true });
-    mkdirSync(join(remoteSrc, "hub", "team", "cli", "services"), {
-      recursive: true,
-    });
-    mkdirSync(join(remoteSrc, "node_modules", "transitive"), {
-      recursive: true,
-    });
-
-    writeFileSync(join(coreSrc, "package.json"), '{"name":"@triflux/core"}\n');
-    writeFileSync(join(coreSrc, "scripts", "lib", "psmux-info.mjs"), "core\n");
-    writeFileSync(
-      join(remoteSrc, "package.json"),
-      '{"name":"@triflux/remote"}\n',
-    );
-    writeFileSync(
-      join(remoteSrc, "hub", "team", "cli", "services", "runtime-mode.mjs"),
-      "remote\n",
-    );
-    writeFileSync(
-      join(remoteSrc, "node_modules", "transitive", "stale.txt"),
-      "skip\n",
-    );
-
-    const staleRemoteFile = join(
-      workerNodeModules,
-      "@triflux",
-      "remote",
-      "stale.txt",
-    );
-    mkdirSync(dirname(staleRemoteFile), { recursive: true });
-    writeFileSync(staleRemoteFile, "old\n");
-
-    const entries = getWorkerPackageSyncEntries({
-      pluginRoot,
-      workerNodeModules,
-    });
-    assert.deepEqual(entries.map((entry) => entry.label).sort(), [
-      "@triflux/core worker package",
-      "@triflux/remote worker package",
-    ]);
-
-    assert.equal(
-      syncWorkerPackages({ pluginRoot, workerNodeModules }),
-      2,
-      "both worker packages should be refreshed",
-    );
-    assert.equal(
-      readFileSync(
-        join(
-          workerNodeModules,
-          "@triflux",
-          "remote",
-          "hub",
-          "team",
-          "cli",
-          "services",
-          "runtime-mode.mjs",
-        ),
-        "utf8",
-      ),
-      "remote\n",
-    );
-    assert.equal(existsSync(staleRemoteFile), false);
-    assert.equal(
-      existsSync(
-        join(
-          workerNodeModules,
-          "@triflux",
-          "remote",
-          "node_modules",
-          "transitive",
-          "stale.txt",
-        ),
-      ),
-      false,
-      "nested package node_modules must not be copied",
-    );
-  });
-});
-
 describe("setup-sync: user-state file exclusions", () => {
-  it("hosts.json is treated as user-state and excluded from setup asset sync", () => {
-    assert.ok(
-      SETUP_USER_STATE_FILES.has("hosts.json"),
-      "hosts.json must be listed as user-state",
-    );
-    assert.equal(isSetupUserStateFile("hosts.json"), true);
-    assert.equal(isSetupUserStateFile("SKILL.md"), false);
-  });
-
   it("공용 스킬 동기화가 references를 갱신하고 사용자 파일을 보존한다", () => {
     const root = join(TMP_DIR, "shared-skills");
     const source = join(root, "package");

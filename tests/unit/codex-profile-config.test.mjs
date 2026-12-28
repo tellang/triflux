@@ -129,7 +129,7 @@ describe("codex legacy profile config sanitizer", () => {
   });
 });
 
-describe("codexProfileConfigOverrides", () => {
+describe("codex profile resolution", () => {
   it("managedCodexProfileContents는 가족 프로필 파일만 생성 대상으로 담고 결합 프로필 조회 시 가족 파일로 폴백한다", () => {
     const codexHome = makeHome();
     const { contents } = managedCodexProfileContents({

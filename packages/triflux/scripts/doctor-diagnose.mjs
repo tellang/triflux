@@ -156,10 +156,9 @@ function collectSystemInfo() {
   }
 
   try {
-    const pkgPath = join(homedir(), ".triflux", "package.json");
-    if (existsSync(pkgPath)) {
-      info.trifluxVersion = JSON.parse(readFileSync(pkgPath, "utf8")).version;
-    }
+    info.trifluxVersion = JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+    ).version;
   } catch {}
 
   return info;

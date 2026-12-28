@@ -203,7 +203,6 @@ describe("JsonRpcWsUdsClient over fake WebSocket-over-UDS", () => {
     const client = new JsonRpcWsUdsClient({ socketPath: sockPath });
     try {
       await client.connect();
-      assert.equal(client.isOpen(), true);
 
       const init = await client.request(
         "initialize",
@@ -236,7 +235,6 @@ describe("JsonRpcWsUdsClient over fake WebSocket-over-UDS", () => {
       assert.equal(parts.join(""), "PONG");
     } finally {
       client.close();
-      assert.equal(client.isOpen(), false);
       killChild(child);
     }
   });

@@ -11,7 +11,6 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_SERVERS } from "../../scripts/lib/mcp-manifest.mjs";
 import {
   mcpEndpointId,
   readMcpCatalog,
@@ -86,7 +85,7 @@ export function prepareWorkerMcp(input, options = {}) {
         )
       )
         return defer("invalid_mcp_manifest");
-      manifestEnabled = new Set([...manifest.enabled, ...CORE_SERVERS]);
+      manifestEnabled = new Set(manifest.enabled);
     } catch (error) {
       if (error instanceof SyntaxError) return defer("invalid_mcp_manifest");
       if (error.code !== "ENOENT")

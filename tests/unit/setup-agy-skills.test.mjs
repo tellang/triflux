@@ -44,7 +44,7 @@ test("setup installs and refreshes managed agy skills, including the version cac
   mkdirSync(join(cli.home, ".claude/cache"), { recursive: true });
   writeFileSync(marker, JSON.stringify({ version, timestamp: 1234 }));
   writeFileSync(join(skills, "tfx-live/SKILL.md"), "old managed skill\n");
-  const refreshed = cli.run(["--sync", "--json"], {}, "scripts/setup.mjs");
+  const refreshed = cli.run(["--json"], {}, "scripts/setup.mjs");
   assert.equal(refreshed.status, 0, refreshed.stderr);
   assert.match(
     JSON.parse(refreshed.stdout).targets.find(({ name }) => name === "agy")
@@ -115,7 +115,7 @@ test("setup reports an agy sync failure when its packaged adapter is missing", (
   rmSync(join(cli.pkg, "adapters/agy"), { recursive: true, force: true });
   for (const [args, script] of [
     [["setup", "--json", "--non-interactive"], "bin/triflux.mjs"],
-    [["--sync", "--json"], "scripts/setup.mjs"],
+    [["--json"], "scripts/setup.mjs"],
   ]) {
     const result = cli.run(args, {}, script);
     assert.equal(result.status, 1, result.stderr);

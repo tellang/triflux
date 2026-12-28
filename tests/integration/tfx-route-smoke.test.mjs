@@ -143,7 +143,6 @@ function runBash(command, extraEnv = {}, { cwd = PROJECT_ROOT } = {}) {
         TFX_TEAM_NAME: "",
         TFX_TEAM_TASK_ID: "",
         TFX_TEAM_AGENT_NAME: "",
-        TFX_TEAM_LEAD_NAME: "",
         TMUX: "",
         TFX_CLI_MODE: "auto",
         TFX_DISABLE_CODEX: "0",

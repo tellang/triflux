@@ -45,12 +45,14 @@ describe("tfx-route-post.mjs — Codex JSON 출력", () => {
     }
   });
 
-  function runPost(content) {
+  function runPost(content, lastMessage = content) {
     const home = mkdtempSync(join(tmpdir(), "tfx-rv-json-"));
     const stdoutLog = join(home, "stdout.log");
     const stderrLog = join(home, "stderr.log");
+    const lastMessageLog = join(home, "last-message.log");
     try {
       writeFileSync(stdoutLog, content);
+      writeFileSync(lastMessageLog, lastMessage);
       writeFileSync(stderrLog, "");
       const res = spawnSync(
         process.execPath,
@@ -65,7 +67,7 @@ describe("tfx-route-post.mjs — Codex JSON 출력", () => {
           "--stdout-log",
           stdoutLog,
           "--last-message-log",
-          stdoutLog,
+          lastMessageLog,
           "--clean-tui",
           "true",
         ],
@@ -80,15 +82,23 @@ describe("tfx-route-post.mjs — Codex JSON 출력", () => {
 
   it("한 줄 JSON 배열과 객체 답을 OUTPUT에 그대로 출력한다", () => {
     assert.deepEqual(
-      ['[{"q":1,"file":"a.mjs"}]', '{"q":1,"file":"a.mjs"}'].map(runPost),
+      ['[{"q":1,"file":"a.mjs"}]', '{"q":1,"file":"a.mjs"}'].map((content) =>
+        runPost(content),
+      ),
       ['[{"q":1,"file":"a.mjs"}]\n', '{"q":1,"file":"a.mjs"}\n'],
     );
   });
 
-  it("reasoning 이벤트는 걸러내고 output_text 이벤트의 텍스트는 출력한다", () => {
+  it("최종 답 파일의 type 이 있는 JSON 줄, 빈 줄, 상자 그림을 그대로 출력한다", () => {
+    const answer =
+      '스키마는 다음과 같다.\n\n{"type":"object","properties":{}}\n\n│ 표 │\n\n끝.';
+    assert.equal(runPost("추적 로그", answer), `${answer}\n`);
+  });
+
+  it("최종 답 파일이 비면 stdout 의 reasoning 이벤트는 걸러내고 output_text 만 출력한다", () => {
     const content =
       '{"type":"reasoning","text":"hidden"}\n{"type":"output_text","text":"visible"}';
-    assert.equal(runPost(content), "visible\n");
+    assert.equal(runPost(content, ""), "visible\n");
   });
 });
 
@@ -213,9 +223,13 @@ describe("tfx-route-post.mjs — mcp_transport 이슈 추적(관측성)", () => 
     };
     try {
       assert.equal(run(echo, "0").status, 0);
+      const readLog = "reading src/network.ts, heap.ts and deprecated.ts\n";
+      run(readLog, "0");
       assert.deepEqual(patterns(), []);
+      run(readLog, "1");
+      assert.deepEqual(patterns(), ["unknown_error"]);
       run(`${echo}ERROR: unexpected status 429 Too Many Requests\n`, "1");
-      assert.deepEqual(patterns(), ["rate_limit"]);
+      assert.deepEqual(patterns(), ["unknown_error", "rate_limit"]);
     } finally {
       rmSync(home, { recursive: true, force: true });
       rmSync(logdir, { recursive: true, force: true });

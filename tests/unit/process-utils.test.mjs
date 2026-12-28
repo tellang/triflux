@@ -7,7 +7,6 @@ import {
   findFsmonitorDaemons,
   isPidAlive,
   isProcessAlive,
-  killProcessTree,
 } from "../../hub/lib/process-utils.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -50,17 +49,10 @@ function psJson(records) {
   return JSON.stringify(records);
 }
 
-function mockSpawnSync({ processRecords = [], failTaskkill = false } = {}) {
+function mockSpawnSync({ processRecords = [] } = {}) {
   const calls = [];
   const fn = (command, args = []) => {
     calls.push({ command, args });
-    if (command === "taskkill") {
-      return {
-        status: failTaskkill ? 1 : 0,
-        stdout: "",
-        stderr: failTaskkill ? "not found" : "",
-      };
-    }
     if (command === "powershell") {
       const psCommand = args.at(-1) || "";
       if (psCommand.includes("|;")) {
@@ -165,65 +157,7 @@ describe("cleanupStaleFsmonitorDaemons", () => {
   });
 });
 
-describe("process tree cleanup helpers", () => {
-  it("killProcessTree returns ok=true on success", () => {
-    const spawnSyncFn = mockSpawnSync();
-    const result = killProcessTree(1234, {
-      isWindows: true,
-      spawnSyncFn,
-      protectedPids: new Set(),
-    });
-
-    assert.equal(result.ok, true);
-    assert.equal(result.killed, 1);
-    assert.deepEqual(result.errors, []);
-    assert.equal(spawnSyncFn.calls[0].command, "taskkill");
-    assert.deepEqual(spawnSyncFn.calls[0].args, ["/T", "/F", "/PID", "1234"]);
-  });
-
-  it("killProcessTree falls back to Get-CimInstance when parent dead", () => {
-    const spawnSyncFn = mockSpawnSync({
-      failTaskkill: true,
-      processRecords: [
-        {
-          ProcessId: 200,
-          ParentProcessId: 1,
-          Name: "node.exe",
-          CommandLine: "node parent.js",
-        },
-        {
-          ProcessId: 201,
-          ParentProcessId: 200,
-          Name: "node.exe",
-          CommandLine: "node child.js",
-        },
-        {
-          ProcessId: 202,
-          ParentProcessId: 201,
-          Name: "bash.exe",
-          CommandLine: "bash worker.sh",
-        },
-      ],
-    });
-    const killed = [];
-
-    const result = killProcessTree(200, {
-      isWindows: true,
-      spawnSyncFn,
-      killFn: (pid, signal) => killed.push([pid, signal]),
-      isPidAliveFn: (pid) => pid !== 200,
-      protectedPids: new Set(),
-    });
-
-    assert.equal(result.ok, true);
-    assert.equal(result.killed, 2);
-    assert.deepEqual(killed, [
-      [202, "SIGKILL"],
-      [201, "SIGKILL"],
-    ]);
-    assert.equal(spawnSyncFn.calls[1].command, "powershell");
-  });
-
+describe("orphan process cleanup", () => {
   it("legacy cleanupOrphanNodeProcesses uses ancestor-chain orphan scope", () => {
     const killed = [];
     const result = cleanupOrphanNodeProcesses({

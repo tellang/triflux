@@ -301,12 +301,7 @@ console.log(JSON.stringify({ choice, value: false, confidence: 0.95 }));
 
   it("Jev 조회와 headless argv가 일치하고 원 task를 한 번만 판정한다", () => {
     const env = jevEnv();
-    const contextFile = join(fixture.root, "context.txt");
-    writeFileSync(contextFile, "조립 문맥은 모델 판정에 섞이지 않아야 함");
-    const outcome = runCodexHeadless(fixture, env, {
-      contextFile,
-      mcp: "none",
-    });
+    const outcome = runCodexHeadless(fixture, env, { mcp: "none" });
     assert.equal(outcome.result.status, 0, outcome.stderr);
     assert.match(readIfPresent(fixture.codexLog), /--profile luna/);
     assert.match(
@@ -335,11 +330,7 @@ console.log(JSON.stringify({ choice, value: false, confidence: 0.95 }));
         ),
       ),
     );
-    assert.ok(
-      !complexity[0].some(
-        (arg) => arg.includes("prior_context") || arg.includes("HANDOFF"),
-      ),
-    );
+    assert.ok(!complexity[0].some((arg) => arg.includes("HANDOFF")));
     const query = spawnSync(
       process.execPath,
       [

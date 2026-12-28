@@ -20,41 +20,6 @@ export function createWorkerError(message, details = {}) {
   return error;
 }
 
-function sleep(delayMs) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, Math.max(0, delayMs));
-  });
-}
-
-export async function withRetry(fn, opts = {}) {
-  const {
-    maxAttempts = 3,
-    baseDelayMs = 1000,
-    maxDelayMs = 15000,
-    shouldRetry = () => true,
-  } = opts;
-
-  let lastError;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      if (attempt >= maxAttempts || !shouldRetry(error, attempt)) {
-        throw error;
-      }
-
-      const delay =
-        Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs) *
-        (0.5 + Math.random() * 0.5);
-      await sleep(delay);
-    }
-  }
-
-  throw lastError;
-}
-
 export function appendTextFragments(value, parts) {
   if (value == null) return;
 

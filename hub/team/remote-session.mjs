@@ -9,17 +9,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import {
-  basename,
-  isAbsolute,
-  join,
-  posix as posixPath,
-  win32 as win32Path,
-} from "node:path";
+import { isAbsolute, join } from "node:path";
 import { execSshWithRetry } from "../lib/ssh-retry.mjs";
 
 const REMOTE_ENV_TTL_MS = 86_400_000; // 24h
-const REMOTE_STAGE_ROOT = "tfx-remote";
 const SAFE_HOST_RE = /^[a-zA-Z0-9._-]+$/;
 
 let sshControlDir = null;
@@ -75,11 +68,6 @@ export function escapePwshSingleQuoted(value) {
   return String(value).replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&");
 }
 
-// 큰따옴표 안에서는 $ 가 확장되고 “ ” „ 도 따옴표로 읽힌다. 모두 백틱으로 막는다.
-export function escapePwshDoubleQuoted(value) {
-  return String(value).replace(/[`$"\u201C\u201D\u201E]/g, "`$&");
-}
-
 // ssh 는 원격 명령 인자를 공백으로 이어 원격 셸에 다시 넘긴다. 스크립트는 인용한 문자열 하나로 만든다.
 export function posixRemoteCommand(script) {
   return `sh -lc ${shellQuote(script)}`;
@@ -89,10 +77,6 @@ export function posixRemoteCommand(script) {
 export function pwshRemoteCommand(script) {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   return `pwsh -NoProfile -EncodedCommand ${encoded}`;
-}
-
-function normalizeCommandPath(value) {
-  return String(value).replace(/\\/g, "/");
 }
 
 export function validateHost(host) {
@@ -225,8 +209,6 @@ export function normalizePosixProbeEnv(parsed, localVersions = null) {
       !parsed.claude || parsed.claude === "notfound" ? null : parsed.claude,
     codexPath:
       !parsed.codex || parsed.codex === "notfound" ? null : parsed.codex,
-    geminiPath:
-      !parsed.gemini || parsed.gemini === "notfound" ? null : parsed.gemini,
     tmuxPath: !parsed.tmux || parsed.tmux === "notfound" ? null : parsed.tmux,
     node: parsed.node || parsed.nodeVersion || null,
     cores: parsed.cores ? Number(parsed.cores) : null,
@@ -279,7 +261,6 @@ function probeRemoteEnvViaPosix(host, execSsh, localVersions) {
     "echo home=$HOME",
     "command -v claude >/dev/null 2>&1 && echo claude=$(command -v claude) || echo claude=notfound",
     "command -v codex >/dev/null 2>&1 && echo codex=$(command -v codex) || echo codex=notfound",
-    "command -v gemini >/dev/null 2>&1 && echo gemini=$(command -v gemini) || echo gemini=notfound",
     "echo os=$(uname -s | tr A-Z a-z)",
     // darwin: sysctl, linux: nproc + /proc/meminfo
     "if [ $(uname -s) = Darwin ]; then echo cores=$(sysctl -n hw.ncpu); echo ram_gb=$(($(sysctl -n hw.memsize) / 1073741824)); else echo cores=$(nproc 2>/dev/null || echo 0); echo ram_gb=$(($(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}') / 1048576)); fi",
@@ -405,97 +386,4 @@ export function probeRemoteEnv(host, opts = {}) {
   }
 
   throw new Error(`remote probe failed for ${host}`);
-}
-
-function isWindowsAbsolutePath(value) {
-  return /^[a-zA-Z]:[\\/]/u.test(value) || value.startsWith("\\\\");
-}
-
-export function resolveRemoteDir(dir, env) {
-  const requestedDir = dir || env.home;
-
-  if (env.os === "win32") {
-    const winDir = requestedDir.replace(/\//g, "\\");
-    if (winDir === "~") return env.home;
-    if (/^~[\\/]/u.test(winDir))
-      return win32Path.join(env.home, winDir.slice(2));
-    if (isWindowsAbsolutePath(winDir)) return winDir;
-    return win32Path.join(env.home, winDir);
-  }
-
-  if (requestedDir === "~") return env.home;
-  if (requestedDir.startsWith("~/"))
-    return posixPath.join(env.home, requestedDir.slice(2));
-  if (requestedDir.startsWith("/")) return requestedDir;
-  return posixPath.join(env.home, requestedDir);
-}
-
-export function resolveRemoteStageDir(env, stageId) {
-  return `${normalizeCommandPath(env.home)}/${REMOTE_STAGE_ROOT}/${stageId}`;
-}
-
-export function ensureRemoteStageDir(host, env, remoteStageDir) {
-  const command =
-    env.os === "win32"
-      ? pwshRemoteCommand(
-          `New-Item -ItemType Directory -Path '${escapePwshSingleQuoted(remoteStageDir)}' -Force | Out-Null`,
-        )
-      : posixRemoteCommand(`mkdir -p ${shellQuote(remoteStageDir)}`);
-  execFileSync("ssh", [...buildSshOptions(), host, command], {
-    timeout: 10000,
-    stdio: "pipe",
-  });
-}
-
-export function uploadFileToRemote(host, localPath, remotePath) {
-  execFileSync(
-    "scp",
-    [...buildSshOptions(), localPath, `${host}:${remotePath}`],
-    {
-      timeout: 15000,
-      stdio: "pipe",
-    },
-  );
-}
-
-export function stageRemotePromptFiles(host, env, transferCandidates, stageId) {
-  if (!transferCandidates || transferCandidates.length === 0) {
-    return { remoteStageDir: null, stagedFiles: [] };
-  }
-
-  const remoteStageDir = resolveRemoteStageDir(env, stageId);
-  ensureRemoteStageDir(host, env, remoteStageDir);
-
-  const basenameCounts = new Map();
-  const stagedFiles = transferCandidates.map((candidate) => {
-    const fileName = basename(candidate.localPath);
-    const count = (basenameCounts.get(fileName) || 0) + 1;
-    basenameCounts.set(fileName, count);
-    const stagedName = count === 1 ? fileName : `${count}-${fileName}`;
-    const remotePath = `${remoteStageDir}/${stagedName}`;
-    uploadFileToRemote(host, candidate.localPath, remotePath);
-    return { ...candidate, remotePath };
-  });
-
-  return { remoteStageDir, stagedFiles };
-}
-
-export function remoteGit(host, env, gitArgs, cwd) {
-  const command =
-    env.os === "win32"
-      ? pwshRemoteCommand(
-          [
-            `Set-Location '${escapePwshSingleQuoted(cwd)}';`,
-            "git",
-            ...gitArgs.map((arg) => `'${escapePwshSingleQuoted(arg)}'`),
-          ].join(" "),
-        )
-      : posixRemoteCommand(
-          `cd ${shellQuote(cwd)} && ${["git", ...gitArgs].map(shellQuote).join(" ")}`,
-        );
-  return execFileSync("ssh", [...buildSshOptions(), host, command], {
-    encoding: "utf8",
-    timeout: 30_000,
-    stdio: ["pipe", "pipe", "pipe"],
-  }).trim();
 }

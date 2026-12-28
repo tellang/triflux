@@ -27,8 +27,8 @@ describe("lane2-d routing contract: Codex agent policy SSOT", () => {
     const route = resolveAgentRoute("architect", { architect: "codex" });
     assert.equal(route[1], "astra_xhigh");
     assert.equal(route[8], 600);
-    assert.equal(route.at(-2), "xhigh");
-    assert.equal(route.at(-1), "astra");
+    assert.equal(route[12], "xhigh");
+    assert.equal(route[13], "astra");
   });
 
   it("headless roles ignore ordinary global profiles but retain max/ultra lanes", () => {

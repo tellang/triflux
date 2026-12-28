@@ -93,78 +93,16 @@ function canonicalOs(rawOs) {
   return "linux";
 }
 
-function normalizeCapabilitiesArray(rawArray, rawMap) {
-  const fromArray = Array.isArray(rawArray)
-    ? rawArray.map((item) => String(item).trim()).filter(Boolean)
-    : [];
-  const fromMap =
-    rawMap && typeof rawMap === "object"
-      ? Object.entries(rawMap)
-          .filter(([, enabled]) => Boolean(enabled))
-          .map(([name]) => String(name).trim().replace(/_/g, "-"))
-      : [];
-  return [...new Set([...fromArray, ...fromMap])];
-}
-
-function normalizeCapabilitiesMap(rawMap, rawArray) {
-  const normalized = {};
-  if (rawMap && typeof rawMap === "object") {
-    for (const [key, enabled] of Object.entries(rawMap)) {
-      normalized[String(key).trim()] = Boolean(enabled);
-    }
-  }
-  if (Array.isArray(rawArray)) {
-    for (const item of rawArray) {
-      const key = String(item).trim().replace(/-/g, "_");
-      if (key) normalized[key] = true;
-    }
-  }
-  return normalized;
-}
-
-function normalizeLastProbe(rawProbe) {
-  if (!rawProbe || typeof rawProbe !== "object") {
-    return null;
-  }
-  const probe = {};
-  if (typeof rawProbe.ok === "boolean") probe.ok = rawProbe.ok;
-  if (rawProbe.ts) probe.ts = String(rawProbe.ts);
-  if (Number.isFinite(rawProbe.latency_ms))
-    probe.latency_ms = rawProbe.latency_ms;
-  return Object.keys(probe).length > 0 ? probe : null;
-}
-
-function normalizeResources(rawHost) {
-  const rawResources =
-    rawHost.resources && typeof rawHost.resources === "object"
-      ? rawHost.resources
-      : {};
-  const rawSpecs =
-    rawHost.specs && typeof rawHost.specs === "object" ? rawHost.specs : {};
-  return { ...rawResources, ...rawSpecs };
-}
-
 export function normalizeHost(rawHost = {}, name = "") {
   const sshUser = rawHost.ssh_user || rawHost.ssh?.user || rawHost.user || null;
   const sshHost = rawHost.ssh?.host || rawHost.host || null;
-  const resources = normalizeResources(rawHost);
   const tailscale = {
     ip: rawHost.tailscale?.ip || null,
     dns: rawHost.tailscale?.dns || null,
     ssh_mode: rawHost.tailscale?.ssh_mode || null,
   };
-  const capabilities = normalizeCapabilitiesArray(
-    rawHost.capabilities,
-    rawHost.capabilities_v2,
-  );
-  const capabilities_v2 = normalizeCapabilitiesMap(
-    rawHost.capabilities_v2,
-    rawHost.capabilities,
-  );
-
   return {
     name,
-    description: rawHost.description || name,
     aliases: Array.isArray(rawHost.aliases)
       ? [
           ...new Set(
@@ -174,7 +112,6 @@ export function normalizeHost(rawHost = {}, name = "") {
           ),
         ]
       : [],
-    default_dir: rawHost.default_dir || "~",
     os: canonicalOs(rawHost.os),
     ssh_user: sshUser,
     ssh: {
@@ -183,11 +120,6 @@ export function normalizeHost(rawHost = {}, name = "") {
       host: sshHost,
     },
     tailscale,
-    capabilities,
-    capabilities_v2,
-    last_probe: normalizeLastProbe(rawHost.last_probe),
-    resources,
-    specs: { ...resources },
     raw: { ...rawHost },
   };
 }
@@ -211,13 +143,6 @@ export function readHosts(repoRoot) {
       path,
       raw: parsed,
       hosts: normalizedHosts,
-      default_host:
-        parsed.default_host && normalizedHosts[parsed.default_host]
-          ? parsed.default_host
-          : null,
-      triggers: Array.isArray(parsed.triggers)
-        ? parsed.triggers.map((item) => String(item).trim()).filter(Boolean)
-        : [],
     };
   }
 
@@ -225,8 +150,6 @@ export function readHosts(repoRoot) {
     path: null,
     raw: { hosts: {} },
     hosts: {},
-    default_host: null,
-    triggers: [],
   };
 }
 

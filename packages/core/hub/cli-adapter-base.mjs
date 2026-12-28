@@ -2,3 +2,11 @@
 export function escapePwshSingleQuoted(value) {
   return String(value).replace(/['\u2018\u2019\u201A\u201B]/g, "$&$&");
 }
+
+export function powershellSingleQuote(value) {
+  return `'${escapePwshSingleQuoted(value)}'`;
+}
+
+export function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}

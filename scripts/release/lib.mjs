@@ -309,16 +309,12 @@ export function runCommand(
     stdio = "inherit",
     timeoutMs,
     shell,
-    detached,
     maxBuffer,
   } = {},
 ) {
   const opts = { cwd, stdio };
   if (timeoutMs != null) {
     opts.timeout = timeoutMs;
-  }
-  if (detached != null) {
-    opts.detached = detached;
   }
   if (shell !== undefined) {
     opts.shell = shell;

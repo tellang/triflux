@@ -251,78 +251,38 @@ test("A lock not acquired never changes another owner's failure or progress", as
   );
 });
 
-test("Repeated lead auto-refresh aborts promptly and explicit refresh resumes the listing", async (t) => {
+test("리드 시작은 카탈로그를 내려받지 않고 저장된 목록만 읽는다", async (t) => {
   const f = fixture(t);
-  let aborted = 0;
-  let starts = 0;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const result = await launchLead(
-      {
-        cli: "codex",
-        role: "11.3 MCP 카탈로그 테스트",
-        cwd: f.home,
-        task: "문서 확인",
-      },
-      {
-        jevOptions: { env: { TFX_JEV: "0" } },
-        recommendationOptions: {
-          ...f,
-          jevOptions: {
-            env: f.env,
-            batchClient: async () => ({
-              selection: { choice: "none", confidence: 1 },
-            }),
-          },
-          fetchImpl: async (url, { signal }) => {
-            if (!new URL(url).searchParams.has("cursor")) {
-              assert.equal(attempt, 0, "resume must use the saved cursor");
-              return response([server()], "resume");
-            }
-            await new Promise((resolve, reject) => {
-              const timer = setTimeout(() => {
-                signal.removeEventListener("abort", onAbort);
-                reject(new Error("auto-refresh exceeded test budget"));
-              }, 2000);
-              function onAbort() {
-                clearTimeout(timer);
-                aborted++;
-                reject(signal.reason);
-              }
-              signal.addEventListener("abort", onAbort, { once: true });
-            });
-          },
-        },
-        run: async (_node, [, action]) => {
-          if (action === "start") starts++;
-          return {
-            stdout: JSON.stringify(
-              action === "start" ? { ready: true } : { ok: true },
-            ),
-          };
-        },
-      },
-    );
-    assert.equal(result.ok, true);
-    assert.ok(
-      result.mcpRecommendation.diagnostics.includes("catalog_refresh_failed"),
-    );
-    assert.equal(
-      aborted,
-      attempt + 1,
-      "lead refresh must abort before the 2s watchdog",
-    );
-  }
-  assert.equal(starts, 2);
-  const completed = await refreshMcpCatalog({
-    ...f,
-    fetchImpl: async (url, { signal }) => {
-      assert.equal(new URL(url).searchParams.get("cursor"), "resume");
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      signal.throwIfAborted();
-      return response([server("io.example/last")]);
+  let fetches = 0;
+  const result = await launchLead(
+    {
+      cli: "codex",
+      role: "11.3 MCP 카탈로그 테스트",
+      cwd: f.home,
+      task: "문서 확인",
     },
-  });
-  assert.equal(completed.status, "fresh");
-  assert.equal(official(completed).length, 2);
-  assert.equal(fs.existsSync(`${completed.cacheFile}.failure`), false);
+    {
+      jevOptions: { env: { TFX_JEV: "0" } },
+      recommendationOptions: {
+        ...f,
+        jevOptions: {
+          env: f.env,
+          batchClient: async () => ({
+            selection: { choice: "none", confidence: 1 },
+          }),
+        },
+        fetchImpl: async () => {
+          fetches++;
+          return response([server()]);
+        },
+      },
+      run: async (_node, [, action]) => ({
+        stdout: JSON.stringify(
+          action === "start" ? { ready: true } : { ok: true },
+        ),
+      }),
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(fetches, 0);
 });

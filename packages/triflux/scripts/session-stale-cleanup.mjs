@@ -3,7 +3,6 @@
 import { execFileSync, execSync } from "node:child_process";
 import {
   appendFileSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -18,8 +17,6 @@ import {
   isProcessAlive,
 } from "../hub/lib/process-utils.mjs";
 
-const MULTI_STATE_FILE = join(tmpdir(), "tfx-multi-state.json");
-const EXPIRE_MS = 30 * 60 * 1000; // 30분
 const PID_FILE_RE = /^tfx-route-(\d+)-pids$/;
 const PROTECTED_ANCESTOR_NAMES = new Set([
   "claude.exe",
@@ -224,36 +221,6 @@ function treeKill(pid, proc) {
   } catch {}
 }
 
-function cleanupMultiState() {
-  if (!existsSync(MULTI_STATE_FILE)) return;
-
-  let state;
-  try {
-    state = JSON.parse(readFileSync(MULTI_STATE_FILE, "utf8"));
-  } catch {
-    try {
-      unlinkSync(MULTI_STATE_FILE);
-    } catch {}
-    return;
-  }
-
-  if (state.ownerPid && isProcessAlive(state.ownerPid)) return;
-
-  if (!state.ownerPid && state.activatedAt) {
-    if (Date.now() - state.activatedAt < EXPIRE_MS) return;
-  }
-
-  if (state.active) {
-    console.error(
-      `[session-stale-cleanup] stale tfx-multi state 정리 (pid=${state.ownerPid || "unknown"}, dispatched=${state.dispatched}, calls=${state.nativeWorkCalls || 0})`,
-    );
-  }
-
-  try {
-    unlinkSync(MULTI_STATE_FILE);
-  } catch {}
-}
-
 // tfx-route.sh 는 uid 0700 루트에 추적 파일을 쓴다. tmpdir() 는 예전 버전이 남긴 파일용이다.
 function pidFileDirs() {
   const dirs = [tmpdir()];
@@ -409,7 +376,6 @@ export function monitorFsmonitorDaemons({
 }
 
 export function main() {
-  cleanupMultiState();
   cleanupOrphanPidFiles();
   monitorFsmonitorDaemons();
 }

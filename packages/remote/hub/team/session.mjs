@@ -20,10 +20,6 @@ export function hasWindowsTerminal() {
   return !!getEnvironment().terminal.hasWt;
 }
 
-export function hasWindowsTerminalSession() {
-  return process.platform === "win32" && !!process.env.WT_SESSION;
-}
-
 function hasTmux() {
   try {
     execFileSync("tmux", ["-V"], {
@@ -248,17 +244,13 @@ export function configureTeammateKeybindings(sessionName, opts = {}) {
     return;
   }
 
-  const { inProcess = false, taskListCommand = "" } = opts;
+  const { taskListCommand = "" } = opts;
   const cond = `#{==:#{session_name},${sessionName}}`;
 
   // Shift+Up이 터미널/호스트 조합에 따라 전달되지 않는 경우가 있어
   // 좌/우/Shift+Tab 대체 키를 함께 바인딩한다.
-  const bindNext = inProcess
-    ? "select-pane -t :.+ \\; resize-pane -Z"
-    : "select-pane -t :.+";
-  const bindPrev = inProcess
-    ? "select-pane -t :.- \\; resize-pane -Z"
-    : "select-pane -t :.-";
+  const bindNext = "select-pane -t :.+";
+  const bindPrev = "select-pane -t :.-";
   const bindIf = (key, onMatch, otherwise) =>
     tmux([
       "bind-key",

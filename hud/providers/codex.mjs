@@ -88,13 +88,13 @@ export function expireStaleCodexBuckets(
     if (bucket.primary?.resets_at && bucket.primary.resets_at <= nowSec) {
       updated = {
         ...updated,
-        primary: { ...updated.primary, used_percent: 0, expired: true },
+        primary: { ...updated.primary, used_percent: 0 },
       };
     }
     if (bucket.secondary?.resets_at && bucket.secondary.resets_at <= nowSec) {
       updated = {
         ...updated,
-        secondary: { ...updated.secondary, used_percent: 0, expired: true },
+        secondary: { ...updated.secondary, used_percent: 0 },
       };
     }
     result[key] = updated;
@@ -227,8 +227,6 @@ function selectCodexSnapshot(snapshots, nowSec) {
   const selected = {
     ...primarySnapshot,
     secondary: secondarySnapshot?.secondary || null,
-    secondaryTimestamp:
-      secondarySnapshot?.timestamp || primarySnapshot.timestamp,
   };
   if (
     primarySelection.activeGroupCount >= 2 ||
@@ -448,7 +446,7 @@ export function getCodexRateLimits({
   maxLinesPerFile = 800,
   extraSnapshots = [],
 } = {}) {
-  let syntheticBucket = null; // 최근 token_count에서 합성 (행 활성화 + 토큰 데이터용)
+  let syntheticBucket = null; // 최근 token_count에서 합성 (행 활성화용)
   // 프로브도 세션 로그와 같은 window_minutes 기준으로 5h/1w 슬롯을 정한다.
   // app-server 는 5h 창이 없으면 주간 창을 primary 로 보낸다(2026-09-23 실측).
   const recentSnapshots = extraSnapshots.map((snapshot) => ({
@@ -505,12 +503,8 @@ export function getCodexRateLimits({
                 const { primary, secondary } = normalizeBuckets(rl);
                 found[rl.limit_id] = {
                   limitId: rl.limit_id,
-                  limitName: rl.limit_name,
                   primary,
                   secondary,
-                  credits: rl.credits,
-                  tokens: evt.payload?.info?.total_token_usage,
-                  contextWindow: evt.payload?.info?.model_context_window,
                   timestamp: evt.timestamp,
                 };
               } else if (
@@ -522,12 +516,8 @@ export function getCodexRateLimits({
                 // 2일 이내 token_count: 합성 버킷 (rate_limits가 null일 때 행 활성화용, stale 방지)
                 syntheticBucket = {
                   limitId: "codex",
-                  limitName: "codex-session",
                   primary: null,
                   secondary: null,
-                  credits: null,
-                  tokens: evt.payload.info.total_token_usage,
-                  contextWindow: evt.payload.info.model_context_window,
                   timestamp: evt.timestamp,
                 };
               }
@@ -549,11 +539,6 @@ export function getCodexRateLimits({
     const snapshots = dayOffset <= 1 ? recentSnapshots : daySnapshots;
     const mergedBuckets = mergeRateLimitSnapshots(snapshots, nowSec);
     if (Object.keys(mergedBuckets).length > 0) {
-      if (syntheticBucket) {
-        const main =
-          mergedBuckets.codex || mergedBuckets[Object.keys(mergedBuckets)[0]];
-        if (main && !main.tokens) main.tokens = syntheticBucket.tokens;
-      }
       return expireStaleCodexBuckets(mergedBuckets, nowSec);
     }
   }
@@ -697,12 +682,11 @@ export function scheduleCodexRateLimitRefresh() {
       windowsHide: true,
     });
     child.unref();
-  } catch (spawnErr) {
+  } catch {
     writeJsonSafe(CODEX_QUOTA_CACHE_PATH, {
       timestamp: Date.now(),
       buckets: null,
       error: true,
-      errorHint: String(spawnErr?.message || spawnErr),
     });
   }
 }

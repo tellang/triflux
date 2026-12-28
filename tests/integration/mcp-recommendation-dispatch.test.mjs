@@ -82,8 +82,9 @@ test("Claude direct backend receives recommendation on stdin with the original t
 });
 
 for (const cli of ["codex", "antigravity", "claude"]) {
-  const modes = ["headless", "headless_prior"];
-  if (cli !== "claude") modes.push("direct", "disabled", "no_recommendation");
+  const modes = ["headless"];
+  if (cli === "claude") modes.push("headless_quality");
+  else modes.push("direct", "disabled", "no_recommendation");
   if (cli === "codex") modes.push("headless_quoted");
   for (const mode of modes) {
     test(`${cli} ${mode}: one recommendation reaches worker without changing config or explicit profile`, {
@@ -249,17 +250,10 @@ if (args.includes('stream-json')) {
         mode === "headless_quoted"
           ? `${task}\n' " $HOME $(touch '${join(home, "injected")}') \`touch '${join(home, "injected")}'\`\n\n`
           : task;
-      const contextFile =
-        mode === "headless_prior"
-          ? put(
-              "prior.md",
-              "unrelated previous workspace instructions\n".repeat(500),
-            )
-          : undefined;
       const resultFile = join(home, "result.txt");
       const role =
         cli === "claude"
-          ? mode === "headless_prior"
+          ? mode === "headless_quality"
             ? "quality-reviewer"
             : "code-reviewer"
           : cli === "codex"
@@ -285,7 +279,6 @@ if (args.includes('stream-json')) {
           resultFile,
           {
             role,
-            contextFile,
             cwd: home,
             routeScript: join(ROOT, "scripts", "tfx-route.sh"),
             mcp: "none",
@@ -400,7 +393,6 @@ if (args.includes('stream-json')) {
         assert.ok(content.includes(originalTask));
         assert.match(content, /\[workspace\]/);
         assert.match(content, /--- HANDOFF ---/);
-        if (contextFile) assert.match(content, /<prior_context/);
       }
       assert.equal(existsSync(join(home, "injected")), false);
       assert.equal(readFileSync(config, "utf8"), before);

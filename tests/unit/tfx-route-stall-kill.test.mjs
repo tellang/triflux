@@ -105,8 +105,6 @@ describe("#144/#66 heartbeat stall kill — integration", () => {
       CLI_TYPE: "test",
       TFX_CODEX_ROLLOUT_FILE: "",
       TFX_EXPECTED_DURATION_SEC: "",
-      TFX_PROBE_DIR: path.join(dir, "probe"),
-      TFX_PROBE_STATE_FILE: path.join(dir, "probe.json"),
       NODE_BIN: process.execPath,
       ...overrides,
     };
@@ -186,7 +184,6 @@ describe("#144/#66 heartbeat stall kill — integration", () => {
       "",
       findForks,
       rolloutActivity,
-      extractFunction("read_probe_state"),
       extractFunction("jev_enabled"),
       hb,
       "",

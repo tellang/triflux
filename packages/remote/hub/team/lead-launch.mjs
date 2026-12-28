@@ -420,7 +420,7 @@ export async function launchLead(
   try {
     mcpRecommendation = await recommend(
       { cliType: cli, cwd, task },
-      { refresh: true, timeoutMs: 500, jevOptions, ...recommendationOptions },
+      { jevOptions, ...recommendationOptions },
     );
   } catch {
     mcpRecommendation = {

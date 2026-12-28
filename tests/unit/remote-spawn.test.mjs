@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -149,6 +156,39 @@ describe("remote-spawn CLI fail-fast", () => {
 
       assert.equal(result.status, 1);
       assert.match(result.stderr, /transfer file not found:/u);
+    });
+  });
+
+  it("이름이 비슷한 옆 디렉터리와 밖을 가리키는 심볼릭 링크를 전송하지 않는다", () => {
+    withTempDir((dir) => {
+      const project = join(dir, "proj");
+      const sibling = join(dir, "proj2");
+      mkdirSync(project);
+      mkdirSync(sibling);
+      const secret = join(sibling, "secret.md");
+      const link = join(project, "link.md");
+      writeFileSync(secret, "secret", "utf8");
+      symlinkSync(secret, link);
+      symlinkSync(sibling, join(project, "linked-dir"));
+
+      for (const path of [
+        secret,
+        link,
+        join(project, "linked-dir", "secret.md"),
+      ]) {
+        const result = spawnSync(
+          process.execPath,
+          [REMOTE_SPAWN, "--host", "example-host", "--transfer", path, "hello"],
+          // SSH 를 시도해도 밖으로 나가지 않게 PATH 를 비운다.
+          { cwd: project, encoding: "utf8", env: { ...process.env, PATH: "" } },
+        );
+
+        assert.equal(result.status, 1);
+        assert.match(
+          result.stderr,
+          /transfer file must be within project directory:/u,
+        );
+      }
     });
   });
 

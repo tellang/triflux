@@ -64,7 +64,7 @@ import {
 
 async function main() {
   if (process.argv.includes(CLAUDE_REFRESH_FLAG)) {
-    await fetchClaudeUsage(true);
+    await fetchClaudeUsage();
     return;
   }
   if (process.argv.includes(CODEX_REFRESH_FLAG)) {
@@ -143,7 +143,7 @@ async function main() {
   const codexLoggedOut =
     showCodex && !codexBuckets && !existsSync(getCodexAuthPath());
   if (currentTier === "nano") {
-    const microLine = getMicroLine(contextView, claudeUsage, codexBuckets, {
+    const microLine = getMicroLine(claudeUsage, codexBuckets, {
       showCodex,
       codexLoggedOut,
       showAntigravity: antigravityAllowed,
@@ -160,7 +160,7 @@ async function main() {
   const rows =
     bandState === "claude"
       ? []
-      : getClaudeRows(currentTier, null, claudeUsage, {
+      : getClaudeRows(currentTier, claudeUsage, {
           accountName: getClaudeEmail(),
           promptCache: stdin?.prompt_cache,
         });

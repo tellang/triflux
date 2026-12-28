@@ -1,6 +1,5 @@
 // 설계: 구현 커밋 565a2bad 메시지, 규칙은 .claude/rules/tfx-escalation-chain.md
 
-import { EventEmitter } from "node:events";
 import {
   appendFileSync,
   existsSync,
@@ -85,7 +84,6 @@ export function createRetryStateMachine(options = {}) {
   const stateFile = options.stateFile || null;
   const sessionId = options.sessionId || null;
 
-  const emitter = new EventEmitter();
   const state = {
     current: STATES.PLANNING,
     iterations: 0,
@@ -113,7 +111,6 @@ export function createRetryStateMachine(options = {}) {
     };
     state.history.push(entry);
     if (stateFile) persistTransition(stateFile, entry);
-    emitter.emit("transition", entry);
     return entry;
   }
 
@@ -223,26 +220,6 @@ export function createRetryStateMachine(options = {}) {
     });
   }
 
-  function getCurrent() {
-    return {
-      current: state.current,
-      iterations: state.iterations,
-      maxIterations: state.maxIterations,
-      stuckCounter: state.stuckCounter,
-      lastFailureReason: state.lastFailureReason,
-      cliIndex: state.cliIndex,
-      cliChain: state.cliChain.slice(),
-      mode: state.mode,
-      sessionId: state.sessionId,
-      history: state.history.slice(),
-    };
-  }
-
-  function on(event, listener) {
-    emitter.on(event, listener);
-    return () => emitter.off(event, listener);
-  }
-
   function serialize() {
     return {
       version: 1,
@@ -283,15 +260,10 @@ export function createRetryStateMachine(options = {}) {
   }
 
   return {
-    STATES,
-    MODES,
-    getCurrent,
     startIteration,
     reportVerifySuccess,
     reportVerifyFail,
     reportVerifyFailAsync,
-    escalate,
-    on,
     serialize,
     applySnapshot,
   };
@@ -479,17 +451,8 @@ function persistTransition(stateFile, entry) {
   appendFileSync(stateFile, `${JSON.stringify(entry)}\n`, "utf8");
 }
 
-export function resumeFromStateFile(stateFile) {
-  if (!existsSync(stateFile)) return null;
-  const raw = readFileSync(stateFile, "utf8").trim();
-  if (!raw) return null;
-  const lines = raw.split("\n").filter(Boolean);
-  if (lines.length === 0) return null;
-  return JSON.parse(lines[lines.length - 1]);
-}
-
 // Full-snapshot 기반 stateFile I/O. bridge retry-run 에서 multi-process state 복원용.
-// transition event log (resumeFromStateFile) 와 별도 파일로 관리하는 것을 권장.
+// transition event log 와 별도 파일로 관리하는 것을 권장.
 export function loadSnapshot(snapshotFile) {
   if (!existsSync(snapshotFile)) return null;
   const raw = readFileSync(snapshotFile, "utf8").trim();

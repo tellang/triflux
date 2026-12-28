@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { isJevEnabled, judgeMcpSelection } from "@triflux/core/hub/lib/jev-addon.mjs";
-import { CORE_SERVERS, readManifest } from "./mcp-manifest.mjs";
+import { readManifest } from "./mcp-manifest.mjs";
 import {
   DOMAIN_TAG_KEYWORDS,
   MCP_SERVER_TOOL_CATALOG,
@@ -24,7 +24,6 @@ const SEARCH_INTENT_PATTERNS = Object.freeze([
 
 const PROFILE_DEFINITIONS = Object.freeze({
   default: Object.freeze({
-    description: "보수적 기본 프로필. 문서 조회 + 최소 검색만 허용",
     allowedServers: Object.freeze(["context7", "brave-search"]),
     alwaysOnServers: Object.freeze(["context7"]),
     maxSearchServers: 1,
@@ -33,9 +32,8 @@ const PROFILE_DEFINITIONS = Object.freeze({
       "brave-search": Object.freeze(["brave_web_search", "brave_news_search"]),
     }),
   }),
+  // 검색과 브라우징 MCP는 Codex stall을 일으켜 문서 조회만 허용한다.
   executor: Object.freeze({
-    description:
-      "구현 워커용. 문서 조회 전용 MCP만 허용 (검색/브라우징은 Codex stall 유발)",
     allowedServers: Object.freeze(["context7"]),
     alwaysOnServers: Object.freeze(["context7"]),
     maxSearchServers: 0,
@@ -44,7 +42,6 @@ const PROFILE_DEFINITIONS = Object.freeze({
     }),
   }),
   designer: Object.freeze({
-    description: "디자인/UI 워커용. 브라우저 관찰 + 문서 조회 중심 MCP 허용",
     allowedServers: Object.freeze([
       "context7",
       "playwright",
@@ -67,7 +64,6 @@ const PROFILE_DEFINITIONS = Object.freeze({
     }),
   }),
   analyze: Object.freeze({
-    description: "분석/설계 워커용. 추론 + 검색 MCP 허용",
     allowedServers: Object.freeze([
       "context7",
       "brave-search",
@@ -84,7 +80,6 @@ const PROFILE_DEFINITIONS = Object.freeze({
     }),
   }),
   explore: Object.freeze({
-    description: "탐색/리서치 워커용. 읽기/검색 중심 MCP만 허용",
     allowedServers: Object.freeze(["context7", "brave-search", "exa"]),
     alwaysOnServers: Object.freeze(["context7"]),
     maxSearchServers: 2,
@@ -95,7 +90,6 @@ const PROFILE_DEFINITIONS = Object.freeze({
     }),
   }),
   reviewer: Object.freeze({
-    description: "리뷰 워커용. 문서 조회 + 분석 전용 MCP만 허용",
     allowedServers: Object.freeze([
       "context7",
       "brave-search",
@@ -110,7 +104,6 @@ const PROFILE_DEFINITIONS = Object.freeze({
     }),
   }),
   writer: Object.freeze({
-    description: "문서/작성 워커용. 공식 문서와 최소 검색 MCP만 허용",
     allowedServers: Object.freeze(["context7", "brave-search", "exa"]),
     alwaysOnServers: Object.freeze(["context7"]),
     maxSearchServers: 2,
@@ -121,7 +114,6 @@ const PROFILE_DEFINITIONS = Object.freeze({
     }),
   }),
   none: Object.freeze({
-    description: "모든 선택적 MCP 서버 비활성화",
     allowedServers: Object.freeze([]),
     alwaysOnServers: Object.freeze([]),
     maxSearchServers: 0,
@@ -136,12 +128,6 @@ const LEGACY_PROFILE_ALIASES = Object.freeze({
   docs: "writer",
   minimal: "default",
 });
-
-export const SUPPORTED_MCP_PROFILES = Object.freeze([
-  "auto",
-  ...Object.keys(PROFILE_DEFINITIONS),
-  ...Object.keys(LEGACY_PROFILE_ALIASES),
-]);
 
 function normalizeTaskText(taskText = "") {
   if (typeof taskText !== "string") return "";
@@ -539,7 +525,7 @@ function getProfileDefinition(resolvedProfile) {
 function applyManifestFilter(servers) {
   const manifest = readManifest();
   if (!manifest) return servers;
-  const enabled = new Set([...(manifest.enabled || []), ...CORE_SERVERS]);
+  const enabled = new Set(manifest.enabled || []);
   return servers.filter((s) => enabled.has(s));
 }
 
@@ -670,9 +656,9 @@ export function getCodexMcpConfig(options = {}) {
   const config = { mcp_servers: {} };
   const allowedToolsByServer =
     getProfileDefinition(resolvedProfile).allowedToolsByServer;
+  const definitions = codexDefinitionsFromConfig(options.codexConfig);
   for (const server of targetServers) {
-    const original =
-      codexDefinitionsFromConfig(options.codexConfig)[server] || {};
+    const original = definitions[server] || {};
     if (!allowedServers.has(server) || original.enabled === false) {
       // 비허용 서버는 명시적으로 비활성화하여 MCP 시작 자체를 방지.
       config.mcp_servers[server] = { enabled: false };
@@ -719,13 +705,6 @@ function flattenConfig(prefix, value, output) {
   output.push(`${prefix}=${toTomlLiteral(value)}`);
 }
 
-export function getCodexConfigOverrides(options = {}) {
-  const config = getCodexMcpConfig(options);
-  const overrides = [];
-  flattenConfig("", config, overrides);
-  return overrides;
-}
-
 export function buildMcpPolicy(options = {}) {
   const inventory =
     options.inventory !== undefined
@@ -768,6 +747,9 @@ export function buildMcpPolicy(options = {}) {
     availableServers: registeredServers,
     allowedServers,
   };
+  const codexConfig = getCodexMcpConfig(codexOptions);
+  const codexConfigOverrides = [];
+  flattenConfig("", codexConfig, codexConfigOverrides);
 
   return {
     requestedProfile:
@@ -777,8 +759,8 @@ export function buildMcpPolicy(options = {}) {
     resolvedProfile,
     allowedServers,
     hint,
-    codexConfig: getCodexMcpConfig(codexOptions),
-    codexConfigOverrides: getCodexConfigOverrides(codexOptions),
+    codexConfig,
+    codexConfigOverrides,
   };
 }
 
@@ -845,17 +827,8 @@ export async function buildMcpPolicyWithJev(options = {}, jevOptions = {}) {
   });
   return {
     ...resolved,
-    enabledServers: resolved.allowedServers,
     requestedProfile: options.requestedProfile || "auto",
   };
-}
-
-function shellEscape(value) {
-  return `'${String(value).replace(/'/g, `'"'"'`)}'`;
-}
-
-function shellArray(name, values) {
-  return `${name}=(${values.map((value) => shellEscape(value)).join(" ")})`;
 }
 
 function toDelimited(policy) {
@@ -866,23 +839,7 @@ function toDelimited(policy) {
     policy.hint,
     policy.allowedServers.join(","),
     policy.codexConfigOverrides.flatMap((o) => ["-c", o]).join("\x1f"),
-    JSON.stringify(policy.codexConfig),
   ].join(RS);
-}
-
-function toShellExports(policy) {
-  const lines = [
-    `MCP_PROFILE_REQUESTED=${shellEscape(policy.requestedProfile)}`,
-    `MCP_RESOLVED_PROFILE=${shellEscape(policy.resolvedProfile)}`,
-    `MCP_HINT=${shellEscape(policy.hint)}`,
-    shellArray("ALLOWED_MCP_SERVERS", policy.allowedServers),
-    shellArray(
-      "CODEX_CONFIG_FLAGS",
-      policy.codexConfigOverrides.flatMap((override) => ["-c", override]),
-    ),
-    `CODEX_CONFIG_JSON=${shellEscape(JSON.stringify(policy.codexConfig))}`,
-  ];
-  return lines.join("\n");
 }
 
 function parseCliArgs(argv) {
@@ -972,10 +929,6 @@ async function runCli(argv = process.argv.slice(2)) {
       `[mcp-filter] ${error instanceof Error ? error.message : String(error)}`,
     );
     process.exitCode = 65;
-    return;
-  }
-  if (args.command === "shell") {
-    process.stdout.write(`${toShellExports(policy)}\n`);
     return;
   }
   if (args.command === "delimited") {

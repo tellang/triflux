@@ -195,7 +195,7 @@ test("Jev host config: 부모 env 변경 없이 HUD와 shell guard가 hostenable
   const route = readFileSync("scripts/tfx-route.sh", "utf8");
   const guard = route.slice(
     route.indexOf("jev_enabled() {"),
-    route.indexOf("\nbridge_json_get()"),
+    route.indexOf("\nteam_complete_task()"),
   );
   assert.ok(guard.startsWith("jev_enabled() {"));
   const guarded = spawnSync(

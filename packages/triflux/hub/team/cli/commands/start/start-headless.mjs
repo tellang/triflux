@@ -219,43 +219,6 @@ export async function startHeadlessTeam({
         }
       }
     }
-
-    const members = [
-      {
-        role: "lead",
-        name: "lead",
-        cli: lead,
-        pane: `${handle.sessionName}:0.0`,
-      },
-      ...results.map((r, i) => ({
-        role: "worker",
-        name: r.paneName,
-        cli: r.cli,
-        pane: r.paneId || "",
-        subtask: assignments[i]?.prompt,
-      })),
-    ];
-
-    return {
-      ...state,
-      sessionName: handle.sessionName,
-      task,
-      lead,
-      agents: assignments.map((a) => a.cli),
-      layout,
-      teammateMode: "headless",
-      members,
-      headlessResults: results,
-      handoffs: results.map((r) => ({
-        paneName: r.paneName,
-        cli: r.cli,
-        ...r.handoff,
-      })),
-      tasks: buildTasks(
-        assignments.map((a) => a.prompt),
-        members.filter((m) => m.role === "worker"),
-      ),
-    };
   } finally {
     try {
       handle?.kill();

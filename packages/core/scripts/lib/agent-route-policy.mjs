@@ -17,7 +17,6 @@ import {
   resolveAgyModelEffort,
   resolveCodexModelEffort,
 } from "./model-effort.mjs";
-import { QUOTA_DEMOTE_OVER_PERCENT } from "./quota-snapshot.mjs";
 import { resolveRoleCandidates } from "./vendor-priority-policy.mjs";
 
 const policy = {
@@ -246,10 +245,8 @@ export function resolveCodexAgentPolicy(agent) {
 /**
  * Resolves a requested Codex profile against the canonical role policy.
  *
- * `retryProfile` intentionally wins over `profileOverride`: retry snapshots
- * represent an already-selected escalation step and must not be replaced by a
- * later process-level `TFX_CODEX_PROFILE`. Ultra is reserved for an eligible
- * top-level role; every nested/sandboxed or ineligible request is max.
+ * Ultra is reserved for an eligible top-level role; every nested/sandboxed or
+ * ineligible request is max.
  */
 export function shiftCodexAgentProfile(agent, tierShift) {
   const { profile } = resolveDirectCodexRoutePolicy(agent);
@@ -263,17 +260,11 @@ export function shiftCodexAgentProfile(agent, tierShift) {
 
 export function resolveCodexAgentProfile(
   agent,
-  {
-    profileOverride = "auto",
-    retryProfile = null,
-    nested = false,
-    allowCustom = false,
-  } = {},
+  { profileOverride = "auto", nested = false, allowCustom = false } = {},
 ) {
   const defaultProfile = resolveCodexAgentPolicy(agent).profile;
-  const retryRequested = String(retryProfile ?? "").trim();
   const requested = normalizeCodexProfileName(
-    retryRequested || String(profileOverride || "auto").trim(),
+    String(profileOverride || "auto").trim(),
   );
   if (!requested || requested === "auto") return defaultProfile;
 
@@ -302,12 +293,7 @@ export function resolveCodexAgentProfile(
  */
 export function resolveNestedCodexAgentProfile(
   agent,
-  {
-    profileOverride = "auto",
-    globalProfile = "auto",
-    retryProfile = null,
-    codexHome,
-  } = {},
+  { profileOverride = "auto", globalProfile = "auto", codexHome } = {},
 ) {
   const explicitProfile = String(profileOverride || "auto").trim();
   const globalOverride = normalizeCodexProfileName(
@@ -323,7 +309,6 @@ export function resolveNestedCodexAgentProfile(
         : "auto";
   const candidate = resolveCodexAgentProfile(agent, {
     profileOverride: effectiveOverride,
-    retryProfile,
     nested: true,
     allowCustom: true,
   });
@@ -366,7 +351,6 @@ const NATIVE_CODEX_AGENTS = new Set([
   "test-engineer",
   "qa-tester",
 ]);
-const CLAUDE_REVIEW_USAGE_THRESHOLD = QUOTA_DEMOTE_OVER_PERCENT;
 
 function resolveDirectCodexRoutePolicy(agent) {
   if (agent === "explore") {
@@ -627,10 +611,7 @@ export async function resolveWorkerModel(
     if (source === "jev")
       selected = {
         family: null,
-        model:
-          agent === "lead" && routing.claudeModel === "fable"
-            ? "opus"
-            : routing.claudeModel,
+        model: routing.claudeModel,
         effort: routing.claudeEffort,
       };
     // 작성 벤더별 리뷰 effort는 자동 추천보다 우선한다.
@@ -658,13 +639,7 @@ export function resolveAgentRoute(
   profileOverride = "auto",
   nested = false,
   agyProfileResolver = resolveAgyProfileForPurpose,
-  {
-    reviewAuthor = "codex",
-    weeklyPercent = 0,
-    includeCandidates = false,
-    env,
-    quotaSnapshot,
-  } = {},
+  { reviewAuthor = "codex", env, quotaSnapshot } = {},
 ) {
   if (!/^[A-Za-z0-9_.-]+$/.test(agent)) {
     throw new Error(`invalid agent: ${agent}`);
@@ -674,58 +649,32 @@ export function resolveAgentRoute(
       `알 수 없는 에이전트 타입: ${agent}; available: ${Object.keys(map).join(", ")}`,
     );
   }
-  let provider = map[agent];
-  if (!["codex", "antigravity", "claude"].includes(provider)) {
-    throw new Error(`invalid provider for ${agent}: ${provider}`);
+  if (!["codex", "antigravity", "claude"].includes(map[agent])) {
+    throw new Error(`invalid provider for ${agent}: ${map[agent]}`);
   }
   const byAuthor = agent === "code-reviewer" || agent === "quality-reviewer";
-  let usageSwitch = false;
-  let candidateResult = null;
-
-  if (includeCandidates) {
-    candidateResult = resolveRoleCandidates({
-      agent,
-      env: env || process.env,
-      quotaSnapshot,
-      reviewAuthor:
-        byAuthor ||
-        (agent === "security-reviewer" &&
-          env != null &&
-          Object.hasOwn(env, "TFX_REVIEW_AUTHOR") &&
-          env.TFX_REVIEW_AUTHOR !== undefined)
-          ? reviewAuthor
-          : undefined,
-      nested,
-    });
-    if (candidateResult.candidates.length > 0) {
-      provider = candidateResult.candidates[0].cli;
-    } else {
-      provider = "";
-    }
-    usageSwitch = candidateResult.usageSwitch;
-  } else if (byAuthor) {
-    if (!["codex", "claude", "antigravity"].includes(reviewAuthor)) {
-      throw new Error(
-        `TFX_REVIEW_AUTHOR 값이 유효하지 않습니다: ${reviewAuthor}`,
-      );
-    }
-    usageSwitch =
-      reviewAuthor === "codex" &&
-      Number.isFinite(weeklyPercent) &&
-      weeklyPercent > CLAUDE_REVIEW_USAGE_THRESHOLD;
-    if (reviewAuthor === "claude") provider = "codex";
-    else if (reviewAuthor === "antigravity") provider = "codex";
-    else if (usageSwitch) provider = "antigravity";
-    else provider = "claude";
-  }
+  const candidateResult = resolveRoleCandidates({
+    agent,
+    env: env || process.env,
+    quotaSnapshot,
+    reviewAuthor:
+      byAuthor ||
+      (agent === "security-reviewer" &&
+        env != null &&
+        Object.hasOwn(env, "TFX_REVIEW_AUTHOR") &&
+        env.TFX_REVIEW_AUTHOR !== undefined)
+        ? reviewAuthor
+        : undefined,
+    nested,
+  });
 
   const policy = resolveDirectCodexRoutePolicy(agent);
   const normalizedOverride = normalizeCodexProfileName(profileOverride);
-  const selectedCandidate = candidateResult?.candidates[0] || null;
+  const selectedCandidate = candidateResult.candidates[0] || null;
   let resolvedOverride =
     (selectedCandidate?.cli === "codex"
       ? selectedCandidate.profile
-      : candidateResult?.candidates.find((c) => c.cli === "codex")?.profile) ||
+      : candidateResult.candidates.find((c) => c.cli === "codex")?.profile) ||
     policy.profile;
   if (normalizedOverride !== "auto") {
     try {
@@ -743,11 +692,11 @@ export function resolveAgentRoute(
   const geminiProfile =
     (selectedCandidate?.cli === "antigravity"
       ? selectedCandidate.profile
-      : candidateResult?.candidates.find((c) => c.cli === "antigravity")
+      : candidateResult.candidates.find((c) => c.cli === "antigravity")
           ?.profile) || agyProfileResolver(agent);
 
-  const baseRoute = [
-    provider,
+  return [
+    selectedCandidate?.cli ?? "",
     policy.profile,
     policy.timeoutSec,
     policy.mcpHint,
@@ -757,22 +706,13 @@ export function resolveAgentRoute(
     geminiProfile,
     EXPECTED_DURATION_BY_AGENT[agent] ?? 30,
     NATIVE_CODEX_AGENTS.has(agent),
-    candidateResult
-      ? candidateResult.reviewAuthor
-      : byAuthor
-        ? reviewAuthor
-        : "",
-    usageSwitch,
+    candidateResult.reviewAuthor,
+    candidateResult.usageSwitch,
     effort,
     family,
+    JSON.stringify(candidateResult.candidates),
+    JSON.stringify(candidateResult.excluded),
   ];
-  if (includeCandidates) {
-    baseRoute.push(
-      JSON.stringify(candidateResult.candidates),
-      JSON.stringify(candidateResult.excluded),
-    );
-  }
-  return baseRoute;
 }
 
 function parseCliArgs(argv) {
@@ -783,7 +723,6 @@ function parseCliArgs(argv) {
   let profileOverride = "auto";
   let agyProfilesModule = "";
   let nested = false;
-  let tierShift = "";
   while (args.length > 0) {
     const flag = args.shift();
     if (flag === "--format") format = args.shift() || "";
@@ -794,7 +733,6 @@ function parseCliArgs(argv) {
     else if (flag === "--agy-profiles-module")
       agyProfilesModule = args.shift() || "";
     else if (flag === "--nested") nested = true;
-    else if (flag === "--tier-shift") tierShift = args.shift() || "";
     else throw new Error(`unknown argument: ${flag}`);
   }
   if (!new Set(["json", "tsv", "route", "candidates"]).has(format)) {
@@ -807,20 +745,12 @@ function parseCliArgs(argv) {
     profileOverride,
     agyProfilesModule,
     nested,
-    tierShift,
   };
 }
 
 async function runCli() {
-  const {
-    format,
-    agent,
-    mapFile,
-    profileOverride,
-    agyProfilesModule,
-    nested,
-    tierShift,
-  } = parseCliArgs(process.argv.slice(2));
+  const { format, agent, mapFile, profileOverride, agyProfilesModule, nested } =
+    parseCliArgs(process.argv.slice(2));
   if (format === "candidates") {
     const result = resolveRoleCandidates({
       agent,
@@ -832,10 +762,6 @@ async function runCli() {
   }
   if (format === "route") {
     if (!mapFile) throw new Error("--map-file is required for route format");
-    const routedProfile =
-      tierShift && normalizeCodexProfileName(profileOverride) === "auto"
-        ? shiftCodexAgentProfile(agent, tierShift)
-        : profileOverride;
     const map = JSON.parse(readFileSync(mapFile, "utf8"));
     let resolver = resolveAgyProfileForPurpose;
     if (agyProfilesModule) {
@@ -853,9 +779,8 @@ async function runCli() {
       }
     }
     process.stdout.write(
-      resolveAgentRoute(agent, map, routedProfile, nested, resolver, {
+      resolveAgentRoute(agent, map, profileOverride, nested, resolver, {
         reviewAuthor: process.env.TFX_REVIEW_AUTHOR ?? "codex",
-        includeCandidates: true,
         env: process.env,
       }).join("\x1e"),
     );

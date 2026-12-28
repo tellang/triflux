@@ -13,7 +13,7 @@ import {
   resolveClaudeHomeDir,
 } from "../../hub/team/claude-daemon-control.mjs";
 
-test("deriveClaudeDaemonPaths returns the superset incl rendezvousDir+ptyDir+hash", () => {
+test("deriveClaudeDaemonPaths derives the daemon dir and control socket from the config hash", () => {
   const configDir = path.join(os.tmpdir(), "claude-paths-superset");
   const hash = crypto
     .createHash("sha256")
@@ -31,18 +31,6 @@ test("deriveClaudeDaemonPaths returns the superset incl rendezvousDir+ptyDir+has
   assert.equal(paths.hash, hash);
   assert.equal(paths.daemonDir, `/tmp/cc-daemon-501/${hash}`);
   assert.equal(paths.controlSock, `/tmp/cc-daemon-501/${hash}/control.sock`);
-  // native-bridge 가 추가로 의존하던 필드들이 이제 canonical owner 에 포함된다.
-  assert.equal(paths.rendezvousDir, `/tmp/cc-daemon-501/${hash}/rv`);
-  assert.equal(paths.ptyDir, `/tmp/cc-daemon-501/${hash}/pty`);
-  assert.equal(
-    paths.rosterPath,
-    path.join(path.resolve(configDir), "daemon", "roster.json"),
-  );
-  assert.equal(
-    paths.sessionsDir,
-    path.join(path.resolve(configDir), "sessions"),
-  );
-  assert.equal(paths.jobsDir, path.join(path.resolve(configDir), "jobs"));
 });
 
 test("resolveClaudeHomeDir prefers HOME on POSIX and falls back to os.homedir()", () => {
