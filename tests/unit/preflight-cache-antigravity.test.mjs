@@ -76,6 +76,50 @@ function makePreflightOptions(
   };
 }
 
+describe("preflight-cache agy login --status", () => {
+  const help =
+    "Usage: agy\n  --print\n  --dangerously-skip-permissions\n\nAvailable subcommands:\n  login           Sign in to your account\n";
+
+  async function preflightAntigravity(login) {
+    const result = await runPreflight({
+      ...makePreflightOptions("/fake/home", help),
+      platformFn: () => "darwin",
+      spawnSyncFn: (command, args) => {
+        assert.equal(command, "/fake/bin/agy");
+        if (args[0] === "--help") return { status: 0, stdout: help };
+        assert.deepEqual(args, ["login", "--status"]);
+        return login;
+      },
+    });
+    assert.equal(
+      result.available_agents.includes("antigravity"),
+      result.antigravity.ok,
+    );
+    return result.antigravity;
+  }
+
+  it("trusts agy instead of reading its credential store", async () => {
+    const antigravity = await preflightAntigravity({ status: 0 });
+    assert.equal(antigravity.ok, true);
+    assert.equal(antigravity.auth_source, "agy");
+  });
+
+  it("is not ready when agy reports it is signed out", async () => {
+    const antigravity = await preflightAntigravity({ status: 1 });
+    assert.equal(antigravity.ok, false);
+    assert.equal(antigravity.reason, "auth_missing");
+  });
+
+  it("does not report a timed out status check as signed out", async () => {
+    const antigravity = await preflightAntigravity({
+      status: 1,
+      error: new Error("ETIMEDOUT"),
+    });
+    assert.equal(antigravity.ok, false);
+    assert.equal(antigravity.reason, "auth_check_failed");
+  });
+});
+
 describe("preflight-cache Antigravity readiness", () => {
   it("marks Antigravity ready only when headless flags and auth file are present", async () => {
     const homeDir = makeHome({
