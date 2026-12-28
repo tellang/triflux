@@ -74,6 +74,7 @@ function fixture(t) {
     TFX_TEAM_NAME: "",
     TFX_JEV: "1",
     TFX_JEV_STATS: "0",
+    TFX_MCP_RECOMMENDATIONS: "1",
     JEV_API_KEY: "",
     TYPESAFE_API_KEY: "",
     TFX_TEST_LOG: join(home, "worker.json"),

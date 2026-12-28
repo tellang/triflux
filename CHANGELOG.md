@@ -2,9 +2,10 @@
 
 All notable changes to triflux will be documented in this file.
 
-## [Unreleased]
+## [11.7.0] - 2026-12-28
 
 ### Changed
+- Jev 기반 MCP 추천을 기본으로 끈다. `TFX_MCP_RECOMMENDATIONS=1`이나 `jev.json`의 `"mcpRecommendations": true`로 켠다.
 - mods: 리드 세션으로 들어오는 4000자 초과 보고는 파일 경로가 없어도 줄인다. 원문을 `~/.local/state/triflux/reports/`에 저장하고 앞 800자와 경로만 남긴다. 저장하지 못하면 자르지 않고 경고한다.
 - `tfx-live list-sessions`와 피어 탐색이 pane마다 `ps`를 다시 실행하지 않고 결과를 나눠 쓴다. 피어 탐색과 ListAgents는 Claude, Codex, agy를 동시에 조회한다.
 - `tfx doctor`가 Claude 플러그인 조회와 셸별 CLI 조회를 동시에 실행한다.

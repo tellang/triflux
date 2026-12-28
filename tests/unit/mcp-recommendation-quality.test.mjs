@@ -21,6 +21,7 @@ async function fixture(t) {
       XDG_CONFIG_HOME: join(home, ".config"),
       XDG_CACHE_HOME: join(home, "cache"),
       TFX_JEV: "0",
+      TFX_MCP_RECOMMENDATIONS: "1",
     },
   };
   await refreshMcpCatalog({
