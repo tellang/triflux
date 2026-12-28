@@ -295,7 +295,7 @@ Windows의 psmux 기본 셸은 PowerShell이다. 탭과 pane은 `tfx-wt` 스킬�
 Jev는 라우팅, 작업 중 개입, 세션 선택 같은 판정을 외부 서비스에 묻는 선택 기능이다.
 
 - 켜는 조건은 `JEV_API_KEY` 또는 `TYPESAFE_API_KEY`, `TFX_JEV_CLI`, `TFX_JEV=1`과 PATH의 `jev`(또는 `jev-cli`, `jevctl`), `enabled: true`인 `jev.json` 중 하나다. `TFX_JEV`가 `0`, `false`, `off`이면 다른 설정과 관계없이 끈다.
-- MCP 추천은 Jev를 켜도 기본으로 꺼져 있다. `TFX_MCP_RECOMMENDATIONS=1`이나 `jev.json`의 `"mcpRecommendations": true`로 켠다. 환경 변수가 있으면 그 값이 우선한다.
+- MCP 추천은 Jev를 켜도 기본으로 꺼져 있다. `TFX_MCP_RECOMMENDATIONS=1`이나 `jev.json`의 `"enabled": true`와 `"mcpRecommendations": true`로 켠다. 환경 변수가 비어 있지 않으면 그 값이 우선한다.
 - `jev.json`은 현재 사용자 소유이고 다른 사용자가 쓸 수 없어야 한다. 키 파일은 절대경로, 현재 사용자 소유, 권한 `0600`이어야 한다. 키는 `KEY=VALUE` 형식만 읽고 셸로 실행하지 않는다.
 - API 키가 있으면 HTTP로, 없으면 Jev CLI 인자로 보낸다. 실패하면 Jev 없이 정해 둔 규칙으로 판정한다.
 - 보내기 전에 sanitizer가 private key, Bearer 토큰, 자격 증명 대입을 가린다. 정규식이라 모든 형태의 시크릿을 제거한다고 보장하지는 않는다.
