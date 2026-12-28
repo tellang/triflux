@@ -2,6 +2,11 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [11.7.1] - 2026-12-28
+
+### Fixed
+- agy에 로그인돼 있어도 `auth_missing`으로 판정해 다른 CLI로 넘기던 문제를 고친다. agy 1.6이 macOS 키체인 계정 이름을 바꿔 토큰을 찾지 못했다. 이제 `agy login --status`로 확인하고, 이 명령이 없는 1.5.28 미만은 기존 방식으로 확인한다.
+
 ## [11.7.0] - 2026-12-28
 
 ### Changed

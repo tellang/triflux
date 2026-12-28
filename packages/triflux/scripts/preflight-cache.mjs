@@ -19,6 +19,7 @@ const ANTIGRAVITY_OAUTH_PATHS = (homeDir) => [
   join(homeDir, ".gemini", "antigravity-cli", "credentials.json"),
   join(homeDir, ".gemini", "oauth_creds.json"),
 ];
+const AGY_LOGIN_STATUS_TIMEOUT_MS = 8000;
 
 function checkRoute({ homeDir = homedir(), existsSyncFn = existsSync } = {}) {
   const routePath = join(homeDir, ".claude", "scripts", "tfx-route.sh");
@@ -236,6 +237,33 @@ function checkAntigravityCredential({
   return file;
 }
 
+// agy는 버전마다 토큰을 두는 키체인 항목과 파일이 달라서 로그인 여부를 agy에 직접 묻는다.
+function checkAntigravityLogin(agyPath, spawnSyncFn) {
+  const login = spawnSyncFn(agyPath, ["login", "--status"], {
+    stdio: "ignore",
+    timeout: AGY_LOGIN_STATUS_TIMEOUT_MS,
+    windowsHide: true,
+  });
+  const auth_source = "agy";
+  if (login.error || (login.status !== 0 && login.status !== 1)) {
+    return {
+      ok: false,
+      status: "unknown",
+      reason: "auth_check_failed",
+      auth_source,
+    };
+  }
+  if (login.status === 0) {
+    return { ok: true, status: "ready", reason: "ready", auth_source };
+  }
+  return {
+    ok: false,
+    status: "not_ready",
+    reason: "auth_missing",
+    auth_source,
+  };
+}
+
 function checkAntigravityReadiness(
   cliResult,
   {
@@ -288,13 +316,16 @@ function checkAntigravityReadiness(
     };
   }
 
-  const credential = checkAntigravityCredential({
-    homeDir,
-    existsSyncFn,
-    readFileSyncFn,
-    spawnSyncFn,
-    platformFn,
-  });
+  // `login --status`는 agy 1.5.28부터 있다. 그 전 버전은 저장된 자격증명을 직접 확인한다.
+  const credential = /^\s*login\s/m.test(helpText)
+    ? checkAntigravityLogin(cliResult.path, spawnSyncFn)
+    : checkAntigravityCredential({
+        homeDir,
+        existsSyncFn,
+        readFileSyncFn,
+        spawnSyncFn,
+        platformFn,
+      });
   if (!credential.ok) {
     return { ...credential, path: credential.path || cliResult.path };
   }
