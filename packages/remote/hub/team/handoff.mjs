@@ -77,17 +77,22 @@ function validateEnum(value, allowed) {
 
 // 문장을 다 이해할 수 없으므로 분명한 0건과 이미 고쳤다는 표현만 뺀다.
 const RESOLVED_OUTCOMES = [
-  /(?<![\d/])\b(?:no|0|zero|without(?: any)?)\s+(?:(?:tests?|checks?|lint|build)\s+)?(?:skip\w*|omit\w*|fail\w*|errors?)\b(?!\s*[:=]?\s*\d)/giu,
-  /\b(?:fail\w*|skip\w*|omit\w*|errors?)\s*[:=]\s*0\b/giu,
-  /(?<![\d/])0\s*(?:건|개)\s*(?:실패|생략|누락|건너뜀|스킵)(?!\s*[:=]?\s*\d)/gu,
+  /(?<![\d/])\b(?:no|0|zero|without(?: any)?)\s+(?:(?:tests?|checks?|lint|build)\s+)?(?:skip\w*|omit\w*|fail\w*|errors?)\b(?!\s*[:=]?\s*[^\s\p{L},.;()[]?\d)/giu,
+  /\b(?:fail\w*|skip\w*|omit\w*|errors?)\s*[:=]\s*0\b(?![.,]\d|\s?[~-]\s?\d|\s+(?:pass|fail|skip)\w*\b(?!\s*[:=]))/giu,
+  /(?<![\d/])0\s*(?:건|개)\s*(?:실패|생략|누락|건너뜀|스킵)(?!\s*[:=]?\s*[^\s\p{L},.;()[]?\d)/gu,
   /(?<!\d\s*(?:건|개)?\s*)(?:실패|생략|누락|건너뜀|스킵)\s*[:=]?\s*0\s*(?:건|개)/gu,
   /(?:실패|생략|누락|건너뛴|스킵)(?:한|된)?\s*(?:테스트|검사|항목)?\s*(?:은|는|이|가|도)?\s*없(?:음|이|다|었|습)/gu,
   /(?<!(?:\bnot|n['’]t|\bnever)\s+(?:\w+\s+)?)\bfixed\s+(?:(?:the|all|both|\d+)\s+)*(?:failing|failed)\s+(?:tests?|checks?|builds?)\b/giu,
   /실패(?:하던|했던|한)\s*(?:테스트|검사|빌드)\s*(?:\d+\s*(?:건|개))?(?:를|을)?\s*(?:고쳤|수정했|해결했)/gu,
   /실패\s*(?:경로|케이스|사례)\s*(?:테스트|검사)(?:를)?\s*추가/gu,
 ];
-const RESULT_TOKENS =
-  /(?<![a-z])(?:pass(?:es|ed|ing)?|fail(?:s|ed|ing|ures?)?|skip(?:s|ped)?)(?![a-z])|통과|실패|생략|스킵|(?<![\d/.])\d{1,9}(?!\d)(?: ?(?:건|개))?/giu;
+const OUTCOME =
+  "(?:(?<![a-z])(?:pass(?:es|ed|ing)?|fail(?:s|ed|ing|ures?)?|skip(?:s|ped)?|errors?|cancell?ed|ignored|todo)(?![a-z])|통과|실패|생략|스킵|오류|에러|취소|무시)";
+// "1,000", "0.5", "0 / 10", "0 of 10"의 일부를 건수로 읽지 않도록 뒤에 결과명이나 문장 부호가 올 때만 센다.
+const RESULT_TOKENS = new RegExp(
+  `${OUTCOME}|(?<![\\d/.~-] ?|\\d,)\\d{1,9}(?!\\d)(?: ?(?:건|개))?(?= ?(?:$|[,;).](?!\\d)|\\||(?:in |[([])\\d[\\d.]* ?(?:ms|s|sec|m|min)(?:$|[)\\],;|.])|${OUTCOME}))`,
+  "giu",
+);
 
 // "통과 12건 실패 0건"과 "12 passed 0 failed"는 이름과 건수의 순서가 달라 쌍을 지은 뒤 0건을 뺀다.
 // 쌍을 정규식 하나로 찾으면 반복되는 입력에서 멈추므로 토큰을 앞에서부터 한 번만 읽는다.
@@ -101,9 +106,9 @@ function dropZeroCounts(text) {
       count: /^\d/u.test(match[0]) ? Number.parseInt(match[0], 10) : null,
     };
     const gap = previous && text.slice(previous.end, token.start);
-    if (!previous || !/^ ?[:=,]? ?$/u.test(gap)) runs.push([[token]]);
+    if (!previous || !/^ ?[:=,;|]? ?$/u.test(gap)) runs.push([[token]]);
     else if (
-      gap.includes(",") ||
+      /[,;|]/u.test(gap) ||
       (previous.count === null) === (token.count === null)
     )
       runs.at(-1).push([token]);
@@ -113,13 +118,34 @@ function dropZeroCounts(text) {
 
   let rest = "";
   let kept = 0;
-  for (const segments of runs) {
+  const unnamed = ([first, ...others]) =>
+    first.count !== null && !others.length;
+  for (const run of runs) {
+    // "suites 0, pass 1"의 0처럼 결과명보다 먼저 나온 숫자는 다른 항목의 것이다.
+    const segments = run.slice(run.findIndex((segment) => !unnamed(segment)));
     // "failed 0 of 10"처럼 요약이 아닌 숫자는 건드리지 않는다.
-    if (segments.flat().length < 3) continue;
+    const tokens = segments.flat();
+    if (tokens.length < 3) continue;
+    // 읽지 못한 숫자가 붙어 있거나 이름 없는 건수가 이어지면 앞뒤 쌍도 믿을 수 없다.
+    const [start, end] = [tokens[0].start, tokens.at(-1).end];
+    if (
+      /\d[^\s,;|]? ?$/u.test(text.slice(Math.max(0, start - 3), start)) ||
+      /^ ?[:=]? ?[^\s\p{L},.;([]?\d/u.test(text.slice(end, end + 5)) ||
+      /^(?: ?(?:\([^()]{0,80}\)|\[[^[\]]{0,80}\]|in \d[\d.]* ?\p{L}+))?(?! ?in \d) ?(?:[,;|] ?)?(?:\p{L}+ ){0,2}\d/u.test(
+        text.slice(end, end + 120),
+      ) ||
+      segments.some(unnamed)
+    )
+      continue;
     for (const segment of segments) {
       const odd = segment.length % 2;
-      // 숫자로 시작해 숫자로 끝나면 어느 이름의 건수인지 알 수 없다.
-      if (odd && segment[0].count !== null) continue;
+      // 숫자로 시작해 숫자로 끝나거나 "이름=건수" 뒤에 이름이 남으면 짝을 정할 수 없다.
+      if (
+        odd &&
+        (segment[0].count !== null ||
+          /[:=]/u.test(text.slice(segment[0].start, segment.at(-1).end)))
+      )
+        continue;
       // 이름으로 시작해 이름으로 끝나면 첫 이름은 건수 없이 쓴 것이다.
       for (let i = odd; i < segment.length; i += 2) {
         const [first, second] = [segment[i], segment[i + 1]];
@@ -133,6 +159,11 @@ function dropZeroCounts(text) {
 }
 const CHECK_NAME =
   /\b(?:\w*tests?|checks?|verification|\w*lint|build|typecheck|ci|jest|mocha|tsc|mypy|ruff|biome|pass(?:es|ed|ing)?|\d+\s+(?:failed|skipped))\b|테스트|검사|검증|빌드|린트|통과|\d\s*(?:건|개)\s*(?:실패|생략|스킵)/iu;
+// "error handling"처럼 검사 결과가 아닌 말과 섞이므로 이 이름들은 1건 이상일 때만 결과로 본다.
+const COUNTED_ERRORS =
+  /(?<!\d|\bfix(?:ed|es)? (?:the )?)[1-9]\d* errors?\b(?! (?:handl|case|path|message|code))|\berrors? ?[:=] ?[1-9]|(?:(?<!\d)[1-9]\d* ?(?:건|개)? ?(?:오류|에러)|(?:오류|에러) ?[:=]? ?[1-9]\d*(?!\d))(?! ?(?:건|개)?(?:를|을)? ?(?:수정|해결|고[쳤침]))/iu;
+const COUNTED_UNFINISHED =
+  /(?<!\d)[1-9]\d* (?:ignored|cancell?ed|todo)\b|\b(?:ignored|cancell?ed|todo) ?[:=]? ?[1-9]|(?<!\d)[1-9]\d* ?(?:건|개)? ?(?:취소|무시)|(?:취소|무시) ?[:=]? ?[1-9]/iu;
 const CHECK_FAILED =
   /\bfail(?:s|ed|ing|ures?)?\b|(?:\bnot|n['’]t|\bnever)\s+(?:\w+\s+){0,3}pass|실패|미통과|통과(?:하|되)?지\s*(?:못|않)|통과\s*못|깨졌|깨짐/iu;
 const CHECK_SKIPPED =
@@ -146,11 +177,17 @@ export function reportedChecks(verdict) {
   const oneSpace = (rest) => rest.replace(/\s+/gu, " ");
   const text = RESOLVED_OUTCOMES.reduce(
     (rest, pattern) => oneSpace(rest.replace(pattern, " ")),
-    oneSpace(dropZeroCounts(oneSpace(String(verdict ?? "")))),
+    oneSpace(
+      dropZeroCounts(
+        // node:test가 항목마다 붙이는 표시는 구분자다.
+        oneSpace(String(verdict ?? "")).replace(/(?:^| )[ℹ#] /gu, ", "),
+      ),
+    ),
   );
   if (!CHECK_NAME.test(verdict ?? "")) return "unreported";
-  if (CHECK_SKIPPED.test(text)) return "skipped";
-  if (CHECK_FAILED.test(text)) return "failed";
+  if (CHECK_SKIPPED.test(text) || COUNTED_UNFINISHED.test(text))
+    return "skipped";
+  if (CHECK_FAILED.test(text) || COUNTED_ERRORS.test(text)) return "failed";
   return CHECK_PASSED.test(text) ? "passed" : "unreported";
 }
 
@@ -206,6 +243,7 @@ function validateHandoff(parsed, context = {}) {
       "security-reviewer",
       "explore",
       "verifier",
+      "qa-tester",
     ].includes(context.role);
   const checks = reportedChecks(h.verdict);
   if (h.lead_action === "accept") {
