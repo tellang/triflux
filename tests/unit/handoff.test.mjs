@@ -244,6 +244,9 @@ test("검사 실패나 생략을 스스로 밝힌 완료 보고는 바로 채택
     ["테스트: 1 통과, 1 오류", "failed"],
     ["테스트: 1 통과, 1 취소", "skipped"],
     ["테스트 통과 1, 에러 1", "failed"],
+    ["1 passed, 1,000 errors in 0.45s", "failed"],
+    ["pytest: passed 1, errors 1", "failed"],
+    ["Tests: 1,000 todo, 1 passed, 1,001 total", "skipped"],
     ["Tests 1 passed | 1 todo (2)", "skipped"],
     [
       "ℹ tests 1 ℹ suites 0 ℹ pass 1 ℹ fail 0 ℹ cancelled 0 ℹ skipped 0 ℹ todo 0",

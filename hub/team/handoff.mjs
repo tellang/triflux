@@ -161,9 +161,9 @@ const CHECK_NAME =
   /\b(?:\w*tests?|checks?|verification|\w*lint|build|typecheck|ci|jest|mocha|tsc|mypy|ruff|biome|pass(?:es|ed|ing)?|\d+\s+(?:failed|skipped))\b|테스트|검사|검증|빌드|린트|통과|\d\s*(?:건|개)\s*(?:실패|생략|스킵)/iu;
 // "error handling"처럼 검사 결과가 아닌 말과 섞이므로 이 이름들은 1건 이상일 때만 결과로 본다.
 const COUNTED_ERRORS =
-  /(?<!\d|\bfix(?:ed|es)? (?:the )?)[1-9]\d* errors?\b(?! (?:handl|case|path|message|code))|\berrors? ?[:=] ?[1-9]|(?:(?<!\d)[1-9]\d* ?(?:건|개)? ?(?:오류|에러)|(?:오류|에러) ?[:=]? ?[1-9]\d*(?!\d))(?! ?(?:건|개)?(?:를|을)? ?(?:수정|해결|고[쳤침]))/iu;
+  /(?<!\d|\bfix(?:ed|es)? (?:the )?)[1-9][\d,]* errors?\b(?! (?:handl|case|path|message|code))|\berrors? ?[:=]? ?[1-9]|(?:(?<!\d)[1-9][\d,]* ?(?:건|개)? ?(?:오류|에러)|(?:오류|에러) ?[:=]? ?[1-9]\d*(?!\d))(?! ?(?:건|개)?(?:를|을)? ?(?:수정|해결|고[쳤침]))/iu;
 const COUNTED_UNFINISHED =
-  /(?<!\d)[1-9]\d* (?:ignored|cancell?ed|todo)\b|\b(?:ignored|cancell?ed|todo) ?[:=]? ?[1-9]|(?<!\d)[1-9]\d* ?(?:건|개)? ?(?:취소|무시)|(?:취소|무시) ?[:=]? ?[1-9]/iu;
+  /(?<!\d)[1-9][\d,]* (?:ignored|cancell?ed|todo)\b|\b(?:ignored|cancell?ed|todo) ?[:=]? ?[1-9]|(?<!\d)[1-9][\d,]* ?(?:건|개)? ?(?:취소|무시)|(?:취소|무시) ?[:=]? ?[1-9]/iu;
 const CHECK_FAILED =
   /\bfail(?:s|ed|ing|ures?)?\b|(?:\bnot|n['’]t|\bnever)\s+(?:\w+\s+){0,3}pass|실패|미통과|통과(?:하|되)?지\s*(?:못|않)|통과\s*못|깨졌|깨짐/iu;
 const CHECK_SKIPPED =
