@@ -74,6 +74,10 @@ process.exit(1);
     ]);
     assert.ok(Array.isArray(JSON.parse(calls[0][8])));
     assert.deepEqual(calls[0].slice(9), [
+      "--execution-mode",
+      "auto",
+      "--mcp-profile",
+      "minimal",
       "--prompt",
       "unavailable-bridge",
       "--worker-model",

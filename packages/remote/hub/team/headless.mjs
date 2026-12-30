@@ -1,12 +1,16 @@
-import { execSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  createReadStream,
   existsSync,
+  lstatSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
@@ -15,6 +19,7 @@ import {
   resolveNestedCodexAgentProfile,
   resolveWorkerModel,
 } from "../../scripts/lib/agent-route-policy.mjs";
+import { assignReviewSlots } from "../../scripts/lib/vendor-priority-policy.mjs";
 import { escapePwshSingleQuoted } from "@triflux/core/hub/cli-adapter-base.mjs";
 import {
   judgeWorkerHealth,
@@ -35,11 +40,11 @@ import { IS_WINDOWS } from "@triflux/core/hub/platform.mjs";
 import { createAgentsRowOwnership, openAgentsRow } from "./agents-row.mjs";
 import { getBackend } from "./backend.mjs";
 import {
-  formatHandoffForLead,
   HANDOFF_INSTRUCTION_SHORT,
   processHandoffWithJev,
 } from "./handoff.mjs";
 import { createInterventionLadder } from "./intervention.mjs";
+import { narrowedModeEnv } from "./pane.mjs";
 import {
   capturePsmuxPane,
   createPsmuxSession,
@@ -123,7 +128,7 @@ function resolveRouteAgentForHeadless(resolvedCli, opts = {}) {
   if (
     role &&
     VALID_ROUTE_AGENTS.has(role) &&
-    !["antigravity", "agy"].includes(role)
+    !["antigravity", "agy", "gemini"].includes(role)
   ) {
     return role;
   }
@@ -198,6 +203,11 @@ function buildRouteBackedHeadlessCommand(
       ]
         .filter((key) => process.env[key] !== undefined)
         .map((key) => `${key}=${shellQuote(process.env[key])} `)
+        .concat(
+          opts.reviewSlot === undefined
+            ? []
+            : `TFX_REVIEW_SLOT=${shellQuote(opts.reviewSlot)} `,
+        )
         .join("")
     : "";
   const codexProfileEnv = `TFX_CODEX_PROFILE=${shellQuote(opts.codexProfile || "auto")} `;
@@ -227,7 +237,7 @@ function buildRouteBackedHeadlessCommand(
     .join("");
   const script =
     `__tfx_prompt=$(cat ${shellQuote(promptFile)}); ` +
-    `${lifecycleEnv}${codexProfileEnv}${cliModeEnv}${reviewEnv}${selectionEnv}` +
+    `${lifecycleEnv}${narrowedModeEnv()}${codexProfileEnv}${cliModeEnv}${reviewEnv}${selectionEnv}` +
     `bash ${shellQuote(routeScript)} ${shellQuote(routeAgent)} "$__tfx_prompt" ${shellQuote(mcp)} ${shellQuote(timeout)} '' ${shellQuote(taskFile)} ` +
     `> ${shellQuote(resultFile)} 2>${shellQuote(`${resultFile}.err`)} < /dev/null`;
   return `bash -lc ${shellQuote(script)}`;
@@ -410,7 +420,14 @@ export function buildHeadlessCommand(cli, prompt, resultFile, opts = {}) {
 // Issue #118: 같은 resultFile 재사용 시 이전 run의 HANDOFF가 오인되지 않게 지우고,
 // Windows 파일 잠금(ENOENT 외 에러)은 경고 후 1회 재시도한다.
 export function cleanStaleResultArtifacts(resultFile) {
-  for (const suffix of ["", ".partial", ".err", ".model.json", ".mcp.json"]) {
+  for (const suffix of [
+    "",
+    ".partial",
+    ".err",
+    ".model.json",
+    ".mcp.json",
+    ".final.json",
+  ]) {
     const path = `${resultFile}${suffix}`;
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -430,24 +447,29 @@ export function cleanStaleResultArtifacts(resultFile) {
 }
 
 // Issue #118 fallback 순서: .txt, .partial([partial] 접두사), .err, capture-pane
-export function readResult(resultFile, paneId) {
+function readWorkerOutput(resultFile, paneId) {
   if (existsSync(resultFile)) {
-    return readFileSync(resultFile, "utf8").trim();
+    const output = readFileSync(resultFile, "utf8").trim();
+    if (output) return { output, source: "result" };
   }
   // Issue #118 fallback 0: timeout 직전 persist 된 부분 출력 (.partial)
   const partialFile = `${resultFile}.partial`;
   if (existsSync(partialFile)) {
     const partial = readFileSync(partialFile, "utf8").trim();
-    if (partial) return `[partial] ${partial}`;
+    if (partial) return { output: `[partial] ${partial}`, source: "partial" };
   }
   // fallback 1: stderr 파일 (codex 실패 시 원인 추적)
   const errFile = `${resultFile}.err`;
   if (existsSync(errFile)) {
     const stderr = readFileSync(errFile, "utf8").trim();
-    if (stderr) return `[stderr] ${stderr}`;
+    if (stderr) return { output: `[stderr] ${stderr}`, source: "stderr" };
   }
   // fallback 2: capture-pane (paneId = "tfx:0.1" 형태)
-  return capturePsmuxPane(paneId, 30);
+  return { output: capturePsmuxPane(paneId, 30), source: "pane" };
+}
+
+export function readResult(resultFile, paneId) {
+  return readWorkerOutput(resultFile, paneId).output;
 }
 
 export function createHeadlessIntervention(dispatch, fallback, deps = {}) {
@@ -660,7 +682,7 @@ async function dispatchProgressive(sessionName, assignments, opts = {}) {
       });
 
     // 캡처 시작 + 컬러 배너 + 명령 dispatch
-    const resultFile = headlessResultFile(sessionName, paneName);
+    const resultFile = assignment.resultFile;
     // Issue #118 review R1 HIGH: stale artifact 제거 (이전 run / restart 잔재)
     cleanStaleResultArtifacts(resultFile);
     shadowClaudeMcpSelection(assignment);
@@ -680,6 +702,7 @@ async function dispatchProgressive(sessionName, assignments, opts = {}) {
       {
         mcp: assignment.mcp,
         role: assignment.role,
+        reviewSlot: assignment.reviewSlot,
         model: assignment.model,
         effort: assignment.effort,
         workerModel,
@@ -750,7 +773,7 @@ async function dispatchBatch(sessionName, assignments, opts = {}) {
       const displayName = resolveHeadlessDisplayName(assignment, paneName);
       const workerId = getHeadlessWorkerAgentId(sessionName, i);
       const resolvedCli = resolveCliType(assignment.cli);
-      const resultFile = headlessResultFile(sessionName, paneName);
+      const resultFile = assignment.resultFile;
       // Issue #118 review R1 HIGH: stale artifact 제거 (이전 run / restart 잔재)
       cleanStaleResultArtifacts(resultFile);
       shadowClaudeMcpSelection(assignment);
@@ -771,6 +794,7 @@ async function dispatchBatch(sessionName, assignments, opts = {}) {
         {
           mcp: assignment.mcp,
           role: assignment.role,
+          reviewSlot: assignment.reviewSlot,
           model: assignment.model,
           effort: assignment.effort,
           workerModel,
@@ -902,7 +926,7 @@ async function awaitAll(
         }
       }
 
-      const output = readResult(d.resultFile, d.paneId);
+      const { output, source } = readWorkerOutput(d.resultFile, d.paneId);
 
       if (safeProgress) {
         safeProgress({
@@ -916,35 +940,54 @@ async function awaitAll(
         });
       }
 
-      return { d, completion, output };
+      return { d, completion, output, source };
     }),
   );
 }
 
-async function collectResults(results) {
+// 라우터가 끝낼 때 남긴 기록이 없으면 실제로 돈 CLI를 추정하지 않는다.
+function readFinishedCli(resultFile) {
+  try {
+    return JSON.parse(readFileSync(`${resultFile}.final.json`, "utf8")).cli;
+  } catch {
+    return null;
+  }
+}
+
+async function collectResults(results, assignments, before) {
+  const after = await workspaceStates(assignments);
   return await Promise.all(
-    results.map(async ({ d, completion, output }) => {
-      const workerGitDiffFiles = collectGitDiffFiles(d.cwd);
+    results.map(async ({ d, completion, output, source }) => {
+      const assignment = assignments.find((a) => a.resultFile === d.resultFile);
+      const resultAvailable = Boolean(
+        assignment && source === "result" && existsSync(d.resultFile),
+      );
+      const cwd = resolve(d.cwd || ".");
+      const start = before.get(cwd);
+      const end = after.get(cwd);
+      const workerGitDiffFiles =
+        start && end
+          ? [...new Set([...start.files.keys(), ...end.files.keys()])].filter(
+              (file) => start.files.get(file) !== end.files.get(file),
+            )
+          : null;
       const handoffResult = await processHandoffWithJev(output, {
+        matched: Boolean(
+          completion.matched && !completion.sessionDead && !completion.timedOut,
+        ),
         exitCode: completion.exitCode,
         resultFile: d.resultFile,
+        resultAvailable,
         cli: d.cli,
         gitDiffFiles: workerGitDiffFiles,
+        headChanged: start?.head !== end?.head,
         role: d.role,
+        readOnly: assignment?.readOnly,
+        allowedFiles: assignment?.allowedFiles,
       });
-      if (
-        completion.exitCode === 0 &&
-        workerGitDiffFiles.length === 0 &&
-        handoffResult.handoff?.lead_action === "accept"
-      ) {
-        handoffResult.handoff = {
-          ...handoffResult.handoff,
-          lead_action: "needs_read",
-        };
-        handoffResult.formatted = formatHandoffForLead(handoffResult.handoff);
-      }
       return {
         cli: d.cli,
+        launchedCli: readFinishedCli(d.resultFile),
         paneName: d.paneName,
         displayName: d.displayName,
         paneId: d.paneId,
@@ -967,6 +1010,15 @@ async function collectResults(results) {
             : null,
         workerGitDiffFiles,
         sessionDead: completion.sessionDead || false,
+        resultSource: resultAvailable
+          ? "result"
+          : source === "result"
+            ? "missing"
+            : (source ?? "unknown"),
+        baseRevision: start?.head ?? null,
+        resultRevision: end?.head ?? null,
+        handoffValid: handoffResult.valid,
+        handoffWarnings: handoffResult.warnings,
         handoff: handoffResult.handoff,
         handoffFormatted: handoffResult.formatted,
         handoffFallback: handoffResult.fallback,
@@ -975,18 +1027,68 @@ async function collectResults(results) {
   );
 }
 
-function collectGitDiffFiles(cwd) {
-  try {
-    const diffOut = execSync("git diff --name-only HEAD", {
-      cwd,
-      encoding: "utf8",
-      timeout: 5000,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    return diffOut.trim().split("\n").filter(Boolean);
-  } catch {
-    return [];
+// 같은 checkout을 쓰는 워커끼리는 실행 전후에 한 번씩만 읽는다.
+async function workspaceStates(assignments) {
+  const states = new Map();
+  for (const assignment of assignments) {
+    const cwd = resolve(assignment.cwd || assignment.workdir || ".");
+    if (states.has(cwd)) continue;
+    try {
+      const git = (...args) =>
+        execFileSync("git", ["--no-optional-locks", ...args], {
+          cwd,
+          encoding: "utf8",
+          timeout: 5000,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      const root = git("rev-parse", "--show-toplevel").trimEnd();
+      const entries = git(
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--no-renames",
+        "--untracked-files=all",
+        "-z",
+      ).split("\0");
+      const head = entries
+        .find((entry) => entry.startsWith("# branch.oid "))
+        ?.split(" ")[2];
+      if (!head) throw new Error("missing HEAD");
+      const fingerprint = async (entry) => {
+        if (!entry.startsWith("1 ") && !entry.startsWith("? "))
+          throw new Error("unmerged paths");
+        const path = entry.startsWith("? ")
+          ? entry.slice(2)
+          : entry.split(" ").slice(8).join(" ");
+        const full = join(root, path);
+        const info = lstatSync(full, { throwIfNoEntry: false });
+        const hash = createHash("sha256").update(entry);
+        if (info?.isSymbolicLink()) hash.update(readlinkSync(full));
+        else if (info?.isFile()) {
+          if (info.size <= 64 * 1024) hash.update(await readFile(full));
+          else {
+            for await (const chunk of createReadStream(full))
+              hash.update(chunk);
+          }
+        } else if (info) throw new Error("unsupported worktree entry");
+        return [path, hash.digest("hex")];
+      };
+      const paths = entries.filter((entry) => entry && !entry.startsWith("# "));
+      const files = new Map();
+      // 파일 수에 따라 동시에 여는 파일이 늘지 않도록 제한한다.
+      const batchSize = 8;
+      for (let i = 0; i < paths.length; i += batchSize) {
+        const batch = paths.slice(i, i + batchSize);
+        for (const [path, hash] of await Promise.all(batch.map(fingerprint))) {
+          files.set(path, hash);
+        }
+      }
+      states.set(cwd, { head, files });
+    } catch {
+      states.set(cwd, null);
+    }
   }
+  return states;
 }
 
 export async function runHeadless(sessionName, assignments, opts = {}) {
@@ -1016,8 +1118,20 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
   };
 
   resultDir();
-  const normalizedAssignments = (assignments || []).map((assignment, index) =>
-    normalizeHeadlessAssignment(assignment, index),
+  // 이전 실행이 늦게 쓰는 출력과 이번 실행의 결과를 분리한다.
+  const runId = randomUUID();
+  const reviewSlots = assignReviewSlots(
+    (assignments || []).map(({ role, cli }) => role || cli),
+  );
+  const normalizedAssignments = (assignments || []).map(
+    (assignment, index) => ({
+      ...normalizeHeadlessAssignment(assignment, index),
+      reviewSlot: reviewSlots[index],
+      resultFile: headlessResultFile(
+        sessionName,
+        `worker-${index + 1}.${runId}`,
+      ),
+    }),
   );
 
   if (normalizedAssignments.length === 0) {
@@ -1034,11 +1148,12 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
         displayName: a.displayName,
         cli: resolveCliType(a.cli),
         role: a.role,
-        resultFile: headlessResultFile(sessionName, paneName),
+        resultFile: a.resultFile,
       };
     }),
     // 같은 이름의 남의 세션 색인을 덮어쓰지 않도록 세션을 소유한 동안만 쓴다.
     () => sessionOwnership.owned,
+    runId,
   );
 
   let runCompleted = false;
@@ -1074,6 +1189,7 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
   };
 
   try {
+    const before = await workspaceStates(normalizedAssignments);
     const progressiveDispatch = deps.dispatchProgressive || dispatchProgressive;
     const batchDispatch = deps.dispatchBatch || dispatchBatch;
     const dispatches = progressive
@@ -1104,7 +1220,11 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
       progressIntervalSec,
       lifecycle,
     );
-    const collected = await collectResults(results);
+    const collected = await collectResults(
+      results,
+      normalizedAssignments,
+      before,
+    );
 
     runCompleted = true;
     completedResults = collected;
@@ -1112,7 +1232,7 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
     runFailed = true;
     runError = error;
   }
-  resultsIndex.finish(runCompleted, completedResults);
+  const review = resultsIndex.finish(runCompleted, completedResults);
 
   if (!runCompleted) {
     sessionOwnership.release();
@@ -1123,6 +1243,7 @@ export async function runHeadless(sessionName, assignments, opts = {}) {
     sessionName,
     results: completedResults,
     resultsIndexPath: resultsIndex.path,
+    review,
     sessionOwnership,
     agentsRows,
   };
@@ -1453,6 +1574,7 @@ export async function runHeadlessInteractive(
     sessionName,
     results,
     resultsIndexPath: runResult.resultsIndexPath,
+    review: runResult.review ?? null,
     _killed: false,
 
     /** 세션 종료 — attach pane/tab은 psmux 종료 시 자동으로 닫힘 */

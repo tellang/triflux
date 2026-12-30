@@ -146,6 +146,36 @@ const policy = {
     mcpHint: "implement",
     subcommand: "exec",
   },
+  summarizer: {
+    codex: { family: "luna", effort: "low" },
+    timeoutSec: 180,
+    mcpHint: "analyze",
+    subcommand: "exec",
+  },
+  classifier: {
+    codex: { family: "luna", effort: "low" },
+    timeoutSec: 180,
+    mcpHint: "analyze",
+    subcommand: "exec",
+  },
+  triage: {
+    codex: { family: "luna", effort: "low" },
+    timeoutSec: 180,
+    mcpHint: "analyze",
+    subcommand: "exec",
+  },
+  translator: {
+    codex: { family: "luna", effort: "low" },
+    timeoutSec: 180,
+    mcpHint: "analyze",
+    subcommand: "exec",
+  },
+  formatter: {
+    codex: { family: "luna", effort: "low" },
+    timeoutSec: 180,
+    mcpHint: "implement",
+    subcommand: "exec",
+  },
   // These entries are only for explicit direct-Codex overrides. agent-map.json
   // remains the provider-selection authority for their normal execution.
   designer: {
@@ -158,6 +188,12 @@ const policy = {
     codex: { family: "terra", effort: "high" },
     timeoutSec: 900,
     mcpHint: "implement",
+    subcommand: "exec",
+  },
+  researcher: {
+    codex: { family: "terra", effort: "high" },
+    timeoutSec: 900,
+    mcpHint: "analyze",
     subcommand: "exec",
   },
   lead: {

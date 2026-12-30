@@ -3,6 +3,7 @@
 // 설정이 없거나 호출이 실패하면 기존 결정론적 로직을 유지한다.
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -162,6 +163,25 @@ function outputMetadata(text) {
     waitingInput: /\[y\/n\]|\(y\/n\)|proceed\?|confirm|입력 대기/iu.test(value),
     hasError: /\b(?:error|failed|fatal|exception)\b|오류|실패/iu.test(value),
   });
+}
+
+// 원문을 보내지 않고도 같은 오류의 반복과 서로 다른 오류를 구분하게 한다.
+function errorRepetition(text) {
+  const counts = new Map();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    if (!/\b(?:error|failed|fatal|exception)\b|오류|실패/iu.test(line))
+      continue;
+    const key = line
+      .replace(/0x[\da-f]+|\b[\da-f]{8,}\b|\d+/giu, "#")
+      .replace(/\s+/gu, " ")
+      .trim();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return {
+    errorLines: [...counts.values()].reduce((sum, count) => sum + count, 0),
+    distinctErrors: counts.size,
+    maxSameError: Math.max(0, ...counts.values()),
+  };
 }
 
 function clampText(text, maxChars = 1600) {
@@ -396,6 +416,7 @@ export async function queryJevBatch(input = {}, options = {}) {
   const { state = "", questions = {} } = sanitizeJevInput(input);
   const entries = Object.entries(questions || {});
   const startedAt = Date.now();
+  const batchId = randomUUID();
   let transport = null;
   const fallback = (reason) => {
     options.onDiagnostic?.(reason);
@@ -403,6 +424,7 @@ export async function queryJevBatch(input = {}, options = {}) {
       {
         hook: "jev_batch",
         kind: "batch",
+        batchId,
         accepted: false,
         intervened: false,
         batchAccepted: false,
@@ -448,6 +470,7 @@ export async function queryJevBatch(input = {}, options = {}) {
         {
           hook: req.hook || "jev_batch",
           kind: req.kind,
+          batchId,
           transport,
           transportFallback: transport === "cli",
           accepted,
@@ -588,7 +611,10 @@ export function summarizeJevStats(options = {}) {
     total: 0,
     interventions: 0,
     fallbacks: 0,
+    requests: 0,
     avgMs: 0,
+    decisions: 0,
+    changed: 0,
     byHook: {},
   };
   if (!existsSync(filePath)) return summary;
@@ -597,12 +623,19 @@ export function summarizeJevStats(options = {}) {
     const lines = readFileSync(filePath, "utf8").split(/\r?\n/).filter(Boolean);
     summary.exists = true;
     let totalMs = 0;
-    let msCount = 0;
+    const batches = new Set();
     for (const line of lines) {
       let row;
       try {
         row = JSON.parse(line);
       } catch {
+        continue;
+      }
+      // 응답이 아니라 기본값과 비교한 최종 선택이다.
+      if (row.kind === "decision" || row.kind === "model_selection") {
+        summary.decisions += 1;
+        if (row.changed?.length > 0 || row.appliedTo === "start_args")
+          summary.changed += 1;
         continue;
       }
       summary.total += 1;
@@ -618,15 +651,19 @@ export function summarizeJevStats(options = {}) {
         summary.fallbacks += 1;
         summary.byHook[hook].fallbacks += 1;
       }
+      // 묶음은 질문마다 같은 소요 시간을 남긴다. batchId가 없는 옛 묶음은 나눌 수 없어 뺀다.
       if (
         typeof row.durationMs === "number" &&
-        Number.isFinite(row.durationMs)
+        Number.isFinite(row.durationMs) &&
+        (row.batchId ? !batches.has(row.batchId) : !row.batchReason)
       ) {
+        if (row.batchId) batches.add(row.batchId);
         totalMs += row.durationMs;
-        msCount += 1;
+        summary.requests += 1;
       }
     }
-    summary.avgMs = msCount > 0 ? Math.round(totalMs / msCount) : 0;
+    summary.avgMs =
+      summary.requests > 0 ? Math.round(totalMs / summary.requests) : 0;
   } catch {
     // 읽기 실패 시 빈 요약 반환
   }
@@ -745,6 +782,7 @@ export async function judgeHandoffQuality(
     exitCode = 0,
     gitDiffFiles = [],
     role = "",
+    checks = "unreported",
   } = {},
   options = {},
 ) {
@@ -775,6 +813,7 @@ export async function judgeHandoffQuality(
         `role: ${role || "worker"}`,
         `declared_task_metadata: ${outputMetadata(handoff?.task)}`,
         `files_changed_count: ${filesCount}`,
+        `reported_checks: ${checks}`,
         `declared_status: ${outputMetadata(handoff?.status)}`,
         `declared_action: ${outputMetadata(handoff?.lead_action)}`,
         `declared_verdict: ${outputMetadata(handoff?.verdict)}`,
@@ -875,6 +914,9 @@ export async function judgeWorkerHealth(
     stdoutTail ? `stdout_metadata: ${outputMetadata(stdoutTail)}` : "",
     stderrTail ? `stderr_metadata: ${outputMetadata(stderrTail)}` : "",
     rolloutTail ? `rollout_metadata: ${outputMetadata(rolloutTail)}` : "",
+    stdoutTail || stderrTail
+      ? `error_repetition: ${JSON.stringify(errorRepetition(`${stdoutTail}\n${stderrTail}`))}`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -954,6 +996,7 @@ const TIER_ROUTABLE_ROLES = new Set([
   "codex",
   "antigravity",
   "agy",
+  "gemini",
   "claude",
   "lead",
 ]);

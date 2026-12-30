@@ -123,6 +123,11 @@ const JSON_OUTPUT = RAW_ARGS.includes("--json");
 const NORMALIZED_ARGS = RAW_ARGS.filter((arg) => arg !== "--json");
 
 const CLI_COMMAND_SCHEMAS = Object.freeze({
+  check: {
+    usage: "tfx check [--quiet] -- <command> [args...]",
+    description:
+      "테스트나 빌드의 종료 코드를 반환하고 실패 출력을 로컬에 보존한다.",
+  },
   setup: {
     usage: "tfx setup [--dry-run] [--mods] [--json] [-q|--quiet] [--verbose]",
     description: "파일 동기화 + HUD/MCP 설정",
@@ -3677,6 +3682,18 @@ async function main() {
     }).catch(() => {});
 
   switch (cmd) {
+    case "check": {
+      const quiet = RAW_ARGS[1] === "--quiet";
+      const separator = quiet ? 2 : 1;
+      if (RAW_ARGS[separator] !== "--" || !RAW_ARGS[separator + 1]) {
+        printCommandHelp("check");
+        if (!isHelpArg(RAW_ARGS[1])) process.exitCode = EXIT_ARG_ERROR;
+        return;
+      }
+      const { runCheck } = await import("../scripts/tfx-check.mjs");
+      process.exitCode = await runCheck(RAW_ARGS.slice(separator + 1), quiet);
+      return;
+    }
     case "setup":
       if (cmdArgs.some(isHelpArg)) {
         printCommandHelp("setup");
@@ -3925,7 +3942,10 @@ async function main() {
           values[flag] = value;
         }
         const agent = values["--agent"] || "executor";
-        const cli = values["--cli"] || "codex";
+        const requestedCli = values["--cli"] || "codex";
+        const cli = ["antigravity", "gemini"].includes(requestedCli)
+          ? "agy"
+          : requestedCli;
         const map = JSON.parse(
           readFileSync(join(PKG_ROOT, "hub/team/agent-map.json"), "utf8"),
         );

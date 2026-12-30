@@ -112,7 +112,7 @@ Codex를 SSH 너머로 직접 실행하지 않는다. `config.toml` 충돌과 TT
 
 완료 마커: `=== HEADLESS_COMPLETE succeeded=N failed=N total=N ===`
 결과 색인: `$TMPDIR/triflux-<uid>/tfx-headless/{sessionName}.results.json`. 워커별 상태, exit 코드, 출력 경로는 화면 문자열 대신 이 파일을 읽는다([ADR-0034](docs/adr/0034-headless-session-results-index.md)).
-워커 상세: `$TMPDIR/triflux-<uid>/tfx-headless/{sessionName}-worker-N.txt`
+현재 `runId`의 `workers[].resultFile`을 쓴다. `completed`는 실행 종료다. `leadAction`은 결과 채택 권고이며 PR 승인과 구분한다.
 `triflux-<uid>` 는 다른 사용자가 읽지 못하는 0700 디렉터리다. Windows 는 이 단계 없이 `%TEMP%\tfx-headless` 를 쓴다.
 </headless-retrieval>
 

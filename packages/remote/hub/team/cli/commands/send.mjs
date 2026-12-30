@@ -1,7 +1,10 @@
 import { injectPrompt } from "../../pane.mjs";
 import { DIM, RESET, WHITE } from "../../shared.mjs";
 import { ok } from "../render.mjs";
-import { resolveMember } from "../services/member-selector.mjs";
+import {
+  assertConversational,
+  resolveMember,
+} from "../services/member-selector.mjs";
 import { isTeamAlive } from "../services/runtime-mode.mjs";
 import { loadTeamState } from "../services/state-store.mjs";
 
@@ -24,6 +27,7 @@ export async function teamSend(args = []) {
     return;
   }
 
+  assertConversational(member);
   injectPrompt(member.pane, message);
   ok(`${member.name}에 메시지 주입 완료`);
   console.log("");

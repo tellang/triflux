@@ -389,7 +389,13 @@ describe("setup-sync: tfx-harness 라우팅 문서", () => {
       writeFileSync(join(source, relative, "SKILL.md"), "skill");
     }
     mkdirSync(join(source, ".claude/rules"), { recursive: true });
-    writeFileSync(join(source, ".claude/rules/tfx-routing.md"), "D0-D11");
+    const routingDocs = [
+      "tfx-routing.md",
+      "tfx-stack-coexistence.md",
+      "tfx-escalation-chain.md",
+    ];
+    for (const name of routingDocs)
+      writeFileSync(join(source, ".claude/rules", name), name);
     writeFileSync(join(source, ".claude/rules/tfx-psmux.md"), "psmux");
     mkdirSync(join(source, "skills/tfx-wt"), { recursive: true });
     writeFileSync(join(source, "skills/tfx-wt/SKILL.md"), "skill");
@@ -400,14 +406,16 @@ describe("setup-sync: tfx-harness 라우팅 문서", () => {
         codexDir,
         env: { PATH: "" },
       });
-      for (const dir of [claudeDir, codexDir])
-        assert.equal(
-          readFileSync(
-            join(dir, "skills/tfx-harness/references/tfx-routing.md"),
-            "utf8",
-          ),
-          "D0-D11",
-        );
+      for (const dir of [claudeDir, codexDir]) {
+        for (const name of routingDocs)
+          assert.equal(
+            readFileSync(
+              join(dir, "skills/tfx-harness/references", name),
+              "utf8",
+            ),
+            name,
+          );
+      }
       assert.equal(
         readFileSync(
           join(claudeDir, "skills/tfx-wt/references/tfx-psmux.md"),

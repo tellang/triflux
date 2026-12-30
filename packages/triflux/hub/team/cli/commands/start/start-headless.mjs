@@ -31,6 +31,8 @@ export function buildHeadlessAssignments({
           model: a.model ?? model,
           effort: a.effort ?? effort,
           profile: a.profile,
+          readOnly: a.readOnly,
+          allowedFiles: a.allowedFiles,
           cwd,
         };
       })
@@ -174,12 +176,28 @@ export async function startHeadlessTeam({
     const failed = results.filter((r) => !r.matched || r.exitCode !== 0);
 
     ok(
-      `헤드리스 완료: ${succeeded.length}성공 / ${failed.length}실패 / ${results.length}전체`,
+      `헤드리스 프로세스 종료: ${succeeded.length}성공 / ${failed.length}실패 / ${results.length}전체`,
     );
     // background task가 이 완료 마커로 결과 회수 시점을 판단한다.
     console.log(
       `=== HEADLESS_COMPLETE succeeded=${succeeded.length} failed=${failed.length} total=${results.length} ===`,
     );
+    const accepted = results.filter(
+      (r) => r.handoffValid && r.handoff?.lead_action === "accept",
+    ).length;
+    const reviewed = results.filter(
+      (r) => r.handoffValid && r.handoff?.lead_action === "reviewed",
+    ).length;
+    console.log(
+      `  변경 채택 권고 ${accepted}건, 읽기 전용 결과 수신 ${reviewed}건, 확인 필요 ${results.length - accepted - reviewed}건`,
+    );
+    if (handle.review) {
+      const { author, vendors, independentVendors, unconfirmed } =
+        handle.review;
+      console.log(
+        `  리뷰 완료 벤더: ${vendors.join(", ") || "없음"}, 작성 벤더(${author ?? "미지정"}) 제외 ${independentVendors ?? "미확인"}${unconfirmed.length ? `, 확인 못한 리뷰어: ${unconfirmed.join(", ")}` : ""}`,
+      );
+    }
     if (handle.resultsIndexPath)
       console.log(`  ${DIM}결과 색인: ${handle.resultsIndexPath}${RESET}`);
 

@@ -50,7 +50,7 @@ test("Jev 배포 tarball과 공유 설치 경로에서 bridge가 개발 root 없
     mkdirSync(extracted);
     run(
       "tar",
-      ["-xzf", join(temp, output[0].filename), "-C", extracted],
+      ["-xzf", join(temp, Object.values(output)[0].filename), "-C", extracted],
       root,
       env,
     );

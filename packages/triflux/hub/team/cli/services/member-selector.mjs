@@ -35,3 +35,11 @@ export function toAgentId(cli, target) {
   const suffix = String(target).split(/[:.]/).pop();
   return `${cli}-${suffix}`;
 }
+
+// 한 번 실행하고 끝나는 리뷰 pane에는 셸만 남아 메시지가 명령으로 실행된다.
+export function assertConversational(member) {
+  if (member.oneShot)
+    throw new Error(
+      `${member.name}은 한 번 실행하는 리뷰 워커라 메시지를 받지 않습니다. 멈추려면 tfx multi interrupt를 쓰고, 추가 리뷰는 새로 맡기세요.`,
+    );
+}

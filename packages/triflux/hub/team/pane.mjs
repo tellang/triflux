@@ -47,8 +47,27 @@ export function resolveCli(cli) {
   return AGENT_TO_CLI[name] ?? name;
 }
 
-export function buildCliCommand(cli, prompt) {
-  if (["code-reviewer", "quality-reviewer"].includes(cli)) {
+const REVIEW_ROLES = ["code-reviewer", "quality-reviewer", "security-reviewer"];
+
+export function isReviewRole(role) {
+  return REVIEW_ROLES.includes(role);
+}
+
+const quote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+
+// tmux 서버는 호출자의 환경을 물려받지 않는다. 좁힌 권한을 빠뜨리면 기본값 bypass로 실행된다.
+export function narrowedModeEnv(env = process.env) {
+  return ["read_only", "workspace_auto"].includes(env.TFX_EXECUTION_MODE)
+    ? `TFX_EXECUTION_MODE=${env.TFX_EXECUTION_MODE} `
+    : "";
+}
+
+export function buildCliCommand(
+  cli,
+  prompt,
+  { reviewSlot, model, effort } = {},
+) {
+  if (isReviewRole(cli)) {
     // 작성 벤더 선택은 라우터에 맡기고 프롬프트가 준비된 뒤 실행한다.
     if (prompt === undefined) return "";
     const routeScript = [
@@ -61,35 +80,46 @@ export function buildCliCommand(cli, prompt) {
       join(process.env.HOME || "", ".claude/scripts/tfx-route.sh"),
     ].find((path) => path && existsSync(path));
     if (!routeScript) throw new Error("tfx-route.sh 를 찾지 못했다.");
-    const quote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
     const reviewEnv = [
       "TFX_REVIEW_AUTHOR",
+      "TFX_REVIEW_AUTHOR_TIER",
+      "TFX_PLAN_REVIEW_GATE",
       "TFX_CLI_MODE",
       "TFX_CODEX_BYPASS_HOOK_TRUST",
     ]
       .filter((key) => process.env[key] !== undefined)
       .map((key) => `${key}=${quote(process.env[key])} `)
       .join("");
-    const script = `${reviewEnv}bash ${quote(routeScript.replace(/\\/g, "/"))} ${quote(cli)} ${quote(prompt)} review < /dev/null`;
+    const slotEnv =
+      (reviewSlot === undefined
+        ? ""
+        : `TFX_REVIEW_SLOT=${quote(reviewSlot)} `) + narrowedModeEnv();
+    const script = `${reviewEnv}${slotEnv}bash ${quote(routeScript.replace(/\\/g, "/"))} ${quote(cli)} ${quote(prompt)} review < /dev/null`;
     const quotedScript =
       process.platform === "win32"
         ? `'${script.replace(/'/g, "''")}'`
         : quote(script);
     return `bash -lc ${quotedScript}`;
   }
+  const modelArg = model ? ` --model ${quote(model)}` : "";
+  const effortArg = effort ? ` --effort ${quote(effort)}` : "";
   switch (resolveCli(cli)) {
     case "codex":
       return (
         "codex --dangerously-bypass-approvals-and-sandbox" +
         (process.env.TFX_CODEX_BYPASS_HOOK_TRUST === "0"
           ? ""
-          : " --dangerously-bypass-hook-trust")
+          : " --dangerously-bypass-hook-trust") +
+        modelArg +
+        (effort
+          ? ` -c ${quote(`model_reasoning_effort=${JSON.stringify(effort)}`)}`
+          : "")
       );
     case "antigravity":
       // 실행 파일은 agy 다. antigravity 는 셸 별칭이라 비대화형 셸에 없다.
-      return "agy";
+      return `agy${modelArg}${effortArg}`;
     case "claude":
-      return "claude";
+      return `claude${modelArg}${effortArg}`;
     default:
       return cli;
   }
@@ -279,10 +309,10 @@ function confirmSubmit(target, prompt, cli, sendEnter) {
 export function injectPrompt(
   target,
   prompt,
-  { useFileRef = false, cli = null } = {},
+  { useFileRef = false, cli = null, reviewSlot } = {},
 ) {
-  if (["code-reviewer", "quality-reviewer"].includes(cli)) {
-    prompt = buildCliCommand(cli, prompt);
+  if (isReviewRole(cli)) {
+    prompt = buildCliCommand(cli, prompt, { reviewSlot });
     cli = null;
     useFileRef = false;
   }

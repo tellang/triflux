@@ -72,14 +72,51 @@ function readResultFileHeadings(filePath) {
   }
 }
 
+const REVIEW_ROLES = ["code-reviewer", "quality-reviewer", "security-reviewer"];
+
+// 배정한 CLI가 아니라 결과를 낸 CLI로 센다. 재라우팅으로 두 리뷰가 한 벤더에 모일 수 있다.
+export function summarizeReviewers(workers, author) {
+  const reviewers = workers.filter((w) =>
+    REVIEW_ROLES.includes(w.role || w.cli),
+  );
+  if (reviewers.length === 0) return null;
+  const confirmed = reviewers.filter(
+    (w) =>
+      w.status === "completed" &&
+      w.handoffValid &&
+      w.handoffStatus === "ok" &&
+      !["retry", "reassign"].includes(w.leadAction) &&
+      w.resultSource === "result" &&
+      w.launchedCli,
+  );
+  const vendors = [...new Set(confirmed.map((w) => w.launchedCli))];
+  return {
+    author: author || null,
+    vendors,
+    independentVendors: author
+      ? vendors.filter((vendor) => vendor !== author).length
+      : null,
+    unconfirmed: reviewers
+      .filter((w) => !confirmed.includes(w))
+      .map((w) => w.paneName),
+  };
+}
+
 export function resultsIndexPath(dir, sessionName) {
   return join(dir, `${sessionName}.results.json`);
 }
 
-export function createResultsIndex(path, sessionName, workers, canWrite) {
+export function createResultsIndex(
+  path,
+  sessionName,
+  workers,
+  canWrite,
+  runId,
+) {
   const now = () => new Date().toISOString();
   const index = {
     version: RESULTS_INDEX_VERSION,
+    runId,
     sessionName,
     startedAt: now(),
     finishedAt: null,
@@ -90,6 +127,10 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
       cli: w.cli,
       role: w.role || "",
       status: "pending",
+      handoffValid: false,
+      leadAction: "needs_read",
+      resultSource: null,
+      handoffWarnings: [],
       matched: null,
       exitCode: null,
       sessionDead: false,
@@ -97,9 +138,11 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
       finishedAt: null,
       resultFile: w.resultFile,
       headings: [],
+      launchedCli: null,
       workerModelFile: null,
       workerMcpFile: null,
     })),
+    review: null,
   };
   const byPane = new Map(index.workers.map((w) => [w.paneName, w]));
 
@@ -131,7 +174,7 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
     },
     workerFinished(paneName, { matched, exitCode, sessionDead } = {}) {
       const w = byPane.get(paneName);
-      if (!w) return;
+      if (!w || w.finishedAt) return;
       w.status = matched && exitCode === 0 ? "completed" : "failed";
       w.matched = Boolean(matched);
       w.exitCode = exitCode ?? null;
@@ -147,6 +190,20 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
         if (result.resultFile) {
           w.resultFile = result.resultFile;
         }
+        w.baseRevision = result.baseRevision ?? null;
+        w.resultRevision = result.resultRevision ?? null;
+        w.resultSource = result.resultSource ?? null;
+        w.handoffValid = result.handoffValid === true;
+        w.handoffWarnings = result.handoffWarnings ?? [];
+        w.handoffStatus = result.handoff?.status ?? null;
+        if (
+          w.status === "completed" &&
+          w.handoffValid &&
+          w.resultSource === "result"
+        ) {
+          w.leadAction = result.handoff.lead_action;
+        }
+        w.launchedCli = result.launchedCli ?? null;
         w.workerModelFile = result.workerModelFile ?? null;
         w.workerMcpFile = result.workerMcpFile ?? null;
         w.headings = readResultFileHeadings(w.resultFile);
@@ -163,7 +220,12 @@ export function createResultsIndex(path, sessionName, workers, canWrite) {
       }
       index.finishedAt = now();
       index.completed = Boolean(completed);
+      index.review = summarizeReviewers(
+        index.workers,
+        process.env.TFX_REVIEW_AUTHOR,
+      );
       flush();
+      return index.review;
     },
   };
 }

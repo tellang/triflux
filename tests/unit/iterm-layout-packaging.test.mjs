@@ -65,7 +65,7 @@ test("npm tarball의 새 bridge는 개발 checkout 없이 로드된다", (t) => 
     { cwd: "packages/triflux", env: f.env, encoding: "utf8", timeout: 30000 },
   );
   assert.equal(packed.status, 0, packed.stderr);
-  const [info] = JSON.parse(packed.stdout);
+  const [info] = Object.values(JSON.parse(packed.stdout));
   for (const path of [
     "hub/team/iterm-layout.mjs",
     "hub/team/iterm-layout.py",

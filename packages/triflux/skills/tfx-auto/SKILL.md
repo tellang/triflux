@@ -12,6 +12,8 @@ argument-hint: "<command|task> [args...] [--cli auto|codex|antigravity|claude] [
 
 새 리드와 새 세션 승계의 모델 선택은 `tfx lead <역할> --cli codex --task '<짧은 작업 요약>'`을 사용하고, 선택 근거는 `--json`의 `routing`을 참조한다. 실제 워커 실행은 이 스킬과 route를 사용한다. route에는 파일 경로만 넘기지 말고 작업 요약을 함께 적는다. 부모 세션에서 같은 작업을 Jev에 중복 조회하지 않고 실행 래퍼의 pre-route를 사용한다. 명시한 CLI, 권한, 모델 지시는 자동 권고보다 우선이다.
 
+테스트나 빌드 요약만 필요하면 파이프 없이 `tfx check --quiet -- <명령> [인자...]`를 쓴다. 실패하면 stderr에 원래 종료 상태와 로컬 로그 경로가 남는다. 실패 목록은 그 파일에서 찾고 민감한 원문은 공유하지 않는다.
+
 워커 실행 전 조회만 필요하면 `tfx judge worker-model --task '<요약>' [--agent executor] [--cli codex|claude|agy]`를 쓴다. 세션과 프로필을 만들지 않고 `family`, `model`, `effort`, `confidence`, `source`, `reason`, `fallbackReason`을 반환한다. 실행 래퍼가 같은 정책으로 배정하므로 실행 직전에 같은 작업을 별도로 조회할 필요는 없다. headless는 원 `assignment.prompt`로 선택하고 워커별 model과 effort를 전달한다. `--model`이나 `--effort` 중 하나라도 명시하면 자동 추천이 다른 값을 채우지 않는다. 결과의 `workerModelFile`과 `.model.json`은 실행 인자 기록이며 `runtimeConfirmed: false`는 실제 모델 수신을 확인하지 않았다는 뜻이다.
 
 Codex route exec/review 워커는 공식 `--dangerously-bypass-hook-trust`를 invocation 한정 기본값으로 쓴다. 끄려면 실행 환경에 `TFX_CODEX_BYPASS_HOOK_TRUST=0`을 설정한다. 활성 훅은 사전 확인 없이 샌드박스 밖에서 실행될 수 있으며 전역 config와 훅 신뢰 기록은 바꾸지 않는다. live/lead opt-out과 shared daemon attach의 적용 한계, 훅 검토 차단 복구는 `tfx-live` 스킬의 Codex 권한 설명을 따른다. `remote-spawn`은 Claude 진입이고 내부 Codex는 해당 호스트 route 정책을 따른다.
@@ -78,10 +80,10 @@ Codex route exec/review 워커는 공식 `--dangerously-bypass-hook-trust`를 in
 
 | 입력 형식 | 모드 | 트리아지 |
 |-----------|------|----------|
-| `/tfx-auto "리팩터링 + UI"` | 자동 (quick) | Codex 분류 → Claude 분해 |
-| `/tfx-auto -t "리팩터링 + UI"` | 자동 (thorough) | Codex 분류 → Claude 분해 → Pipeline |
+| `/tfx-auto "리팩터링 + UI"` | 자동 (quick) | 리드가 분류하고 분해 |
+| `/tfx-auto -t "리팩터링 + UI"` | 자동 (thorough) | 리드가 분류하고 분해한 뒤 Pipeline 실행 |
 | `/tfx-auto --thorough "리팩터링"` | 자동 (thorough) | `-t` 동일 |
-| `/tfx-auto 3:codex "리뷰"` | 수동 (quick) | Claude 분해만 |
+| `/tfx-auto 3:codex "리뷰"` | 수동 (quick) | 리드가 분해 |
 
 > **tfx-auto는 `--quick`이 기본.**
 
@@ -93,7 +95,7 @@ ARGUMENTS 에 아래 플래그가 있으면 라우팅 판단의 내부 추론을
 
 | 플래그 | 값 | 효과 | 위임 엔진 |
 |--------|-----|------|----------|
-| `--cli` | `auto` (기본) | Codex 분류 후 최적 CLI 선택 | 기존 라우팅 |
+| `--cli` | `auto` (기본) | 역할과 가용량에 따라 CLI 선택 | 기존 라우팅 |
 | `--cli` | `codex` | Codex 전용 고정. `TFX_CLI_MODE=codex` | tfx-route.sh |
 | `--cli` | `antigravity` | Antigravity CLI 고정. `TFX_CLI_MODE=antigravity` | tfx-route.sh |
 | `--cli` | `claude` | Claude native 에이전트만 (CLI 호출 없음) | Agent() |
@@ -114,7 +116,7 @@ ARGUMENTS 에 아래 플래그가 있으면 라우팅 판단의 내부 추론을
 | `--analysis-prompt-file` | `<path>` | consensus family 공통 분석 프롬프트 주입 | consensus normalizer |
 | `--parallel` | `1` (기본) | 단일 워커 | tfx-route.sh |
 | `--parallel` | `N` | 로컬 병렬 (mode 생략=`auto`; TTY 호출자는 interactive pane, 비TTY 호출자는 headless) | `tfx multi` |
-| `--no-native-bridge-ui` | true | 명시적 headless worker의 Claude agents UI 노출을 비활성화 | `tfx multi` |
+| `--no-native-bridge-ui` | true | headless 워커의 Claude agents UI를 끔 | `tfx multi` |
 | `--retry` | `0` | 자동 재시도 없음 | 없음 |
 | `--retry` | `1` (기본) | bounded verify → fix loop 3회 | 없음 |
 | `--retry` | `ralph` | 무제한 재시도, 동일 실패 3회 중단 | retry-state-machine.mjs |
@@ -204,11 +206,10 @@ ARGUMENTS 에 아래 플래그가 있으면 라우팅 판단의 내부 추론을
 ## 트리아지
 
 **자동 모드:**
-1. 입력의 작업 범위와 CLI 레인을 분류한다.
-2. Claude가 작업을 분해: `{graph_type: "INDEPENDENT|SEQUENTIAL|DAG", subtasks: [{id, description, scope, agent, mcp_profile, depends_on, context_output, context_input}]}`
-3. 분류 결과가 없으면 Claude가 분류와 분해를 수행한다
+1. 리드(`--lead`, 기본 Claude)가 작업 범위와 실행 CLI를 정한다.
+2. 리드가 의존 관계에 따라 작업을 나눈다. `{graph_type: "INDEPENDENT|SEQUENTIAL|DAG", subtasks: [{id, description, scope, agent, mcp_profile, depends_on, context_output, context_input}]}`
 
-**수동 모드 (`N:agent_type`):** Claude가 N개 서브태스크를 분해한다. N > 10 거부.
+**수동 모드 (`N:agent_type`):** 리드가 N개 서브태스크로 나눈다. N > 10 거부.
 
 ## --thorough 모드
 
@@ -289,12 +290,10 @@ deep/fullcycle 추가 규칙:
 | 1개 + thorough | tfx-auto 직접 실행 + verify/fix loop | tfx-route.sh |
 | 2개+ + 코드 변경 없음 | `tfx multi` auto 실행 (Bash 도구 호출은 비TTY라 headless) | team runtime |
 | 2개+ + 코드 변경 있음 | 태스크별 worktree에서 세션 하나씩 실행 | 개별 세션 또는 `Agent(isolation: worktree)` |
-| 대화형 + primary multiplexer 없음 | tmux(macOS/Linux) 또는 psmux(Windows) 설치 안내 오류 | team runtime |
-| 비TTY + primary multiplexer 없음 | headless | headless.mjs |
+| `tfx multi`에 필요한 primary multiplexer 없음 | tmux(macOS/Linux) 또는 psmux(Windows) 설치 안내 오류 | team runtime |
 
 > **2개 이상 태스크에 코드 변경이 있으면 worktree를 나눠 세션마다 하나씩 실행한다.**
 > `Agent()`를 사용하면 `isolation: worktree`를 지정한다. 코드 변경이 없는 병렬 작업은 `tfx multi`를 사용할 수 있다.
-> `auto`가 interactive(tmux/psmux)로 결정되면 pane이 관찰 표면이고 native bridge는 off다. 명시적 headless만 native bridge default on이다. 워커마다 `claude agents` 행이 생기고, Enter를 누르면 그 워커의 tmux pane이 읽기 전용으로 열린다. 필요 시 `--no-native-bridge-ui`로 opt-out 한다.
 
 **전환 방법:**
 
@@ -323,8 +322,9 @@ Claude의 Bash 도구처럼 비TTY 호출자는 tmux 안이라도 headless다. �
 사람이 터미널에서 직접 치면 tmux/psmux interactive pane을 사용하고, mux가 없으면 설치 안내 오류로
 끝낸다. headless도 tmux/psmux 방에서 돌기 때문에 mux가 없으면 같은 오류로 끝난다.
 
-headless의 관전 창은 `claude agents` 행이다. macOS/Linux에서는 호출자 tmux 창을 나누지 않는다.
-나누려면 `--auto-attach`를 명시한다(Windows는 agents 행이 없어 기본 켬).
+macOS/Linux에서는 자동으로 선택한 headless와 명시한 headless 모두 native bridge UI가 기본으로 켜진다.
+`claude agents`에서 워커를 선택하면 tmux pane이 읽기 전용으로 열린다. UI를 끄려면 `--no-native-bridge-ui`를 쓴다.
+interactive에서는 native bridge UI가 꺼진다. headless에서 호출자 창을 나누려면 `--auto-attach`를 쓴다. Windows에서는 agents 행이 없어 창 분할이 기본이다.
 
 `headless`는 다음처럼 명시적으로 선택할 수 있다.
 
@@ -335,10 +335,7 @@ Bash("tfx multi --teammate-mode headless --assign 'cli:prompt:role' ...", run_in
 - 사용자가 "조용히" 또는 "백그라운드로만"을 명시한 경우
 - 원격/CI/non-TTY처럼 pane 관찰이 불가능하거나 가치가 없는 실행
 
-워커 수만으로 headless로 자동 전환하는 임계값은 두지 않는다. pane 가독성은 화면·작업 성격에
-따라 달라지므로, 많은 워커도 `auto`와 대시보드를 유지하고 필요하면 호출자가 위 플래그로
-opt-in 한다. 명시적 `--teammate-mode headless`에서는 native bridge UI가 default on이고,
-interactive(tmux/psmux)에서는 off다.
+워커 수만으로 headless로 전환하지 않는다.
 
 ## 실행
 

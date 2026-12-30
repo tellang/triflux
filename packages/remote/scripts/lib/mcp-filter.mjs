@@ -166,6 +166,7 @@ function resolveAutoProfile(agentType = "") {
     case "scientist":
     case "scientist-deep":
     case "document-specialist":
+    case "researcher":
     case "explore":
       return "explore";
     case "code-reviewer":

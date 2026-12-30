@@ -219,7 +219,7 @@ ${rerouteFunc}`;
         `#!/usr/bin/env bash
 set -uo pipefail
 if [[ "\${1:-}" == "__rerouted_probe" ]]; then
-  echo "REROUTED: MODE=\${TFX_CLI_MODE:-unset} FROM=\${TFX_REROUTED_FROM:-unset}"
+  echo "REROUTED: MODE=\${TFX_CLI_MODE:-unset} FROM=\${TFX_REROUTED_FROM:-unset} PERMISSION=\${TFX_EXECUTION_MODE:-unset}"
   exit 0
 fi
 CODEX_BIN="echo"
@@ -228,6 +228,7 @@ AGENT_TYPE="__rerouted_probe"
 PROMPT="test"
 MCP_PROFILE="auto"
 CLI_TYPE="codex"
+TFX_EXECUTION_MODE="read_only"
 TFX_ANTIGRAVITY_OK="1"
 TFX_TMP="${isolatedTmp}"
 ${rerouteFixture}
@@ -250,7 +251,11 @@ auto_reroute codex
 
       // exec로 프로세스가 교체되므로 전환 메시지만 확인
       assert.match(out(result), /Codex → Antigravity 자동 전환/);
-      assert.match(out(result), /REROUTED: MODE=antigravity FROM=codex/);
+      // Jev가 좁힌 권한은 다른 CLI로 넘어가도 유지한다.
+      assert.match(
+        out(result),
+        /REROUTED: MODE=antigravity FROM=codex PERMISSION=read_only/,
+      );
     });
 
     it("2. Antigravity readiness 미설정 시 codex 대체 CLI 미설치", () => {

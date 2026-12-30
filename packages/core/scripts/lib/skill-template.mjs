@@ -1,3 +1,10 @@
+export const HARNESS_RULES = [
+  "tfx-routing.md",
+  "tfx-stack-coexistence.md",
+  "tfx-escalation-chain.md",
+];
+export const WT_RULE = "tfx-psmux.md";
+
 const FRONTMATTER_RE = /^---\r?\n(?:([\s\S]*?)\r?\n)?---\r?\n?/;
 
 function parseBoolean(raw) {

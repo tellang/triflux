@@ -48,7 +48,11 @@ import {
 } from "./lib/machine-profile.mjs";
 import { CODEX_FAMILY_PROFILES } from "./lib/model-family-resolver.mjs";
 import { offerPeerPermission } from "./lib/native-peer-permissions.mjs";
-import { parseFrontmatter } from "./lib/skill-template.mjs";
+import {
+  HARNESS_RULES,
+  parseFrontmatter,
+  WT_RULE,
+} from "./lib/skill-template.mjs";
 import { resolveStableNodeBin } from "./lib/stable-node.mjs";
 import { isTestRun, writesRealHomeInTest } from "./lib/test-env.mjs";
 import { offerTmrInstall } from "./lib/tmr-install.mjs";
@@ -1201,7 +1205,7 @@ function syncAgyManagedSkills({
 
 // 스킬은 triflux clone 밖에서도 호출된다. clone 이 없는 기기에서도 rules 문서를 읽도록
 // 패키지에 든 사본을 설치된 스킬 옆에 둔다. ~/.claude/rules 는 모든 세션이 자동 로드하므로
-// 쓰지 않는다. 배포 대상은 scripts/lint-skills.mjs 의 DISTRIBUTED_RULES 와 맞춘다.
+// 쓰지 않는다.
 function installRuleDoc(pluginRoot, skillDir, ruleFile) {
   const src = join(pluginRoot, ".claude", "rules", ruleFile);
   const dst = join(skillDir, "references", ruleFile);
@@ -1278,12 +1282,14 @@ export function syncSkills({
   const codexHarness = join(codexDir, "skills", "tfx-harness");
   if (existsSync(join(codexHarness, MANAGED_CODEX_SKILL_MARKER)))
     harnessDirs.push(codexHarness);
-  for (const dir of harnessDirs)
-    if (installRuleDoc(pluginRoot, dir, "tfx-routing.md")) result.changed++;
+  for (const dir of harnessDirs) {
+    for (const file of HARNESS_RULES)
+      if (installRuleDoc(pluginRoot, dir, file)) result.changed++;
+  }
   // 플랫폼 제외로 보존된 사용자 사본은 건드리지 않는다.
   if (
     isSkillSupportedOnPlatform(join(source, "tfx-wt"), platform) &&
-    installRuleDoc(pluginRoot, join(destination, "tfx-wt"), "tfx-psmux.md")
+    installRuleDoc(pluginRoot, join(destination, "tfx-wt"), WT_RULE)
   )
     result.changed++;
   return result;

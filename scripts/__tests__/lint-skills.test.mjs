@@ -275,12 +275,12 @@ describe("lint-skills", () => {
         writeSkill(
           root,
           "tfx-bad",
-          `${FRONT}.claude/rules/tfx-escalation-chain.md`,
+          `${FRONT}.claude/rules/tfx-doc-governance.md`,
         );
         writeSkill(
           root,
           "tfx-good",
-          `${FRONT}.claude/rules/tfx-routing.md .claude/rules/tfx-psmux.md`,
+          `${FRONT}.claude/rules/tfx-routing.md .claude/rules/tfx-psmux.md .claude/rules/tfx-stack-coexistence.md .claude/rules/tfx-escalation-chain.md`,
         );
         const problems = lintSkills({
           skillsDir: join(root, "skills"),

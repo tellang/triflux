@@ -953,7 +953,8 @@ auto_reroute() {
   [[ -z "$effective_candidates_json" ]] || export TFX_REROUTE_CANDIDATES_JSON="$effective_candidates_json"
   [[ "$same_vendor_fresh" -ne 1 ]] || export TFX_SAME_VENDOR_FRESH_SESSION=1
   declare -F cleanup_workers >/dev/null && cleanup_workers
-  TFX_CLI_MODE="$target_cli" exec bash "${BASH_SOURCE[0]}" \
+  # Jev가 좁힌 권한은 셸 변수에만 있어, 넘기지 않으면 재실행이 기본값 bypass로 돌아간다.
+  TFX_CLI_MODE="$target_cli" TFX_EXECUTION_MODE="${TFX_EXECUTION_MODE:-auto}" exec bash "${BASH_SOURCE[0]}" \
     "$AGENT_TYPE" "$PROMPT" "$MCP_PROFILE" "${USER_TIMEOUT:-}" "${CONTEXT_FILE:-}" "${MCP_TASK_FILE:-}"
 }
 
@@ -1061,6 +1062,7 @@ route_agent() {
     TFX_VERIFIER_OVERRIDE="$TFX_VERIFIER_OVERRIDE" \
     TFX_ANTIGRAVITY_FALLBACK="$TFX_ANTIGRAVITY_FALLBACK" \
     TFX_REVIEW_AUTHOR_TIER="$TFX_REVIEW_AUTHOR_TIER" \
+    TFX_REVIEW_SLOT="$REVIEW_SLOT" \
     TFX_PLAN_REVIEW_GATE="$TFX_PLAN_REVIEW_GATE" \
     TFX_TMP="$TFX_TMP" \
     "${query[@]}"
@@ -1171,6 +1173,9 @@ TFX_REVIEW_AUTHOR_TIER="${TFX_REVIEW_AUTHOR_TIER:-high}"
 TFX_PLAN_REVIEW_GATE="${TFX_PLAN_REVIEW_GATE:-0}"
 TFX_CODEX_PROFILE="${TFX_CODEX_PROFILE:-auto}"
 TFX_EXECUTION_MODE="${TFX_EXECUTION_MODE:-auto}"
+# 워커 안에서 다시 실행한 라우터가 바깥 리뷰 순번을 이어받지 않게 한다.
+REVIEW_SLOT="${TFX_REVIEW_SLOT:-}"
+unset TFX_REVIEW_SLOT
 CANDIDATES_JSON="[]"
 EXCLUDED_JSON="[]"
 FRESH_SESSION_REQUIRED=0
@@ -1791,7 +1796,7 @@ heartbeat_monitor() {
   local interval="${2:-${TFX_HEARTBEAT_INTERVAL:-10}}"
   local stall_threshold="${3:-${TFX_STALL_THRESHOLD:-1200}}"
   local expected_duration="${TFX_EXPECTED_DURATION_SEC:-}"
-  local last_size=0 stall_count=0 jev_stall_hits=0 jev_grace_granted=0
+  local last_size=0 stall_count=0 jev_stall_hits=0 jev_grace_granted=0 jev_next_check=60
   local pid_gone=false
   local post_exit_checks=0
   local max_post_exit_checks=6  # fallback drain: 6 intervals (fork PID 미발견 시)
@@ -1835,6 +1840,7 @@ heartbeat_monitor() {
       stall_count=0
       jev_stall_hits=0
       jev_grace_granted=0
+      jev_next_check=60
       if [[ "$pid_gone" == "true" ]]; then
         local _fi="forked"; [[ -n "$last_known_forks" ]] && _fi="forks:${last_known_forks// /,}"
         echo "[tfx-heartbeat] pid=$pid elapsed=${elapsed}s output=${current_size}B${expected_suffix} status=active(${_fi})" >&2
@@ -1864,7 +1870,9 @@ heartbeat_monitor() {
           echo "[tfx-heartbeat] pid=$pid elapsed=${elapsed}s output=${current_size}B${expected_suffix} status=draining(${post_exit_checks}/${max_post_exit_checks})" >&2
         fi
       else
-        if [[ "$stall_count" -ge 60 && "$stall_count" -lt "$stall_threshold" ]] && jev_enabled; then
+        # 출력이 그대로인 동안에는 같은 로그를 매번 다시 묻지 않고 간격을 두 배씩 늘린다.
+        if [[ "$stall_count" -ge "$jev_next_check" && "$stall_count" -lt "$stall_threshold" ]] && jev_enabled; then
+          jev_next_check=$((stall_count * 2))
           local _jev_bridge="" _jev_out=""
           if declare -f resolve_bridge_script >/dev/null 2>&1; then
             _jev_bridge="$(resolve_bridge_script 2>/dev/null || true)"
@@ -1893,6 +1901,7 @@ heartbeat_monitor() {
               if [[ "$_jev_grace_out" == *'"status":"progressing"'* ]]; then
                 jev_grace_granted=1
                 stall_count=0
+                jev_next_check=60
                 last_size=$current_size
                 echo "[tfx-heartbeat] pid=$pid elapsed=${elapsed}s Jev progressing 판정으로 stall 유예 1회 부여" >&2
                 continue
@@ -1932,6 +1941,7 @@ process.stdout.write(JSON.stringify({
             if [[ -n "$_intervene_payload" ]] && printf '%s\n' "$_intervene_payload" | "${NODE_BIN:-node}" "$_bridge_script" intervene-run --payload-file -; then
               jev_grace_granted=1
               stall_count=0
+              jev_next_check=60
               last_size=$current_size
               continue
             fi
@@ -2457,6 +2467,8 @@ apply_jev_pre_route() {
     --cli-type "${CLI_TYPE/claude-native/claude}" \
     --cli-mode "$TFX_CLI_MODE" \
     --candidates-json "${CANDIDATES_JSON:-[]}" \
+    --execution-mode "${TFX_EXECUTION_MODE:-auto}" \
+    --mcp-profile "${MCP_PROFILE:-auto}" \
     --prompt "$recommendation_task" \
     --worker-model --delimited); then
     return 0
@@ -2943,6 +2955,12 @@ FALLBACK_EOF
       err_preview=$(tail -c 1024 "$STDERR_LOG" 2>/dev/null || echo "에러 정보 없음")
       team_complete_task "failed" "exit_code=${exit_code}: ${err_preview}"
     fi
+  fi
+
+  # 재라우팅과 중첩 실행을 거친 뒤 마지막으로 쓰는 기록이라 실제로 끝난 CLI를 가리킨다.
+  if [[ -n "${TFX_WORKER_MODEL_FILE:-}" ]]; then
+    printf '{"cli":"%s","exitCode":%d}\n' "$CLI_TYPE" "$exit_code" > "${TFX_WORKER_MODEL_FILE%.model.json}.final.json" \
+      || echo "[tfx-route] 최종 CLI 기록 실패" >&2
   fi
 
   # 후처리기는 이 라우터와 같은 디렉터리의 것을 먼저 쓴다. 설치본 경로를 고정하면 라우터와 후처리기의

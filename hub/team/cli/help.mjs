@@ -6,7 +6,8 @@ export function renderTeamHelp() {
 
   ${BOLD}Usage${RESET}
     ${WHITE}tfx multi "작업 설명"${RESET}
-    ${WHITE}tfx multi --agents codex,antigravity --lead claude "작업"${RESET}
+    ${WHITE}tfx multi --agents codex --lead claude "작업"${RESET}
+    ${WHITE}tfx multi --assign 'codex:작업 A:executor' --assign 'antigravity:작업 B:writer'${RESET} ${DIM}(워커가 둘 이상이면 작업을 각각 지정. 본문이 역할 이름으로 끝나면 뒤에 ':'를 붙임)${RESET}
     ${WHITE}tfx multi --teammate-mode tmux "작업"${RESET}
     ${WHITE}tfx multi --teammate-mode headless "작업"${RESET}
     ${WHITE}tfx multi --teammate-mode headless --model ID --effort high "작업"${RESET} ${DIM}(명시값 우선, 한쪽만 지정해도 자동 추천으로 나머지를 채우지 않음)${RESET}

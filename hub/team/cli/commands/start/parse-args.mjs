@@ -16,6 +16,8 @@ const AGENT_TO_CLI = createRequire(import.meta.url)("../../../agent-map.json");
  *   1. 첫 번째 콜론 앞 = CLI 이름
  *   2. 마지막 콜론 뒤가 agent-map.json에 있으면 role, 나머지가 prompt
  *   3. 그 외에는 첫 콜론 뒤 전체가 prompt, role은 빈 문자열
+ *   4. GitHub 검색 필터 "label:triage"는 역할로 읽지 않는다
+ *   5. 본문이 역할 이름으로 끝나면 뒤에 콜론을 하나 더 붙여 역할이 없음을 밝힌다
  */
 function parseAssignValue(raw) {
   const firstColon = raw.indexOf(":");
@@ -30,8 +32,20 @@ function parseAssignValue(raw) {
       .slice(lastColon + 1)
       .trim()
       .toLowerCase();
-    if (Object.hasOwn(AGENT_TO_CLI, candidate)) {
+    if (
+      Object.hasOwn(AGENT_TO_CLI, candidate) &&
+      !(candidate === "triage" && /\blabel$/iu.test(rest.slice(0, lastColon)))
+    ) {
       return { cli, prompt: rest.slice(0, lastColon).trim(), role: candidate };
+    }
+    if (!candidate) {
+      const prompt = rest.slice(0, lastColon);
+      const suffix = prompt.slice(prompt.lastIndexOf(":") + 1);
+      if (
+        prompt.includes(":") &&
+        Object.hasOwn(AGENT_TO_CLI, suffix.trim().toLowerCase())
+      )
+        return { cli, prompt: prompt.trim(), role: "" };
     }
   }
 
@@ -39,7 +53,7 @@ function parseAssignValue(raw) {
 }
 
 export function parseTeamArgs(args = []) {
-  let agents = ["codex", "antigravity"];
+  let agents = ["codex"];
   let lead = "claude";
   let layout = "2x2";
   let teammateMode = "auto";

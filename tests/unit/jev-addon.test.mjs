@@ -292,15 +292,14 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
     assert.equal(sm.serialize().stuckCounter, 2);
   });
 
-  it("Hook 2: processHandoffWithJev가 부실한 완료 보고를 needs_read 또는 retry로 보정한다", async () => {
+  it("Hook 2: processHandoffWithJev가 부실한 완료 보고를 needs_read로 낮춘다", async () => {
     const rawText = [
       "수정을 마쳤습니다.",
       "--- HANDOFF ---",
       "status: ok",
       "lead_action: accept",
       "verdict: 모든 테스트 통과 및 구현 완료",
-      "files_changed:",
-      "  - hub/index.mjs",
+      "files_changed: hub/index.mjs",
     ].join("\n");
 
     const needsRead = await processHandoffWithJev(
@@ -320,8 +319,9 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
         client: async () => ({ choice: "retry", confidence: 0.93 }),
       },
     );
-    assert.equal(retryVerdict.handoff.status, "partial");
-    assert.equal(retryVerdict.handoff.lead_action, "retry");
+    assert.equal(retryVerdict.handoff.status, "ok");
+    assert.equal(retryVerdict.handoff.lead_action, "needs_read");
+    assert.equal(retryVerdict.handoff._jev.lead_action, "retry");
 
     const emptyFilesText = [
       "조사만 마쳤습니다.",
@@ -331,6 +331,19 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       "verdict: 조사 완료",
       "files_changed: none",
     ].join("\n");
+    let calls = 0;
+    const malformed = await processHandoffWithJev(
+      rawText.replace("status: ok", "status: ???"),
+      { exitCode: 0, gitDiffFiles: ["hub/index.mjs"] },
+      {
+        client: async () => {
+          calls++;
+          return { choice: "accept", confidence: 0.99 };
+        },
+      },
+    );
+    assert.equal(malformed.handoff.lead_action, "needs_read");
+    assert.equal(calls, 0);
     const blockedAccept = await processHandoffWithJev(
       emptyFilesText,
       { exitCode: 0, gitDiffFiles: [] },
@@ -362,6 +375,26 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       },
     );
     assert.equal(res?.status, "waiting_input");
+
+    let state = "";
+    await judgeWorkerHealth(
+      {
+        stderrTail:
+          "Error: connect 10.0.0.1:80 private-host\nError: connect 10.0.0.2:81 private-host\nbuild failed",
+        elapsedSec: 120,
+      },
+      {
+        client: async (request) => {
+          state = JSON.stringify(request);
+          return { choice: "progressing", confidence: 0.9 };
+        },
+      },
+    );
+    assert.match(
+      state,
+      /errorLines[^\d]*3.*distinctErrors[^\d]*2.*maxSameError[^\d]*2/,
+    );
+    assert.doesNotMatch(state, /private-host/);
 
     const dir = mkdtempSync(join(tmpdir(), "jev-tail-"));
     try {
@@ -438,6 +471,26 @@ describe("jev-addon: 5대 훅 도메인 동작 검증", () => {
       assert.equal(summary.fallbacks, 1);
       assert.equal(summary.byHook.same_failure_cause.interventions, 1);
       assert.equal(summary.byHook.busy_action.fallbacks, 1);
+
+      // 한 요청의 질문 셋은 지연을 한 번만 세고, 최종 선택 행은 응답 수에 넣지 않는다.
+      const rows = [
+        ...["a", "b", "c"].map((hook) => ({
+          hook,
+          batchId: "one",
+          intervened: true,
+          durationMs: 300,
+        })),
+        { hook: "d", batchId: "two", intervened: true, durationMs: 100 },
+        { hook: "task_routing", kind: "decision", changed: ["model"] },
+        { hook: "task_routing", kind: "decision", changed: [] },
+      ];
+      writeFileSync(statsFile, rows.map((r) => JSON.stringify(r)).join("\n"));
+      const batched = summarizeJevStats({ statsFile });
+      assert.deepEqual(
+        [batched.total, batched.requests, batched.avgMs],
+        [4, 2, 200],
+      );
+      assert.deepEqual([batched.decisions, batched.changed], [2, 1]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

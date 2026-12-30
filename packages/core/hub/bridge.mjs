@@ -51,6 +51,8 @@ export function parseArgs(argv) {
       "cli-type": { type: "string" },
       "cli-mode": { type: "string" },
       "candidates-json": { type: "string" },
+      "execution-mode": { type: "string" },
+      "mcp-profile": { type: "string" },
       "available-servers": { type: "string" },
       prompt: { type: "string" },
       cwd: { type: "string" },
@@ -1063,30 +1065,81 @@ async function cmdJudgeRoute(args) {
           .map((s) => s.trim())
           .filter(Boolean);
 
-    const { isJevEnabled, judgeTaskRouting } = await import(
+    const { isJevEnabled, judgeTaskRouting, recordJevStat } = await import(
       "./lib/jev-addon.mjs"
     );
     if (!isJevEnabled() && !args["worker-model"] && !hasCandidatesArg) {
       if (args.delimited) return true;
       return emitJson({ ok: true, enabled: false, routing: null });
     }
+    const env = process.env;
+    const { isVendorPinned, reconcileCandidatesWithJev } = await import(
+      "../scripts/lib/vendor-priority-policy.mjs"
+    );
+    const explicitCliMode = Boolean(cliMode && cliMode !== "auto");
+    const isReview = ["code-reviewer", "quality-reviewer"].includes(agentType);
+    const retrying = Boolean(
+      env.TFX_RETRY_SNAPSHOT || env.TFX_RETRY_SNAPSHOT_FILE,
+    );
+    const modelInputs = (cli, candidate) => {
+      const sameProvider = !env.TFX_WORKER_CLI || env.TFX_WORKER_CLI === cli;
+      const explicitProfile =
+        cli === "codex"
+          ? env.TFX_CODEX_PROFILE
+          : cli === "antigravity" || cli === "agy"
+            ? env.TFX_GEMINI_PROFILE
+            : "auto";
+      return {
+        model: sameProvider ? env.TFX_WORKER_MODEL : undefined,
+        effort: sameProvider ? env.TFX_WORKER_EFFORT : undefined,
+        // 상위 등급 리뷰는 후보표가 정한 프로필을 실행까지 유지한다.
+        profile:
+          (!explicitProfile || explicitProfile === "auto") &&
+          isReview &&
+          env.TFX_REVIEW_AUTHOR_TIER === "top"
+            ? candidate?.profile || "auto"
+            : explicitProfile,
+      };
+    };
+    const executionMode = args["execution-mode"];
+    const requestedMcp = args["mcp-profile"];
+    // 벤더, 모델, 권한, MCP가 모두 정해졌으면 판정을 받아도 쓸 곳이 없다.
+    const settled = () => {
+      const vendorPinned = isVendorPinned(
+        Array.isArray(parsedCandidates) ? parsedCandidates : [],
+        explicitCliMode,
+      );
+      const inputs = modelInputs(parsedCandidates?.[0]?.cli || cliType);
+      return (
+        vendorPinned &&
+        (retrying ||
+          isReview ||
+          Boolean(inputs.model || inputs.effort) ||
+          Boolean(inputs.profile && inputs.profile !== "auto")) &&
+        Boolean(executionMode && executionMode !== "auto") &&
+        Boolean(requestedMcp && requestedMcp !== "auto")
+      );
+    };
     let routingFailure;
-    const routing = isJevEnabled()
-      ? await judgeTaskRouting(
-          {
-            prompt,
-            agentType,
-            cliType,
-            availableServers,
-          },
-          {
-            includeDiagnostics: Boolean(args["worker-model"]),
-            onDiagnostic: (reason) => {
-              routingFailure = reason;
+    if (isJevEnabled() && args["worker-model"] && settled())
+      routingFailure = "all_decisions_fixed";
+    const routing =
+      isJevEnabled() && !routingFailure
+        ? await judgeTaskRouting(
+            {
+              prompt,
+              agentType,
+              cliType,
+              availableServers,
             },
-          },
-        )
-      : null;
+            {
+              includeDiagnostics: Boolean(args["worker-model"]),
+              onDiagnostic: (reason) => {
+                routingFailure = reason;
+              },
+            },
+          )
+        : null;
 
     let effectiveCli = cliType;
     let adjustedCandidates = Array.isArray(parsedCandidates)
@@ -1095,14 +1148,11 @@ async function cmdJudgeRoute(args) {
     let vendorReconcile = null;
 
     if (Array.isArray(parsedCandidates) && parsedCandidates.length > 0) {
-      const { reconcileCandidatesWithJev } = await import(
-        "../scripts/lib/vendor-priority-policy.mjs"
-      );
       vendorReconcile = reconcileCandidatesWithJev(
         parsedCandidates,
         routing?.vendorAdjustment || null,
         {
-          explicitCliMode: Boolean(cliMode && cliMode !== "auto"),
+          explicitCliMode,
         },
       );
       adjustedCandidates = vendorReconcile.candidates;
@@ -1116,34 +1166,54 @@ async function cmdJudgeRoute(args) {
       const { resolveWorkerModel } = await import(
         "../scripts/lib/agent-route-policy.mjs"
       );
-      const env = process.env;
-      const sameProvider =
-        !env.TFX_WORKER_CLI || env.TFX_WORKER_CLI === effectiveCli;
-      workerModel = await resolveWorkerModel(
-        {
-          task: prompt,
-          agent: agentType,
-          cli: effectiveCli,
-          model: sameProvider ? env.TFX_WORKER_MODEL : undefined,
-          effort: sameProvider ? env.TFX_WORKER_EFFORT : undefined,
-          profile:
-            effectiveCli === "codex"
-              ? env.TFX_CODEX_PROFILE
-              : effectiveCli === "antigravity" || effectiveCli === "agy"
-                ? env.TFX_GEMINI_PROFILE
-                : "auto",
-          nested: Boolean(
-            env.TFX_WORKER_INDEX ||
-              env.TFX_TEAM_NAME ||
-              env.TFX_WORKER_SANDBOX_SCOPE,
-          ),
-          protectedPolicy:
-            env.TFX_RETRY_SNAPSHOT || env.TFX_RETRY_SNAPSHOT_FILE
-              ? "retry"
-              : null,
-        },
-        { routing, fallbackReason: routingFailure },
-      );
+      const modelRequest = {
+        task: prompt,
+        agent: agentType,
+        cli: effectiveCli,
+        ...modelInputs(effectiveCli, adjustedCandidates?.[0]),
+        nested: Boolean(
+          env.TFX_WORKER_INDEX ||
+            env.TFX_TEAM_NAME ||
+            env.TFX_WORKER_SANDBOX_SCOPE,
+        ),
+        protectedPolicy: retrying ? "retry" : null,
+      };
+      workerModel = await resolveWorkerModel(modelRequest, {
+        routing,
+        fallbackReason: routingFailure,
+      });
+      if (routing) {
+        try {
+          const { resolveMcpProfile } = await import(
+            "../scripts/lib/mcp-filter.mjs"
+          );
+          const byRule = await resolveWorkerModel(modelRequest, {
+            routing: null,
+          });
+          recordJevStat({
+            hook: "task_routing",
+            kind: "decision",
+            changed: [
+              effectiveCli !== cliType && "vendor",
+              (workerModel.model !== byRule.model ||
+                workerModel.effort !== byRule.effort) &&
+                "model",
+              // auto는 bypass로 실행된다.
+              executionMode === "auto" &&
+                ["read_only", "workspace_auto"].includes(
+                  routing.executionMode,
+                ) &&
+                "execution_mode",
+              requestedMcp === "auto" &&
+                routing.mcpProfile &&
+                routing.mcpProfile !== resolveMcpProfile(agentType, "auto") &&
+                "mcp_profile",
+            ].filter(Boolean),
+          });
+        } catch {
+          // 통계 실패가 라우팅 판정을 막지 않게 한다.
+        }
+      }
     }
     if (args.delimited) {
       if (!routing && !workerModel && !hasCandidatesArg) return true;

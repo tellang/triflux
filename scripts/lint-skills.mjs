@@ -3,7 +3,11 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { parseFrontmatter } from "./lib/skill-template.mjs";
+import {
+  HARNESS_RULES,
+  parseFrontmatter,
+  WT_RULE,
+} from "./lib/skill-template.mjs";
 
 const FRONTMATTER_RE = /^---\r?\n(?:([\s\S]*?)\r?\n)?---\r?\n?/;
 const SKILL_NAME_RE = /^[a-z][a-z0-9-]*$/;
@@ -15,8 +19,7 @@ const TOC_THRESHOLD_LINES = 100;
 const TOC_SEARCH_LINES = 30;
 const TOC_RE = /^##\s+(?:목차|Contents)\s*$/m;
 const RULES_REF_RE = /\.claude\/rules\/([\w-]+\.md)/g;
-// setup.mjs 가 스킬 옆에 복사해 설치본에서도 보이는 rules 문서. 배포를 늘릴 때 여기만 고친다.
-export const DISTRIBUTED_RULES = new Set(["tfx-routing.md", "tfx-psmux.md"]);
+export const DISTRIBUTED_RULES = new Set([...HARNESS_RULES, WT_RULE]);
 
 function normalizePath(path) {
   return path.replace(/\\/g, "/");
