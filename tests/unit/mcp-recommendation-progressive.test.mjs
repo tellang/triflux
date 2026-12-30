@@ -70,6 +70,8 @@ test("Progressive recommendations overlap while pane dispatch order stays stable
     },
   );
   try {
+    for (let i = 0; i < 200 && state.started.length < 3; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 10));
     assert.deepEqual([...state.started], ["first", "second", "third"]);
     assert.equal(state.commands.length, 0);
   } finally {

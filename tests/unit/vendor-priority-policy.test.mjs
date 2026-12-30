@@ -1,10 +1,22 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { dirname, resolve } from "node:path";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { shiftCodexAgentProfile } from "../../scripts/lib/agent-route-policy.mjs";
 import {
+  resolveCodexAgentProfile,
+  shiftCodexAgentProfile,
+} from "../../scripts/lib/agent-route-policy.mjs";
+import {
+  assignReviewSlots,
   ROLE_PRIORITY_TABLE,
   reconcileCandidatesWithJev,
   resolveRoleCandidates,
@@ -328,5 +340,109 @@ describe("vendor-priority-policy: 6개 역할군 후보 순서 및 규칙 검증
       quotaSnapshot: makeSnapshot(),
     });
     assert.equal(allDead.candidates.length, 0);
+  });
+
+  it("후보표의 모든 역할을 --assign과 라우터가 알고 Codex 등급도 정책에 있다", () => {
+    const map = JSON.parse(
+      readFileSync(join(PROJECT_ROOT, "hub/team/agent-map.json"), "utf8"),
+    );
+    for (const role of Object.keys(ROLE_PRIORITY_TABLE)) {
+      assert.ok(Object.hasOwn(map, role), `${role}: agent-map에 없음`);
+      assert.ok(resolveCodexAgentProfile(role), `${role}: Codex 등급 없음`);
+    }
+    for (const [role, profile] of [
+      ["summarizer", "luna_low"],
+      ["classifier", "luna_low"],
+      ["triage", "luna_low"],
+      ["translator", "luna_low"],
+      ["formatter", "luna_low"],
+      ["researcher", "terra_high"],
+    ])
+      assert.equal(resolveCodexAgentProfile(role), profile, role);
+  });
+
+  it("함께 뜬 리뷰어는 작성 벤더를 뺀 서로 다른 벤더를 고르고 Jev가 다시 모으지 못한다", () => {
+    assert.deepEqual(assignReviewSlots(["executor", "code-reviewer"]), [
+      undefined,
+      undefined,
+    ]);
+    assert.deepEqual(
+      assignReviewSlots(["code-reviewer", "executor", "quality-reviewer"]),
+      [0, undefined, 1],
+    );
+    const pick = (author, slot, snapshot = {}) =>
+      resolveRoleCandidates({
+        agent: "code-reviewer",
+        env: cleanEnv({ TFX_REVIEW_AUTHOR: author, TFX_REVIEW_SLOT: slot }),
+        available: { codex: true, antigravity: true, claude: true },
+        quotaSnapshot: makeSnapshot(snapshot),
+      }).candidates;
+    for (const author of ["codex", "claude", "antigravity"]) {
+      const vendors = [pick(author, "0")[0].cli, pick(author, "1")[0].cli];
+      assert.equal(new Set(vendors).size, 2, author);
+      assert.ok(!vendors.includes(author), author);
+    }
+    // 95%를 넘긴 벤더도 두 번째 리뷰에는 쓰고, 소진되거나 쿨다운인 벤더는 쓰지 않는다.
+    assert.notEqual(
+      pick("claude", "0", { antigravity: 96 })[0].cli,
+      pick("claude", "1", { antigravity: 96 })[0].cli,
+    );
+    for (const blocked of [{ antigravity: 100 }, { agyCooldown: true }])
+      for (const slot of ["0", "1"])
+        assert.equal(pick("claude", slot, blocked)[0].cli, "codex");
+
+    const second = pick("codex", "1");
+    const reconciled = reconcileCandidatesWithJev(second, {
+      taskTrait: "deep_architecture",
+      confidence: 0.99,
+    });
+    assert.equal(reconciled.candidates[0].cli, second[0].cli);
+  });
+
+  it("벤더, 모델, 권한, MCP가 모두 정해진 작업은 Jev에 묻지 않고 하나라도 열려 있으면 묻는다", (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "tfx-settled-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const log = join(dir, "jev.log");
+    // Jev CLI의 첫 인자가 choice나 noul이라 node가 같은 이름의 파일을 실행한다.
+    for (const name of ["choice", "noul"])
+      writeFileSync(
+        join(dir, name),
+        `require('node:fs').appendFileSync(${JSON.stringify(log)}, 'x');
+console.log(JSON.stringify({ choice: 'keep', value: false, confidence: 0.95 }));
+`,
+      );
+    const asked = (executionMode, mcpProfile) => {
+      rmSync(log, { force: true });
+      const run = spawnSync(
+        process.execPath,
+        [
+          BRIDGE_SCRIPT,
+          "judge-route",
+          ...["--agent", "executor", "--cli-type", "codex"],
+          ...["--cli-mode", "codex", "--candidates-json", "[]"],
+          ...["--execution-mode", executionMode, "--mcp-profile", mcpProfile],
+          ...["--prompt", "작업", "--worker-model"],
+        ],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            HOME: dir,
+            TFX_JEV: "1",
+            TFX_JEV_CLI: process.execPath,
+            TFX_JEV_STATS: "0",
+            TFX_WORKER_CLI: "codex",
+            TFX_WORKER_MODEL: "chosen",
+            TFX_WORKER_EFFORT: "high",
+          },
+        },
+      );
+      assert.equal(run.status, 0, run.stderr);
+      return existsSync(log);
+    };
+    assert.equal(asked("read_only", "none"), false);
+    assert.equal(asked("auto", "none"), true);
+    assert.equal(asked("read_only", "auto"), true);
   });
 });

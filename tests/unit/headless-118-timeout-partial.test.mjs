@@ -77,3 +77,15 @@ describe("issue #118 review R1 HIGH — cleanStaleResultArtifacts", () => {
     assert.equal(existsSync(`${RESULT_FILE}.err`), false, ".err 제거 확인");
   });
 });
+
+it("빈 표준 출력은 실패한 명령의 stderr를 가리지 않는다", () => {
+  mkdirSync(TEST_DIR, { recursive: true });
+  try {
+    writeFileSync(RESULT_FILE, "\n");
+    writeFileSync(`${RESULT_FILE}.err`, "failure");
+    assert.equal(readResult(RESULT_FILE, ""), "[stderr] failure");
+  } finally {
+    cleanStaleResultArtifacts(RESULT_FILE);
+    rmSync(TEST_DIR, { recursive: true, force: true });
+  }
+});

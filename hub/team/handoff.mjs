@@ -17,7 +17,7 @@ lead_action: accept | needs_read | retry | reassign
 verdict: <one sentence>
 files_changed: <comma-separated repo-root relative paths or "none">
 confidence: high | medium | low
-Set status: ok only after you have verified the work (file/diff/test evidence) — unverified claims must use partial or failed.`;
+Use ok only for a completed task supported by evidence. Cite the evidence or remaining gap in the verdict. A completed review can report defects.`;
 
 function parseHandoff(rawText) {
   if (!rawText || typeof rawText !== "string") return null;
@@ -46,17 +46,19 @@ function parseHandoff(rawText) {
       .toLowerCase()
       .replace(/\s+/g, "_");
     const value = line.slice(colonIdx + 1).trim();
+    if (Object.hasOwn(parsed, key)) return null;
     if (key && value) parsed[key] = value;
   }
 
   if (parsed.files_changed) {
-    if (parsed.files_changed === "none") {
+    if (/^(?:none|"none"|'none')$/i.test(parsed.files_changed)) {
       parsed.files_changed = [];
     } else {
       parsed.files_changed = parsed.files_changed
         .split(",")
         .map((f) => f.trim())
         .filter(Boolean);
+      if (!parsed.files_changed.length) return null;
     }
   }
 
@@ -73,74 +75,179 @@ function validateEnum(value, allowed) {
   return allowed.includes(normalized) ? normalized : null;
 }
 
+// 문장을 다 이해할 수 없으므로 분명한 0건과 이미 고쳤다는 표현만 뺀다.
+const RESOLVED_OUTCOMES = [
+  /(?<![\d/])\b(?:no|0|zero|without(?: any)?)\s+(?:(?:tests?|checks?|lint|build)\s+)?(?:skip\w*|omit\w*|fail\w*|errors?)\b(?!\s*[:=]?\s*\d)/giu,
+  /\b(?:fail\w*|skip\w*|omit\w*|errors?)\s*[:=]\s*0\b/giu,
+  /(?<![\d/])0\s*(?:건|개)\s*(?:실패|생략|누락|건너뜀|스킵)(?!\s*[:=]?\s*\d)/gu,
+  /(?<!\d\s*(?:건|개)?\s*)(?:실패|생략|누락|건너뜀|스킵)\s*[:=]?\s*0\s*(?:건|개)/gu,
+  /(?:실패|생략|누락|건너뛴|스킵)(?:한|된)?\s*(?:테스트|검사|항목)?\s*(?:은|는|이|가|도)?\s*없(?:음|이|다|었|습)/gu,
+  /(?<!(?:\bnot|n['’]t|\bnever)\s+(?:\w+\s+)?)\bfixed\s+(?:(?:the|all|both|\d+)\s+)*(?:failing|failed)\s+(?:tests?|checks?|builds?)\b/giu,
+  /실패(?:하던|했던|한)\s*(?:테스트|검사|빌드)\s*(?:\d+\s*(?:건|개))?(?:를|을)?\s*(?:고쳤|수정했|해결했)/gu,
+  /실패\s*(?:경로|케이스|사례)\s*(?:테스트|검사)(?:를)?\s*추가/gu,
+];
+const RESULT_TOKENS =
+  /(?<![a-z])(?:pass(?:es|ed|ing)?|fail(?:s|ed|ing|ures?)?|skip(?:s|ped)?)(?![a-z])|통과|실패|생략|스킵|(?<![\d/.])\d{1,9}(?!\d)(?: ?(?:건|개))?/giu;
+
+// "통과 12건 실패 0건"과 "12 passed 0 failed"는 이름과 건수의 순서가 달라 쌍을 지은 뒤 0건을 뺀다.
+// 쌍을 정규식 하나로 찾으면 반복되는 입력에서 멈추므로 토큰을 앞에서부터 한 번만 읽는다.
+function dropZeroCounts(text) {
+  const runs = [];
+  let previous;
+  for (const match of text.matchAll(RESULT_TOKENS)) {
+    const token = {
+      start: match.index,
+      end: match.index + match[0].length,
+      count: /^\d/u.test(match[0]) ? Number.parseInt(match[0], 10) : null,
+    };
+    const gap = previous && text.slice(previous.end, token.start);
+    if (!previous || !/^ ?[:=,]? ?$/u.test(gap)) runs.push([[token]]);
+    else if (
+      gap.includes(",") ||
+      (previous.count === null) === (token.count === null)
+    )
+      runs.at(-1).push([token]);
+    else runs.at(-1).at(-1).push(token);
+    previous = token;
+  }
+
+  let rest = "";
+  let kept = 0;
+  for (const segments of runs) {
+    // "failed 0 of 10"처럼 요약이 아닌 숫자는 건드리지 않는다.
+    if (segments.flat().length < 3) continue;
+    for (const segment of segments) {
+      const odd = segment.length % 2;
+      // 숫자로 시작해 숫자로 끝나면 어느 이름의 건수인지 알 수 없다.
+      if (odd && segment[0].count !== null) continue;
+      // 이름으로 시작해 이름으로 끝나면 첫 이름은 건수 없이 쓴 것이다.
+      for (let i = odd; i < segment.length; i += 2) {
+        const [first, second] = [segment[i], segment[i + 1]];
+        if ((first.count ?? second.count) !== 0) continue;
+        rest += `${text.slice(kept, first.start)} `;
+        kept = second.end;
+      }
+    }
+  }
+  return rest + text.slice(kept);
+}
+const CHECK_NAME =
+  /\b(?:\w*tests?|checks?|verification|\w*lint|build|typecheck|ci|jest|mocha|tsc|mypy|ruff|biome|pass(?:es|ed|ing)?|\d+\s+(?:failed|skipped))\b|테스트|검사|검증|빌드|린트|통과|\d\s*(?:건|개)\s*(?:실패|생략|스킵)/iu;
+const CHECK_FAILED =
+  /\bfail(?:s|ed|ing|ures?)?\b|(?:\bnot|n['’]t|\bnever)\s+(?:\w+\s+){0,3}pass|실패|미통과|통과(?:하|되)?지\s*(?:못|않)|통과\s*못|깨졌|깨짐/iu;
+const CHECK_SKIPPED =
+  /\b(?:skip(?:s|ped)?|omitted)\b|(?:\bnot|n['’]t|\bnever)\s+(?:been\s+)?(?:run|ran|executed?)\b|\bunable\s+to\s+(?:run|execute)\b|\b(?:untested|not\s+tested)\b|생략|스킵|건너(?:뛰|뛴|뜀|뛸)|미(?:실행|검증|확인)|(?:실행|돌리|검증|확인|테스트)(?:하)?지\s*(?:않|못)|(?:실행|검증|확인|테스트|검사|빌드)(?:은|는|을|를)?\s*(?:못|안)\s*(?:하|했|함|돌|됐|됨)|(?:못|안)\s*(?:돌|실행)/iu;
+const CHECK_PASSED = /\bpass(?:es|ed|ing)?\b|통과/iu;
+
+// 결론이 스스로 밝힌 검사 결과다. 잘못 채택하는 것보다 한 번 더 읽는 쪽이 싸서 실패나 생략이 하나라도
+// 남으면 통과로 보지 않는다. 생략은 남은 일이라 실패보다 먼저 알린다.
+export function reportedChecks(verdict) {
+  // 지운 곳에 공백이 길게 남으면 \s*가 이어진 패턴이 느려진다.
+  const oneSpace = (rest) => rest.replace(/\s+/gu, " ");
+  const text = RESOLVED_OUTCOMES.reduce(
+    (rest, pattern) => oneSpace(rest.replace(pattern, " ")),
+    oneSpace(dropZeroCounts(oneSpace(String(verdict ?? "")))),
+  );
+  if (!CHECK_NAME.test(verdict ?? "")) return "unreported";
+  if (CHECK_SKIPPED.test(text)) return "skipped";
+  if (CHECK_FAILED.test(text)) return "failed";
+  return CHECK_PASSED.test(text) ? "passed" : "unreported";
+}
+
 function validateHandoff(parsed, context = {}) {
   const warnings = [];
   const h = { ...parsed };
 
-  if (!h.status && context.exitCode !== undefined) {
-    h.status = context.exitCode === 0 ? "ok" : "failed";
-    warnings.push("status: context.exitCode에서 추론");
+  const required = ["status", "lead_action", "verdict", "files_changed"];
+  for (const key of required) {
+    if (!h[key]) warnings.push(`missing required: ${key}`);
   }
-  if (!h.detail && context.resultFile) {
-    h.detail = context.resultFile;
-    warnings.push("detail: context.resultFile에서 추론");
+  for (const [key, allowed] of [
+    ["status", STATUS_VALUES],
+    ["lead_action", LEAD_ACTION_VALUES],
+    ["confidence", CONFIDENCE_VALUES],
+    ["risk", RISK_VALUES],
+    ["error_stage", ERROR_STAGE_VALUES],
+    ["retryable", YES_NO],
+    ["partial_output", YES_NO],
+  ]) {
+    if (!h[key]) continue;
+    const value = validateEnum(h[key], allowed);
+    if (value) h[key] = value;
+    else {
+      warnings.push(`${key}: invalid`);
+      delete h[key];
+    }
   }
-  if (!h.files_changed && context.gitDiffFiles) {
-    h.files_changed = context.gitDiffFiles;
-    warnings.push("files_changed: context.gitDiffFiles에서 추론");
+  h.status ??= "partial";
+  if (context.resultFile) h.detail = context.resultFile;
+  if (context.role) h.task = context.role;
+  if (context.headChanged) warnings.push("revision changed");
+  if (context.exitCode !== 0 || context.matched === false) {
+    if (h.status === "ok") warnings.push("execution not confirmed");
+    if (context.exitCode != null && context.exitCode !== 0) h.status = "failed";
+    else if (h.status === "ok") h.status = "partial";
+    if (context.exitCode === 124) h.error_stage = "timeout";
   }
-
-  const enumChecks = [
-    ["status", STATUS_VALUES, "ok"],
-    ["lead_action", LEAD_ACTION_VALUES, "needs_read"],
-    ["confidence", CONFIDENCE_VALUES, "low"],
-    ["risk", RISK_VALUES, "low"],
-  ];
-
-  for (const [field, allowed, fallback] of enumChecks) {
-    if (h[field]) {
-      const validated = validateEnum(h[field], allowed);
-      if (!validated) {
-        warnings.push(`${field}: "${h[field]}" → fallback "${fallback}"`);
-        h[field] = fallback;
-      } else {
-        h[field] = validated;
+  if (
+    context.resultAvailable === false ||
+    h.partial_output === "yes" ||
+    h.error_stage
+  ) {
+    if (h.status === "ok") h.status = "partial";
+    warnings.push("incomplete result");
+  }
+  const actual = context.gitDiffFiles;
+  const readOnly =
+    context.readOnly ??
+    [
+      "code-reviewer",
+      "quality-reviewer",
+      "security-reviewer",
+      "explore",
+      "verifier",
+    ].includes(context.role);
+  const checks = reportedChecks(h.verdict);
+  if (h.lead_action === "accept") {
+    if (h.status !== "ok") warnings.push("task incomplete");
+    if (!Array.isArray(actual)) warnings.push("diff unavailable");
+    else if (readOnly) {
+      if (actual.length || h.files_changed?.length)
+        warnings.push("read-only task changed files");
+      // 실패를 찾아낸 검증은 끝난 일이지만, 검사를 건너뛴 검증은 끝나지 않았다.
+      if (
+        checks === "skipped" &&
+        ["verifier", "test-engineer", "qa-tester"].includes(context.role)
+      )
+        warnings.push("verdict reports skipped checks");
+    } else {
+      const declared = new Set(h.files_changed);
+      if (
+        !actual.length ||
+        declared.size !== actual.length ||
+        actual.some((path) => !declared.has(path))
+      ) {
+        warnings.push("changed files missing or inconsistent");
+      }
+      if (checks === "failed" || checks === "skipped")
+        warnings.push(`verdict reports ${checks} checks`);
+      if (
+        context.allowedFiles &&
+        actual.some((path) => !context.allowedFiles.includes(path))
+      ) {
+        warnings.push("change outside assigned files");
       }
     }
   }
+  h.files_changed ??= actual ?? [];
 
-  if (h.status === "failed" || h.status === "partial") {
-    if (h.error_stage) {
-      const v = validateEnum(h.error_stage, ERROR_STAGE_VALUES);
-      if (!v) {
-        warnings.push(`error_stage: "${h.error_stage}" invalid`);
-        delete h.error_stage;
-      } else h.error_stage = v;
-    }
-    for (const f of ["retryable", "partial_output"]) {
-      if (h[f]) {
-        const v = validateEnum(h[f], YES_NO);
-        if (!v) {
-          warnings.push(`${f}: "${h[f]}" invalid`);
-          delete h[f];
-        } else h[f] = v;
-      }
-    }
-  }
-
-  const coreRequired = ["status", "lead_action", "verdict"];
-  const routingRequired = ["task", "confidence", "risk", "detail"];
-  for (const f of coreRequired) {
-    if (!h[f]) warnings.push(`missing required: ${f}`);
-  }
-  for (const f of routingRequired) {
-    if (!h[f]) warnings.push(`missing routing field: ${f}`);
-  }
-
+  const valid = warnings.length === 0;
+  if (!valid) h.lead_action = "needs_read";
+  else if (readOnly && h.lead_action === "accept") h.lead_action = "reviewed";
   const tokens = estimateTokens(h);
   if (tokens > TOKEN_HARD_CAP) {
-    h.lead_action = "needs_read";
     if (h.verdict && h.verdict.length > 80) {
+      if (h.lead_action === "accept") h.lead_action = "needs_read";
       h.verdict = h.verdict.slice(0, 77) + "...";
     }
     if (Array.isArray(h.files_changed) && h.files_changed.length > 3) {
@@ -152,18 +259,6 @@ function validateHandoff(parsed, context = {}) {
     );
   }
 
-  const filesChangedCount = Array.isArray(h.files_changed)
-    ? h.files_changed.filter(Boolean).length
-    : 0;
-  if (filesChangedCount === 0 && h.lead_action === "accept") {
-    h.lead_action = "needs_read";
-    warnings.push("files_changed empty: accept → needs_read");
-  }
-
-  const missingCore = coreRequired.filter((f) => !h[f]);
-  const missingRouting = routingRequired.filter((f) => !h[f]);
-  const valid = missingCore.length === 0 && missingRouting.length === 0;
-
   return { handoff: h, valid, warnings };
 }
 
@@ -173,14 +268,12 @@ function buildFallbackHandoff(exitCode, resultFile, cli, context = {}) {
     ? context.filesChanged.filter(Boolean)
     : [];
   return {
-    status: ok ? "ok" : "failed",
-    lead_action:
-      ok && filesChanged.length > 0 ? "accept" : ok ? "needs_read" : "retry",
+    status: ok ? "partial" : "failed",
+    lead_action: "needs_read",
     task: "unknown",
     files_changed: filesChanged,
-    verdict: `${cli || "worker"} completed (exit ${exitCode})`,
+    verdict: `${cli || "worker"} missing HANDOFF (exit ${exitCode})`,
     confidence: "low",
-    risk: "low",
     detail: resultFile || "none",
     ...(ok
       ? {}
@@ -256,6 +349,8 @@ export async function processHandoffWithJev(
   jevOptions = {},
 ) {
   const base = processHandoff(rawText, context);
+  // Jev는 채택 권고를 낮추기만 하므로 이미 낮은 결과는 다시 묻지 않는다.
+  if (!base.valid || base.handoff.lead_action !== "accept") return base;
   const verdict = await judgeHandoffQuality(
     {
       rawText,
@@ -263,36 +358,19 @@ export async function processHandoffWithJev(
       exitCode: context.exitCode ?? 0,
       gitDiffFiles: context.gitDiffFiles,
       role: context.role,
+      checks: reportedChecks(base.handoff.verdict),
     },
     jevOptions,
   );
   if (!verdict) return base;
 
-  const declaredFilesCount = Array.isArray(base.handoff.files_changed)
-    ? base.handoff.files_changed.filter(Boolean).length
-    : 0;
-  const hasEmptyGitDiff =
-    Array.isArray(context.gitDiffFiles) &&
-    context.gitDiffFiles.filter(Boolean).length === 0;
-  const canAccept =
-    base.handoff.status === "ok" &&
-    (context.exitCode ?? 0) === 0 &&
-    declaredFilesCount > 0 &&
-    !hasEmptyGitDiff &&
-    base.handoff.lead_action === "accept";
-
-  let effectiveAction = verdict.leadAction;
-  if (effectiveAction === "accept" && !canAccept) {
-    effectiveAction =
-      base.handoff.lead_action === "retry" ? "retry" : "needs_read";
-  }
+  // 종료 코드와 변경 파일 대조를 통과한 결과를 메타데이터 판정만으로 다시 실행하지 않는다.
+  const effectiveAction =
+    verdict.leadAction === "accept" ? "accept" : "needs_read";
 
   const updatedHandoff = {
     ...base.handoff,
     lead_action: effectiveAction,
-    ...(effectiveAction === "retry" && base.handoff.status === "ok"
-      ? { status: "partial" }
-      : {}),
     _jev: {
       lead_action: verdict.leadAction,
       effective_lead_action: effectiveAction,

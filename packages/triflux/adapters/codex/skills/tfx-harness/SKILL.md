@@ -64,6 +64,9 @@ step 4 copy. To follow a clone's latest policy instead, set
 `~/.zshrc`. Do not create a global copy or symlink under
 `~/.claude/rules/`; Claude auto-loads that directory into unrelated sessions.
 
+Beside the selected routing file, consult `tfx-stack-coexistence.md` only for
+overlapping responsibilities and `tfx-escalation-chain.md` only for retry or escalation policy.
+
 ## Return contract
 
 Translate only host syntax. Resolve the SSOT owner against the current Codex

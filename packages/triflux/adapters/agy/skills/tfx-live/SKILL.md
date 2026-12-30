@@ -85,7 +85,7 @@ tfx-live stop --cli agy --session ag1
 | --- | --- |
 | compact | 같은 목표와 담당이 이어지고 파일과 git에서 상태를 복구할 수 있을 때. Claude와 Codex는 `tfx-live compact --then "다음 지시" --no-wait`로 압축 제출을 확인하고 다음 지시를 미리 넣는다. 압축 뒤에 필요한 파일 경로와 검증 명령도 `--then`에 싣는다. agy는 CLI의 `/compact`를 지원하지만 `tfx-live compact` 중계는 미지원이라 `ask --prompt "/compact <다음 지시>"` 또는 handoff를 쓴다. |
 | clear | 무관한 작업으로 전환하거나 같은 문제를 두 번 넘게 고쳐도 실패할 때, 스펙에서 구현으로 또는 작성자에서 리뷰어로 바뀔 때. 미완료 상태를 정리한 뒤 Claude는 `/rename`과 `/clear`를 리드가 `tfx-live ask --session <대상>` 으로 보낸다(relay 태그 없이). 리드 자기 세션은 `tfx-lead` 스킬의 `references/self-session-control.md`를 따라 `tfx_control` 도구를 쓰고, 도구가 없는 Codex 리드와 agy 리드는 `tfx-live clear`를 쓴다. 다른 세션은 `tfx-live clear --cli claude|codex|agy --session <대상>`로 Claude와 agy에 `/clear`, Codex에 `/new`를 보낸다. |
-| handoff | 담당·CLI·모델·소유자가 바뀌거나 긴 작업이 창을 넘길 때. 인계 파일에 목표, 완료 조건, 체크아웃과 변경 상태, 확정 결정, 증거 경로, PASS/FAIL/SKIP, 미완료 작업과 프로세스, 다음 행동과 소유자, `predecessorSessionId`를 적는다. 승계 세션이 경로를 확인하면 이전 세션을 닫는다. |
+| handoff | 담당, CLI, 모델, 소유자나 창이 바뀔 때. 한 화면에 목표와 완료 조건, 체크아웃과 변경 상태, `predecessorSessionId`, 확정 사항, 다음 행동과 담당자, 금지 사항을 쓴다. 증거, PASS/FAIL/SKIP, 남은 작업과 프로세스는 파일로 연결한다. 승계 세션이 경로를 확인하면 이전 세션을 닫는다. |
 | close | 결과와 인계를 확인한 즉시 닫는다. Claude 백그라운드는 `claude stop <id>`, tmux는 `tfx-live stop --session`, Claude 팀원은 shutdown, Codex 서브에이전트는 `close_agent`(Codex 0.162.1 의 도구 목록에는 없다), agy 서브에이전트는 `/agents` 패널의 K를 쓴다. |
 
 Claude TUI는 바쁠 때 들어온 입력을 대기열에 넣고 현재 턴(압축 포함)이 끝나면 순서대로 처리한다. transcript에는 `queue-operation`의 `enqueue`와 `dequeue`로 남는다. Codex 큐의 기록 성공과 실제 처리 완료는 별개다. 리드는 compact를 보내고 `--then`으로 다음 지시를 넣는 것을 기본 절차로 쓴다.

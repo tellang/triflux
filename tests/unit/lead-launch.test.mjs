@@ -183,7 +183,11 @@ describe("tfx lead", () => {
             ? "default"
             : "jev",
       );
-      assert.equal(row.recommendedEffort, mode === "low" ? null : "xhigh");
+      const pinned = ["explicit", "launcher"].includes(mode);
+      assert.equal(
+        row.recommendedEffort,
+        pinned || mode === "low" ? null : "xhigh",
+      );
       assert.equal(
         row.effectiveEffort,
         ["explicit", "launcher", "low"].includes(mode) ? null : "xhigh",
@@ -208,7 +212,7 @@ describe("tfx lead", () => {
                 ? "complexity_low_confidence"
                 : "jev_applied",
       );
-      if (mode !== "low") assert.equal(row.confidence, 0.905);
+      if (!pinned && mode !== "low") assert.equal(row.confidence, 0.905);
       assert.equal(calls.filter((args) => args[0] === "start").length, 1);
       assert.ok(!calls.some((args) => args[0] === "stop"));
       if (mode === "throw") assert.equal(calls.length, 1);
@@ -387,6 +391,7 @@ describe("tfx lead", () => {
     { launcher: "custom-wrapper" },
   ]) {
     it(`명시 옵션과 런처를 보존한다: ${JSON.stringify(override)}`, async () => {
+      let jevCalls = 0;
       const { calls, run } = fakeRun({
         start: { ready: true },
         ask: { ok: true },
@@ -403,12 +408,14 @@ describe("tfx lead", () => {
           run,
           jevOptions: {
             env: {},
-            batchClient: async () => ({
-              complexity: { choice: "deep", confidence: 0.9 },
-            }),
+            batchClient: async () => {
+              jevCalls += 1;
+              return { complexity: { choice: "deep", confidence: 0.9 } };
+            },
           },
         },
       );
+      assert.equal(jevCalls, 0);
       assert.deepEqual(calls[0].slice(11), [
         "--role",
         "lead",
@@ -421,7 +428,6 @@ describe("tfx lead", () => {
       assert.equal(result.routing.source, "explicit");
       assert.match(result.routing.reason, /preserved/);
       assert.equal(result.routing.appliedTo, null);
-      assert.equal(result.routing.recommendedProfile, "astra_xhigh");
     });
   }
 

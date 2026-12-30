@@ -22,170 +22,94 @@ argument-hint: "[파일 경로 또는 변경 설명] [--quick]"
 
 ---
 
-## 기본값: Deep (3-CLI Consensus)
+## 모드 선택
 
-> 기본은 Deep 모드다. 빠른 피드백은 `--quick`을 지정한다.
-
-**Anti-Herding**: Round 1에서 3개 CLI가 서로의 결과를 보지 않고 독립 리뷰.
-**Consensus Only**: 2개 이상 CLI가 동일 이슈를 지적한 항목을 합의 결과로 보고한다. 단독 지적은 별도 섹션에 둔다.
-
----
-
-## 모드 분기 (첫 단계)
-
-ARGUMENTS 에 `--quick` 포함 → **Quick 모드** (아래 Quick 섹션).
-그 외 → **Deep 모드** (기본).
+`--quick`이면 Quick, 그 밖에는 Deep을 쓴다. Deep은 작성 벤더를 뺀 서로 다른 두 벤더가 상대의 결과를 보지 않고 같은 기준 전체를 리뷰한다. 두 벤더가 함께 찾은 지적과 단독 지적을 구분한다.
 
 ---
 
 ## Deep 모드 (기본)
 
-### 전제조건 프로브
+### 규칙
 
-> **진입 즉시 실행**: 10초 내 가시적 출력 보장. 빈 stdout + exit 0 **금지**.
+1. `codex exec`, `agy --print`와 deprecated Gemini CLI를 직접 호출하지 않는다. `tfx multi` headless 워커로만 실행한다.
+2. 코드를 실제로 쓴 벤더를 확인해 `TFX_REVIEW_AUTHOR=codex|claude|antigravity`로 넘긴다. 리뷰를 요청한 리드의 벤더가 아니다. 여러 벤더가 함께 썼거나 확인할 수 없으면 값을 넘기지 않고 `env -u TFX_REVIEW_AUTHOR`로 상속도 끊는다.
+3. 두 워커 모두 역할을 `code-reviewer`로 적는다. 벤더는 `--assign`의 CLI가 아니라 라우터가 작성 벤더와 사용량을 보고 정하며, 두 워커에 서로 다른 후보를 준다.
+4. 리뷰 대상은 파일로 넘긴다. diff 원문을 셸 인자에 넣으면 안의 `$(...)`와 백틱이 실행된다.
+5. Bash는 `run_in_background=true`로 실행하고 작업 알림이 온 뒤 결과를 읽는다. foreground는 600초에 끊긴다.
+
+### Step 1: 리뷰 대상 수집
+
+`git diff HEAD`(없으면 `git diff HEAD~1`) 또는 사용자 지정 파일 목록을 임시 파일에 쓴다. 이 파일은 두 워커가 끝난 뒤 지운다.
 
 ```bash
-if codex --version >/dev/null 2>&1; then
-  printf 'Codex: available\n'
-else
-  printf 'Codex: unavailable\n'
-fi
-if agy --version >/dev/null 2>&1; then
-  printf 'Antigravity: available\n'
-else
-  printf 'Antigravity: unavailable\n'
-fi
+ctx=$(mktemp "${TMPDIR:-/tmp}/tfx-review.XXXXXX")
+git diff HEAD > "$ctx"
+[ -s "$ctx" ] || git diff HEAD~1 > "$ctx"
+echo "$ctx"
 ```
 
-### Tier 판정
+### Step 2: 독립 리뷰 실행
 
-| Tier | 조건 | 실행 방식 |
-|------|------|----------|
-| **Tier 1** | Codex + Antigravity 전부 정상 | `tfx multi` 3-CLI (Bash 도구는 비TTY라 headless로 실행) |
-| **Tier 2** | Codex 또는 Antigravity 중 하나만 가용 | 가용 CLI + Claude Agent 조합 |
-| **Tier 3** | Codex와 Antigravity 모두 불가 | Claude Agent only (consensus 미적용) |
+아래 `<대상 파일>`에 Step 1이 출력한 경로를 넣는다.
 
-```
-IF Codex 없음 AND Antigravity 없음:
-  → Tier 3
-
-IF Codex 없음 OR Antigravity 없음:
-  → Tier 2
-
-ELSE:
-  → Tier 1
+```bash
+review="리뷰 대상은 <대상 파일> 이다. 파일 전체를 끝까지 읽고 리뷰하라. 경로 목록이면 그 파일들을 읽는다.
+기준: 로직 결함, 아키텍처 위반, 보안 취약점, 성능 병목, 누락된 에러 처리, 요청 범위를 넘은 변경과 과잉 추상화.
+주석, 테스트, 추상화를 더하자는 제안은 하지 않는다.
+지적마다 파일, 줄, 심각도(critical/high/medium/low), 분류, 실패하는 조건, 수정안을 적는다."
+TFX_CLI_MODE=auto TFX_REVIEW_AUTHOR="<작성 벤더>" tfx multi --teammate-mode headless --timeout 1800 \
+  --assign "codex:$review:code-reviewer" --assign "claude:$review:code-reviewer"
 ```
 
-### Tier 3 진입 시 필수 출력
+작성 벤더를 모르면 `tfx multi` 앞을 `env -u TFX_REVIEW_AUTHOR TFX_CLI_MODE=auto`로 바꾼다. 셸에 `TFX_CLI_MODE`가 고정돼 있으면 두 워커가 같은 벤더로 가므로 항상 `auto`를 적는다.
 
-```
-⚠ [Tier 3] multi 실행 환경 미충족: single-model 모드로 실행합니다 (consensus 미적용)
-  누락: {missing_components}
-  권장: Codex CLI, Antigravity CLI 설치 후 재실행
-  또는 /tfx-review --quick 으로 명시적 quick 경로 사용
-```
+### Step 3: 실제 리뷰 벤더 확인
 
-### HARD RULES (Tier 1/2)
+실행 도중 한도 초과로 다른 벤더가 이어받을 수 있어 배정한 CLI로 판단하지 않는다. 출력에 나온 결과 색인 JSON의 `review`를 읽는다.
 
-> 자동 차단 훅은 없다. 아래 규칙은 호출자가 지킨다.
+| `review.independentVendors` | 뜻 | 보고 |
+|------|------|------|
+| `2` | 작성 벤더를 뺀 두 벤더가 끝냈다 | 합의 점수를 낸다 |
+| `1` 또는 `0` | 한 벤더만 끝냈거나 작성 벤더가 대신했다 | 합의 점수 없이 리뷰어별 결과만 보고한다 |
+| `null` | 작성 벤더를 넘기지 않았다 | 독립 여부를 미확인으로 적고 합의 점수를 내지 않는다 |
 
-1. **`codex exec` 직접 호출 및 deprecated Gemini CLI 직접 호출 절대 금지**
-2. Codex·Antigravity → `Bash("tfx multi --assign 'cli:프롬프트:역할' --timeout 1800", run_in_background=true)` **만** 사용. teammate mode는 생략해 `auto` 기본값을 쓰며, foreground Bash는 하니스가 600s에 강제 종료. 결과는 task-notification 후 회수
-3. Claude → `Agent(run_in_background=true)`
-4. Bash + Agent를 같은 메시지에서 동시 호출하여 병렬 실행
+`review.unconfirmed`에 있는 리뷰어는 완료로 세지 않는다. 해당 워커의 `resultFile`과 `.err`를 읽고 빠진 리뷰만 다시 맡긴다.
 
-### 모델 역할 분담
+### Step 4: 지적 대조
 
-| CLI | 역할 | 관점 |
-|-----|------|------|
-| Claude Opus | 로직+아키텍처 | 로직 결함, 아키텍처 위반, 설계 패턴 |
-| Codex | 보안+성능 | OWASP Top 10, O(n²) 패턴, 누락된 에러 핸들링 |
-| Antigravity | 가독성+DX | 요청 범위를 넘은 변경, 과잉 추상화, 불필요한 주석, 타입 안전성 |
+같은 파일에서 ±5줄 안에 있고 분류가 비슷한 지적은 하나로 합친다. 심각도는 투표수로 정하지 않고 근거와 영향으로 정한다. 단독 지적은 근거를 직접 확인하고 따로 보고한다.
 
-### 실행 단계
+`independentVendors`가 2일 때만 `consensus_score = 두 벤더가 함께 찾은 지적 / 전체 고유 지적 × 100`을 적는다. 지적이 없으면 계산하지 않는다.
 
-#### Step 1: 리뷰 대상 수집
-`git diff` (staged + unstaged) 또는 사용자 지정 파일. 대상은 Quick Step 2처럼 임시 파일에 쓰고, 아래 세 프롬프트 앞에 "리뷰 대상은 {파일} 이다. 끝까지 읽고 리뷰하라"를 붙인다. diff 원문을 셸 인자에 넣지 않는다.
-
-#### Step 2: 3-CLI 독립 리뷰: Bash + Agent 동시 호출
-
-**Claude Agent (로직+아키텍처):**
-```
-Agent(
-  subagent_type="oh-my-claudecode:code-reviewer",
-  model="opus",
-  run_in_background=true,
-  name="review-logic",
-  description="로직 결함 및 아키텍처 위반 독립 리뷰",
-  prompt="코드 리뷰어로서 로직/아키텍처 관점에서 이 코드를 분석하라. 로직 결함, 아키텍처 위반, 설계 패턴 문제를 찾아라. JSON: { findings: [{ id, file, line, severity, category, description, suggestion }] }"
-)
-```
-
-**Codex + Antigravity multi dispatch (auto):**
-```
-Bash("tfx multi --assign 'codex:보안/성능 전문가로서 이 코드를 분석하라. OWASP Top 10 취약점 확인. O(n²) 이상의 성능 병목 식별. 누락된 에러 핸들링 지적. JSON: { findings: [{ id, file, line, severity, category, description, suggestion }] }:code-reviewer' --assign 'antigravity:코드 품질 리뷰어로서 이 diff를 분석하라. ~/Projects/tools/agent-conventions/review.md 가 있으면 그 기준을 따른다. 없으면 요청 범위를 넘은 변경, 한 번만 쓰는 추상화, 코드만 봐도 아는 주석, 구현을 되풀이하는 테스트를 찾는다. 주석, 테스트, 추상화를 더하자는 제안은 하지 않는다. JSON: { findings: [{ id, file, line, severity, category, description, suggestion }] }:code-reviewer' --timeout 1800", run_in_background=true)
-```
-
-> 배리어: 위 dispatch는 background로 실행한다. task-notification 완료 후 team runtime 결과에서 Codex/Antigravity findings를 회수하고, Agent 결과도 TaskOutput으로 수집한 다음에만 Step 3을 진행한다.
-
-#### Step 3: Consensus Scoring
-
-모든 findings 수집 후 유사도 비교:
-- 동일 파일+라인±5 + 유사 카테고리 → 동일 이슈
-- 3/3 합의 → severity 유지
-- 2/3 합의 → severity 유지, 반대 의견 첨부
-- 1/3만 지적 → UNVERIFIED (참고용, 별도 섹션)
-
-`consensus_score = consensus_items / total_unique_items × 100`
-
-#### Step 4: 종합 보고서
+### Step 5: 종합 보고서
 
 ```markdown
 ## Deep Code Review: {target}
-**Consensus Score**: {score}% | **Reviewers**: Claude/Codex/Antigravity
+**작성 벤더**: {author} | **리뷰 완료 벤더**: {vendors} | **Consensus Score**: {score}% 또는 "해당 없음: {이유}"
 
-### Critical (3/3 합의)
+### Critical
 - [C1] `{file}:{line}`: {description}
-  - Claude: {detail} | Codex: {detail} | Antigravity: {detail}
+  - 지적한 벤더: {vendors}
   - **Fix**: {suggestion}
 
-### High (2/3 합의)
-- [H1] `{file}:{line}`: {description}
-  - 합의: {agreers} | 반대: {dissenter}: "{reason}"
-
-### Verified Medium
+### High
 - ...
 
-### Unverified (1/3만 지적, 참고용)
-- [U1] `{file}:{line}`: {description} (by {single_cli})
+### Medium
+- ...
 
-### 통계
-| CLI | 발견 수 | 합의 기여율 |
-|-----|---------|------------|
-| Claude | {n} | {%} |
-| Codex | {n} | {%} |
-| Antigravity | {n} | {%} |
+### 단독 지적과 근거
+- [U1] `{file}:{line}`: {description} (by {vendor})
 ```
 
-### Error Recovery
+### 오류 처리
 
 | 오류 | 조치 |
 |------|------|
-| multi dispatch 타임아웃 | 부분 출력(`=== PARTIAL OUTPUT ===` 구간) 먼저 회수, 미완료분만 `--timeout 3600` + run_in_background 로 재시도 |
-| Agent 결과 미수신 | Step 2를 Agent만 단독 재실행 |
-| consensus 0% | 대상 범위가 너무 넓음: 파일 단위 분할 후 재실행 |
-| `tfx multi` 명령 실패 | 명령의 stderr와 CLI 가용성을 확인 |
-| 모든 CLI 실패 | Tier 3 fallback → Claude Agent single |
-
-### 토큰 예산 (Deep)
-
-| 단계 | 토큰 |
-|------|------|
-| Step 1 수집 | ~1K |
-| Step 2 3x 독립 리뷰 | ~15K |
-| Step 3 Consensus | ~3K |
-| Step 4 보고 | ~3K |
-| **총합** | **~22K** |
+| 타임아웃 | 결과 색인과 부분 출력을 확인하고 끝나지 않은 리뷰만 다시 맡긴다 |
+| `tfx multi` 명령 실패 | stderr와 `tfx check` 결과를 확인한다. tmux나 psmux가 없으면 Quick으로 실행하고 단일 리뷰라고 적는다 |
+| 쓸 수 있는 리뷰 벤더가 없음 | 리뷰하지 못했다고 보고한다. 리드가 직접 읽은 내용을 독립 리뷰로 적지 않는다 |
 
 ---
 

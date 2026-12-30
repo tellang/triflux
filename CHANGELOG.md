@@ -2,6 +2,26 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [11.7.3] - 2026-12-31
+
+### Added
+- `tfx check [--quiet] -- <명령>`: 테스트나 빌드를 실행하고 원래 종료 코드를 그대로 반환한다. 실패하면 전체 출력을 로컬 파일에 남기고 경로를 stderr에 적는다.
+- `tfx-harness` 스킬 옆에 `tfx-stack-coexistence.md`와 `tfx-escalation-chain.md`를 함께 설치한다. clone이 없는 기기에서도 읽을 수 있다.
+
+### Changed
+- `tfx multi`: 작업이 하나면 워커도 하나만 띄우고 원문을 그대로 보낸다. 작업 하나에 워커를 여럿 지정하면 오류로 끝나고 `--assign`으로 나눠 적도록 안내한다.
+- `tfx-review` Deep은 작성 벤더를 뺀 서로 다른 벤더의 CLI 워커 두 명으로 리뷰한다. 작성 벤더를 알면 결과 색인의 `review.independentVendors`에 작성 벤더 말고 실제로 리뷰를 끝낸 벤더 수를 남기고, 모르면 `null`로 둔다.
+- 결과 색인에 `runId`, 결과 출처, 실행 전후 revision을 남기고 결과 파일을 실행마다 따로 쓴다. 변경 파일은 워커 실행 전후를 비교해 구한다.
+- Jev는 결과를 쓸 곳이 없으면 호출하지 않는다.
+
+### Fixed
+- 작업 하나를 여러 워커에 나눌 때 테스트 같은 단계가 두 번 배정되던 문제를 고친다.
+- 함께 실행한 두 리뷰어가 같은 벤더로 배정되던 문제를 고친다.
+- `researcher`, `summarizer` 등 역할 이름 7개를 해석하지 못하던 문제를 고친다. tmux 실행에도 역할별 모델과 effort를 적용한다.
+- 워커가 다른 CLI로 넘어갈 때 좁혀 둔 권한이 bypass로 돌아가던 문제를 고친다.
+- 코드를 바꾼 워커가 검사 실패나 생략을 보고했는데도 결과를 바로 채택하라고 권하던 문제를 고친다. 이제 `needs_read`로 표시한다. 읽기 전용 검증은 검사를 건너뛴 경우만 `needs_read`로 표시한다.
+- 한 번 실행하고 끝나는 리뷰 pane에 `tfx multi`의 메시지와 제어 명령을 보내면 오류로 알린다.
+
 ## [11.7.2] - 2026-12-30
 
 ### Changed

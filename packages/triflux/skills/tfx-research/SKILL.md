@@ -44,13 +44,12 @@ argument-hint: "<주제> [--quick | --auto] [--depth quick|standard|deep]"
 | 모드 | 서브쿼리 | 소스/쿼리 | 라운드 | 토큰 | 시간 |
 |------|---------|----------|--------|------|------|
 | quick | 3 | 2 | 1 | ~18K | 2-3분 |
-| standard | 5 | 3 | 1-2 | ~35K | 5-8분 (기본) |
+| standard | 5 | 3 | 1-2 | ~35K | 5-8분 |
 | deep | 8-10 | 5 | 2-3 | ~80K | 10-15분 |
 
 ### EXECUTION
 
-#### Pre-Phase: Depth 선택
-`--depth` 미지정 시 AskUserQuestion.
+Deep 모드에서 `--depth`를 생략하면 `standard`로 실행한다. `--depth quick`은 Deep의 쿼리 수를 줄인다. 단일 검색은 `--quick`이다.
 
 #### Step 1: 주제 분석 및 쿼리 분해 (Claude Opus)
 - depth 에 따른 서브쿼리 생성

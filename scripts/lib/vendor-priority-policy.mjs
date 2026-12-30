@@ -606,6 +606,32 @@ function applyRightToLeftQuotaDemotion(list) {
   return firstDemoted;
 }
 
+// Jev 조정으로 바꾸지 않는 1순위 선택 이유다.
+const PINNED_VENDOR_REASONS = new Set([
+  "explicit_cli_mode",
+  "explicit_profile",
+  "verifier_override",
+  "review_slot",
+]);
+
+export function isVendorPinned(candidates, explicitCliMode = false) {
+  return (
+    explicitCliMode ||
+    candidates.length <= 1 ||
+    PINNED_VENDOR_REASONS.has(candidates[0]?.selectionReason)
+  );
+}
+
+// 작성 벤더를 빼는 리뷰어가 둘 이상이면 서로 다른 후보를 고르도록 순번을 붙인다.
+export function assignReviewSlots(roles) {
+  const crossVendor = roles.map((role) =>
+    Boolean(ROLE_PRIORITY_TABLE[role]?.crossVendorDefault),
+  );
+  if (crossVendor.filter(Boolean).length < 2) return roles.map(() => undefined);
+  let next = 0;
+  return crossVendor.map((reviewer) => (reviewer ? next++ : undefined));
+}
+
 // 하드 제외된 벤더를 되살리지 않으며 over_95 후순위 규칙을 보존한다.
 export function reconcileCandidatesWithJev(
   candidates,
@@ -628,13 +654,10 @@ export function reconcileCandidatesWithJev(
       ? jevDecision.decomposable
       : null;
 
-  const pinnedTopReason =
-    list[0]?.selectionReason === "explicit_cli_mode" ||
-    list[0]?.selectionReason === "explicit_profile" ||
-    list[0]?.selectionReason === "verifier_override"
-      ? list[0].selectionReason
-      : "";
-  if (list.length <= 1 || explicitCliMode || pinnedTopReason || !jevDecision) {
+  const pinnedTopReason = PINNED_VENDOR_REASONS.has(list[0]?.selectionReason)
+    ? list[0].selectionReason
+    : "";
+  if (isVendorPinned(list, explicitCliMode) || !jevDecision) {
     return {
       candidates: stripInternal(list),
       adjusted: false,
@@ -1020,6 +1043,18 @@ export function resolveRoleCandidates({
     ) {
       usageSwitch = true;
     }
+  }
+
+  // 제외와 사용량 후순위를 모두 적용한 뒤에 돌려야 쓸 수 없는 벤더가 되살아나지 않는다.
+  const reviewSlot = String(env?.TFX_REVIEW_SLOT ?? "");
+  if (
+    /^\d+$/u.test(reviewSlot) &&
+    entry.crossVendorDefault &&
+    crossVendorActive &&
+    active.length > 1
+  ) {
+    active.push(...active.splice(0, Number(reviewSlot) % active.length));
+    active[0] = { ...active[0], selectionReason: "review_slot" };
   }
 
   return {

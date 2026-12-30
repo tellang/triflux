@@ -322,7 +322,17 @@ export async function launchLead(
     routing.appliedTo = "start_args";
     logAgyFallback(selected);
   }
-  if (routing.enabled) {
+  // 한쪽만 명시해도 쌍을 보존한다. 임의의 래퍼와 셸 명령은 안전하게 해석할 수 없다.
+  const pinned =
+    routing.effectiveModel !== null || routing.effectiveEffort !== null
+      ? "explicit_model_effort_preserved"
+      : launcher !== cli
+        ? "launcher_preserved"
+        : null;
+  if (pinned) {
+    routing.source = "explicit";
+    routing.reason = pinned;
+  } else if (routing.enabled) {
     routing.attempted = true;
     routing.reason = "no_accepted_recommendation";
     try {
@@ -396,21 +406,6 @@ export async function launchLead(
       if (error?.code === "unsupported-effort") throw error;
       routing.reason = "jev_or_resolver_failed";
     }
-  }
-  // 한쪽만 명시해도 쌍을 보존한다. 임의의 래퍼와 셸 명령은 안전하게 해석할 수 없다.
-  if (
-    routing.effectiveModel !== null ||
-    routing.effectiveEffort !== null ||
-    launcher !== cli
-  ) {
-    model = routing.effectiveModel ?? undefined;
-    effort = routing.effectiveEffort ?? undefined;
-    routing.source = "explicit";
-    routing.reason =
-      routing.effectiveModel !== null || routing.effectiveEffort !== null
-        ? "explicit_model_effort_preserved"
-        : "launcher_preserved";
-    routing.appliedTo = null;
   }
   routing.effectiveModel = model ?? null;
   routing.effectiveEffort = effort ?? null;

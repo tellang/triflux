@@ -272,6 +272,7 @@ it("teamSend는 Jev drop 판단에도 명시적 메시지를 실제 주입한다
     loadTeamState: () => ({ members: [{ name: "worker", pane: "fake:0.1" }] }),
     isTeamAlive: () => true,
     resolveMember: (state) => state.members[0],
+    assertConversational: () => {},
     injectPrompt: (...args) => injected.push(args),
     capturePaneOutput: () => "Working...",
     isJevEnabled: () => true,

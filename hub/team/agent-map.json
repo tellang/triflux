@@ -18,7 +18,13 @@
   "spark": "claude",
   "designer": "claude",
   "writer": "antigravity",
+  "researcher": "antigravity",
   "explore": "claude",
+  "summarizer": "claude",
+  "classifier": "claude",
+  "triage": "claude",
+  "translator": "claude",
+  "formatter": "claude",
   "verifier": "codex",
   "test-engineer": "codex",
   "qa-tester": "codex",
@@ -29,5 +35,6 @@
   "codex": "codex",
   "antigravity": "antigravity",
   "agy": "antigravity",
+  "gemini": "antigravity",
   "claude": "claude"
 }

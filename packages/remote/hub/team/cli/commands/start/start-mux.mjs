@@ -1,6 +1,13 @@
 import { join } from "node:path";
+import { resolveWorkerModel } from "../../../../../scripts/lib/agent-route-policy.mjs";
+import { assignReviewSlots } from "../../../../../scripts/lib/vendor-priority-policy.mjs";
 import { orchestrate } from "../../../orchestrator.mjs";
-import { buildCliCommand, startCliInPane } from "../../../pane.mjs";
+import {
+  buildCliCommand,
+  isReviewRole,
+  resolveCli,
+  startCliInPane,
+} from "../../../pane.mjs";
 import {
   attachSession,
   configureTeammateKeybindings,
@@ -13,15 +20,69 @@ import { toAgentId } from "../../services/member-selector.mjs";
 import { PKG_ROOT } from "../../services/state-store.mjs";
 import { buildTasks } from "../../services/task-model.mjs";
 
+// 역할이나 모델을 지정한 워커만 모델을 정하고, 나머지는 CLI 설정을 그대로 쓴다.
+export async function planMuxWorkers(
+  { agents, subtasks, assigns = [], model, effort },
+  // tmux 직접 실행은 권한 판정을 쓰지 않으므로 작업 본문을 외부로 보내지 않고 역할 기본값만 읽는다.
+  resolveModel = (input) => resolveWorkerModel(input, { routing: null }),
+) {
+  const roles = agents.map((cli, index) => assigns[index]?.role || cli);
+  const slots = assignReviewSlots(roles);
+  return await Promise.all(
+    agents.map(async (cli, index) => {
+      const role = assigns[index]?.role || "";
+      const workerModel = assigns[index]?.model ?? model;
+      const workerEffort = assigns[index]?.effort ?? effort;
+      // 리뷰 역할의 벤더와 모델은 라우터가 정한다.
+      const selected =
+        !isReviewRole(roles[index]) && (role || workerModel || workerEffort)
+          ? await resolveModel({
+              task: subtasks[index],
+              agent: role || cli,
+              cli: resolveCli(cli),
+              model: workerModel || undefined,
+              effort: workerEffort || undefined,
+            })
+          : null;
+      return {
+        cli,
+        role,
+        subtask: subtasks[index],
+        reviewSlot: slots[index],
+        oneShot: isReviewRole(roles[index]),
+        command: buildCliCommand(
+          isReviewRole(role) ? role : cli,
+          undefined,
+          selected ?? {},
+        ),
+      };
+    }),
+  );
+}
+
 export async function startMuxTeam({
   sessionId,
   task,
   lead,
   agents,
   subtasks,
+  assigns,
+  model,
+  effort,
   layout,
   teammateMode,
 }) {
+  if (isReviewRole(lead))
+    throw new Error(
+      `${lead}는 한 번 실행하고 끝나는 역할이라 리드로 쓸 수 없습니다.`,
+    );
+  const workers = await planMuxWorkers({
+    agents,
+    subtasks,
+    assigns,
+    model,
+    effort,
+  });
   const paneCount = agents.length + 1;
   const effectiveLayout =
     paneCount <= 4 ? layout : layout === "Nx1" ? "Nx1" : "1xN";
@@ -44,20 +105,21 @@ export async function startMuxTeam({
     },
   ];
   const assignments = [];
-  for (let index = 0; index < agents.length; index += 1) {
-    const cli = agents[index];
+  for (let index = 0; index < workers.length; index += 1) {
+    const { cli, role, subtask, reviewSlot, oneShot, command } = workers[index];
     const pane = session.panes[index + 1];
-    startCliInPane(pane, buildCliCommand(cli));
+    startCliInPane(pane, command);
     const worker = {
       role: "worker",
       name: `${cli}-${index + 1}`,
       cli,
       pane,
-      subtask: subtasks[index],
+      subtask,
+      oneShot,
       agentId: toAgentId(cli, pane),
     };
     members.push(worker);
-    assignments.push({ target: pane, cli, subtask: subtasks[index] });
+    assignments.push({ target: pane, cli, role, subtask, reviewSlot });
   }
 
   ok("CLI 초기화 대기 (3초)...");

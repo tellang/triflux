@@ -1,159 +1,4 @@
-import { readQuotaSnapshot } from "../../scripts/lib/quota-snapshot.mjs";
-import { reconcileCandidatesWithJev } from "../../scripts/lib/vendor-priority-policy.mjs";
-import { judgeTaskAssignment } from "@triflux/core/hub/lib/jev-addon.mjs";
-import { injectPrompt as defaultInjectPrompt } from "./pane.mjs";
-
-export function decomposeTask(taskDescription, agentCount) {
-  if (agentCount <= 0) return [];
-  if (agentCount === 1) return [taskDescription];
-
-  const parts = taskDescription
-    .split(/[+,\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (parts.length === 0) return [taskDescription];
-
-  if (parts.length < agentCount) {
-    const result = [...parts];
-    while (result.length < agentCount) {
-      result.push(taskDescription);
-    }
-    return result;
-  }
-
-  if (parts.length > agentCount) {
-    const result = parts.slice(0, agentCount - 1);
-    result.push(parts.slice(agentCount - 1).join(" + "));
-    return result;
-  }
-
-  return parts;
-}
-
-/**
- * Jev가 활성화된 경우 서브태스크별 최적 워커/CLI 매칭을 적용한다.
- * 비활성 상태이거나 판정이 실패하면 결정론적 decomposeTask 순서대로 반환한다.
- */
-export async function assignTasksWithJev(
-  taskDescription,
-  workers,
-  jevOptions = {},
-) {
-  if (!Array.isArray(workers) || workers.length === 0) return [];
-  const subtasks = decomposeTask(taskDescription, workers.length);
-  const base = workers.map((w, i) => ({
-    ...w,
-    subtask: subtasks[i] || subtasks[subtasks.length - 1],
-  }));
-  if (workers.length <= 1) return base;
-
-  const quotaSnapshot =
-    jevOptions.quotaSnapshot ??
-    (jevOptions.env ? readQuotaSnapshot({ env: jevOptions.env }) : null);
-  const isCliExhausted = (rawCli) => {
-    if (!quotaSnapshot) return false;
-    const norm =
-      rawCli === "agy" || rawCli === "gemini" ? "antigravity" : rawCli;
-    return quotaSnapshot?.[norm]?.exhausted === true;
-  };
-
-  const eligibleWorkers = quotaSnapshot
-    ? workers.filter((w) => !isCliExhausted(w.cli))
-    : workers;
-  const effectiveWorkers =
-    eligibleWorkers.length > 0 ? eligibleWorkers : workers;
-
-  const verdict = await judgeTaskAssignment(
-    { subtasks, workers: effectiveWorkers },
-    jevOptions,
-  );
-  if (
-    !verdict ||
-    !Array.isArray(verdict.assignments) ||
-    verdict.assignments.length === 0
-  ) {
-    return base;
-  }
-  const usedSubtasks = new Set();
-  const workerAssignments = new Array(workers.length).fill(null);
-
-  const uniqueClis = [
-    ...new Set(
-      effectiveWorkers.map((w) =>
-        w.cli === "agy" || w.cli === "gemini" ? "antigravity" : w.cli,
-      ),
-    ),
-  ];
-
-  for (let i = 0; i < workers.length; i += 1) {
-    const effIdx = effectiveWorkers.indexOf(workers[i]);
-    if (effIdx === -1) continue;
-    const match = verdict.assignments.find(
-      (item) =>
-        item.workerIndex === effIdx &&
-        Number.isInteger(item.subtaskIndex) &&
-        item.subtaskIndex >= 0 &&
-        item.subtaskIndex < subtasks.length &&
-        !usedSubtasks.has(item.subtaskIndex),
-    );
-    if (match) {
-      usedSubtasks.add(match.subtaskIndex);
-      const workerCli =
-        workers[i].cli === "agy" || workers[i].cli === "gemini"
-          ? "antigravity"
-          : workers[i].cli;
-      const candidateList = [
-        workerCli,
-        ...uniqueClis.filter((c) => c !== workerCli),
-      ].map((cli) => ({ cli }));
-      const reconciled = reconcileCandidatesWithJev(candidateList, {
-        confidence: match.confidence ?? verdict.confidence,
-        recommendedCli: match.recommendedCli || workers[i].cli,
-      });
-      workerAssignments[i] = {
-        subtaskIdx: match.subtaskIndex,
-        recommendedCli: reconciled.candidates[0]?.cli || workers[i].cli,
-      };
-    }
-  }
-
-  for (let i = 0; i < workers.length; i += 1) {
-    if (workerAssignments[i]) continue;
-    let fallbackIdx = !usedSubtasks.has(i) && i < subtasks.length ? i : -1;
-    if (fallbackIdx === -1) {
-      for (let s = 0; s < subtasks.length; s += 1) {
-        if (!usedSubtasks.has(s)) {
-          fallbackIdx = s;
-          break;
-        }
-      }
-    }
-    if (fallbackIdx === -1) fallbackIdx = Math.min(i, subtasks.length - 1);
-    usedSubtasks.add(fallbackIdx);
-    const fallbackCli =
-      isCliExhausted(workers[i].cli) && effectiveWorkers[0]?.cli
-        ? effectiveWorkers[0].cli
-        : workers[i].cli;
-    workerAssignments[i] = {
-      subtaskIdx: fallbackIdx,
-      recommendedCli: fallbackCli,
-    };
-  }
-
-  return workers.map((w, i) => {
-    const { subtaskIdx, recommendedCli } = workerAssignments[i];
-    return {
-      ...w,
-      subtask: subtasks[subtaskIdx] || subtasks[subtasks.length - 1],
-      _jev: {
-        subtaskIndex: subtaskIdx,
-        recommendedCli,
-        confidence: verdict.confidence,
-      },
-    };
-  });
-}
+import { injectPrompt as defaultInjectPrompt, isReviewRole } from "./pane.mjs";
 
 export function buildLeadPrompt(taskDescription, config) {
   const { agentId, teammateMode = "tmux", workers = [] } = config;
@@ -184,9 +29,9 @@ ${roster}
 }
 
 export function buildPrompt(subtask, config) {
-  const { cli, agentId } = config;
+  const { cli, agentId, role } = config;
 
-  return `워커: ${agentId} (${cli})
+  return `워커: ${agentId} (${cli})${role ? `\n역할: ${role}` : ""}
 작업: ${subtask}
 
 필수 규칙:
@@ -220,11 +65,9 @@ export async function orchestrate(sessionName, assignments, opts = {}) {
     }
   }
 
-  const workers = assignments.map(({ target, cli, subtask }) => ({
-    target,
-    cli,
-    subtask,
-    agentId: `${cli}-${target.split(".").pop()}`,
+  const workers = assignments.map((assignment) => ({
+    ...assignment,
+    agentId: `${assignment.cli}-${assignment.target.split(".").pop()}`,
   }));
 
   if (lead?.target) {
@@ -253,12 +96,17 @@ export async function orchestrate(sessionName, assignments, opts = {}) {
     const prompt = buildPrompt(worker.subtask, {
       cli: worker.cli,
       agentId: worker.agentId,
+      role: worker.role,
       sessionName,
     });
     try {
       injectPrompt(worker.target, prompt, {
         useFileRef: true,
-        cli: worker.cli,
+        // 리뷰 역할은 작성 벤더를 피해 고르도록 CLI 대신 라우터로 실행한다.
+        cli: isReviewRole(worker.role) ? worker.role : worker.cli,
+        ...(worker.reviewSlot === undefined
+          ? {}
+          : { reviewSlot: worker.reviewSlot }),
       });
     } catch (error) {
       recordInjectionFailure(worker.target, worker.cli, "worker", error);

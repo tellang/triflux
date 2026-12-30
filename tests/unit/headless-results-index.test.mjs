@@ -23,6 +23,63 @@ const {
   runHeadless,
 } = await import("../../hub/team/headless.mjs?results-index-test");
 
+const { summarizeReviewers } = await import("../../hub/team/results-index.mjs");
+
+it("독립 리뷰 수는 실제로 결과를 낸 벤더로 세고 작성 벤더와 미완료를 뺀다", () => {
+  const reviewer = (paneName, launchedCli, extra = {}) => ({
+    paneName,
+    role: "code-reviewer",
+    status: "completed",
+    handoffValid: true,
+    handoffStatus: "ok",
+    leadAction: "reviewed",
+    resultSource: "result",
+    launchedCli,
+    ...extra,
+  });
+  assert.equal(summarizeReviewers([{ role: "executor" }], "codex"), null);
+  assert.equal(
+    summarizeReviewers(
+      [reviewer("w1", "claude"), reviewer("w2", "antigravity")],
+      "codex",
+    ).independentVendors,
+    2,
+  );
+  // 재라우팅으로 한 벤더에 모이거나 작성 벤더가 대신하면 독립 리뷰로 세지 않는다.
+  assert.equal(
+    summarizeReviewers(
+      [reviewer("w1", "claude"), reviewer("w2", "claude")],
+      "codex",
+    ).independentVendors,
+    1,
+  );
+  assert.equal(
+    summarizeReviewers(
+      [reviewer("w1", "claude"), reviewer("w2", "codex")],
+      "codex",
+    ).independentVendors,
+    1,
+  );
+  assert.deepEqual(
+    summarizeReviewers(
+      [
+        reviewer("w1", "claude"),
+        reviewer("w2", "antigravity", { status: "failed" }),
+        reviewer("w3", null),
+        reviewer("w4", "codex", { handoffStatus: "failed" }),
+        reviewer("w5", "codex", { leadAction: "retry" }),
+      ],
+      undefined,
+    ),
+    {
+      author: null,
+      vendors: ["claude"],
+      independentVendors: null,
+      unconfirmed: ["w2", "w3", "w4", "w5"],
+    },
+  );
+});
+
 const written = [];
 after(() => {
   for (const path of written) rmSync(path, { force: true });
@@ -333,4 +390,121 @@ it("Claude direct의 선택값과 실행 argv를 sidecar에 기록하고 최종 
     readFileSync(indexPath, "utf8"),
     /fixture-model|launch_arguments/,
   );
+});
+
+it("같은 세션을 다시 써도 현재 실행의 정상 리뷰 결과만 채택한다", async (t) => {
+  const sessionName = `review-results-${process.pid}`;
+  const index = indexFor(sessionName);
+  const cwd = mkdtempSync(join(tmpdir(), "tfx-review-results-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q"], { cwd });
+  const output =
+    "--- HANDOFF ---\nstatus: ok\nlead_action: accept\nfiles_changed: none\nverdict: P1 at src/foo.js:15";
+  writeFileSync(join(cwd, "uncommitted.js"), "original");
+  const paths = new Set();
+  for (const source of ["result", "partial", "stderr", "pane", "missing"]) {
+    const handle = await runHeadless(
+      sessionName,
+      [{ cli: "codex", role: "code-reviewer", prompt: "review", cwd }],
+      {
+        _deps: {
+          dispatchProgressive(name, [a], opts) {
+            opts.sessionOwnership.acquire(name);
+            opts.safeProgress({ type: "session_created" });
+            assert.ok(!paths.has(a.resultFile));
+            paths.add(a.resultFile);
+            written.push(a.resultFile);
+            return [{ ...a, paneName: "worker-1" }];
+          },
+          awaitAll(name, [d], timeout, progress) {
+            if (source !== "missing") writeFileSync(d.resultFile, output);
+            const completion = { matched: true, exitCode: 0 };
+            progress({
+              type: "completed",
+              paneName: d.paneName,
+              ...completion,
+            });
+            return [
+              {
+                d,
+                completion,
+                output,
+                source: source === "missing" ? "result" : source,
+              },
+            ];
+          },
+        },
+      },
+    );
+    const state = readIndex(index);
+    const [worker] = state.workers;
+    assert.ok(worker.resultFile.includes(state.runId));
+    assert.equal(worker.status, "completed");
+    assert.equal(worker.handoffValid, source === "result");
+    assert.equal(
+      worker.leadAction,
+      source === "result" ? "reviewed" : "needs_read",
+    );
+    assert.equal(handle.results[0].handoffValid, worker.handoffValid);
+    assert.deepEqual(handle.results[0].handoffWarnings, worker.handoffWarnings);
+  }
+});
+
+it("쓰기 작업은 시작부터 남아 있던 변경과 이번 변경을 구분한다", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "tfx-dirty-results-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd });
+  git("init", "-q");
+  const file = join(cwd, "a b.js");
+  writeFileSync(file, "base");
+  git("add", ".");
+  git(
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.org",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "-qm",
+    "initial",
+  );
+  writeFileSync(file, "pre-existing");
+  const sessionName = `dirty-results-${process.pid}`;
+  const index = indexFor(sessionName);
+  for (const changed of [false, true]) {
+    await runHeadless(
+      sessionName,
+      [{ cli: "codex", role: "executor", prompt: "edit", cwd }],
+      {
+        _deps: {
+          dispatchProgressive(name, [a], opts) {
+            opts.sessionOwnership.acquire(name);
+            opts.safeProgress({ type: "session_created" });
+            written.push(a.resultFile);
+            return [{ ...a, paneName: "worker-1" }];
+          },
+          awaitAll(name, [d], timeout, progress) {
+            if (changed) writeFileSync(file, "worker change");
+            const output =
+              "--- HANDOFF ---\nstatus: ok\nlead_action: accept\nfiles_changed: a b.js\nverdict: fixed";
+            writeFileSync(d.resultFile, output);
+            const completion = { matched: true, exitCode: 0 };
+            progress({
+              type: "completed",
+              paneName: d.paneName,
+              ...completion,
+            });
+            return [{ d, completion, output, source: "result" }];
+          },
+        },
+      },
+    );
+    const [worker] = readIndex(index).workers;
+    assert.equal(
+      worker.baseRevision,
+      git("rev-parse", "HEAD").toString().trim(),
+    );
+    assert.equal(worker.leadAction, changed ? "accept" : "needs_read");
+  }
 });

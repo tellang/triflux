@@ -632,3 +632,50 @@ test("Antigravity fallback setting does not permit author self-review", () => {
   assert.equal(r.status, 0, r.output);
   assert.match(r.output, /reviewer=antigravity review_author=claude/);
 });
+
+test("리뷰 순번을 받은 라우터는 다른 벤더로 실행하고 끝난 CLI를 기록한다", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "tfx-review-slot-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const finished = ["0", "1"].map((slot) => {
+    const r = runRoute({
+      author: "claude",
+      env: {
+        TFX_REVIEW_SLOT: slot,
+        TFX_WORKER_MODEL_FILE: join(dir, `${slot}.model.json`),
+      },
+    });
+    assert.equal(r.status, 0, r.output);
+    return JSON.parse(readFileSync(join(dir, `${slot}.final.json`), "utf8"));
+  });
+  assert.deepEqual(finished, [
+    { cli: "codex", exitCode: 0 },
+    { cli: "antigravity", exitCode: 0 },
+  ]);
+});
+
+test("호출자가 좁힌 권한은 tmux와 headless 리뷰 명령에 남고 넓은 권한은 새로 넣지 않는다", (t) => {
+  const keys = ["TFX_ROUTE_SCRIPT", "TFX_EXECUTION_MODE"];
+  const saved = keys.map((key) => process.env[key]);
+  const dir = mkdtempSync(join(tmpdir(), "tfx-review-mode-"));
+  t.after(() => {
+    keys.forEach((key, i) => {
+      if (saved[i] === undefined) delete process.env[key];
+      else process.env[key] = saved[i];
+    });
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.env.TFX_ROUTE_SCRIPT = route;
+  for (const [mode, kept] of [
+    ["read_only", true],
+    ["bypass", false],
+  ]) {
+    process.env.TFX_EXECUTION_MODE = mode;
+    for (const command of [
+      buildCliCommand("security-reviewer", "review"),
+      buildHeadlessCommand("claude", "review", join(dir, "r.txt"), {
+        role: "security-reviewer",
+      }),
+    ])
+      assert.equal(command.includes(`TFX_EXECUTION_MODE=${mode}`), kept);
+  }
+});

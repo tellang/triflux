@@ -1,7 +1,10 @@
 import { injectPrompt, sendKeys } from "../../pane.mjs";
 import { DIM, RESET, WHITE } from "../../shared.mjs";
 import { ok } from "../render.mjs";
-import { resolveMember } from "../services/member-selector.mjs";
+import {
+  assertConversational,
+  resolveMember,
+} from "../services/member-selector.mjs";
 import { isTeamAlive } from "../services/runtime-mode.mjs";
 import { loadTeamState } from "../services/state-store.mjs";
 
@@ -27,6 +30,7 @@ export async function teamControl(args = []) {
     );
     return;
   }
+  assertConversational(member);
   injectPrompt(
     member.pane,
     `[LEAD CONTROL] command=${command}${reason ? ` reason=${reason}` : ""}`,

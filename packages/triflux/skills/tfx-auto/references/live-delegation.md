@@ -1,6 +1,6 @@
 # Live 위임 계약
 
-`--mode live`는 Codex 분류/Claude 분해 트리아지를 건너뛰고 `tfx-live peer`(Claude↔Codex 실시간 세션 릴레이)로 직접 위임한다. **독립 엔진 위임**이며 `tfx-live`를 병합·재구현하지 않는다. `--parallel N`은 `tfx multi`를 위임한다.
+`--mode live`는 작업 분류와 분해를 건너뛰고 `tfx-live peer`(Claude↔Codex 실시간 세션 릴레이)로 직접 위임한다. **독립 엔진 위임**이며 `tfx-live`를 병합·재구현하지 않는다. `--parallel N`은 `tfx multi`를 위임한다.
 
 v1은 `peer` 단일 경로만 지원한다. `--live-shape`, `--live-mode`, `tfx-auto`의 `orchestrate` 위임은 v2 예정이며 현재 파서·실행 계약에는 없다.
 

@@ -1,4 +1,3 @@
-import { decomposeTask } from "../../../orchestrator.mjs";
 import { AMBER, BOLD, DIM, RESET, WHITE } from "../../../shared.mjs";
 import { fail } from "../../render.mjs";
 import {
@@ -14,20 +13,23 @@ function printStartUsage() {
   console.log(`\n  ${AMBER}${BOLD}⬡ tfx multi${RESET}\n`);
   console.log(`  사용법: ${WHITE}tfx multi "작업 설명"${RESET}`);
   console.log(
-    `          ${WHITE}tfx multi --agents codex,antigravity --lead claude "작업"${RESET}`,
+    `          ${WHITE}tfx multi --agents codex --lead claude "작업"${RESET}`,
   );
   console.log(
     `          ${WHITE}tfx multi --teammate-mode headless "작업"${RESET} ${DIM}(headless workers)${RESET}`,
   );
 }
 
-function printWorkerPreview(agents, subtasks) {
+function printWorkerPreview(agents, subtasks, assigns) {
   for (let index = 0; index < subtasks.length; index += 1) {
     const preview =
       subtasks[index].length > 44
         ? `${subtasks[index].slice(0, 44)}…`
         : subtasks[index];
-    console.log(`    ${DIM}[${agents[index]}-${index + 1}] ${preview}${RESET}`);
+    const role = assigns[index]?.role ? ` ${assigns[index].role}` : "";
+    console.log(
+      `    ${DIM}[${agents[index]}-${index + 1}${role}] ${preview}${RESET}`,
+    );
   }
   console.log("");
 }
@@ -39,7 +41,12 @@ export function resolveTeamWorkers({ agents, task, assigns = [] }) {
       subtasks: assigns.map((assign) => assign.prompt),
     };
   }
-  return { agents, subtasks: decomposeTask(task, agents.length) };
+  // 원문을 문장 부호로 나누거나 남는 워커에게 다시 주면 같은 작업이 여러 번 실행된다.
+  if (agents.length > 1)
+    throw new Error(
+      `작업 하나에 워커 ${agents.length}명을 지정했습니다. 워커마다 --assign 'cli:작업:역할'로 맡길 일을 적으세요. 같은 작업을 각자 시키려면 같은 내용을 반복해서 적습니다.`,
+    );
+  return { agents, subtasks: [task] };
 }
 
 export async function teamStart(args = []) {
@@ -89,7 +96,7 @@ export async function teamStart(args = []) {
   console.log(
     `  워커:  ${agents.map((agent) => `${AMBER}${agent}${RESET}`).join(", ")}`,
   );
-  printWorkerPreview(agents, subtasks);
+  printWorkerPreview(agents, subtasks, assigns);
 
   if (effectiveMode === "headless") {
     return startHeadlessTeam({
@@ -119,6 +126,9 @@ export async function teamStart(args = []) {
     lead,
     agents,
     subtasks,
+    assigns,
+    model,
+    effort,
     layout,
     teammateMode: effectiveMode,
   });

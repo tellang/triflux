@@ -22,7 +22,7 @@
 ## 비대화식 결과 회수
 - 완료 마커: `=== HEADLESS_COMPLETE succeeded=N failed=N total=N ===`
 - 결과 색인: `$TMPDIR/triflux-<uid>/tfx-headless/{sessionName}.results.json`. 워커별 상태, exit 코드, 출력 경로는 이 파일을 읽는다(ADR-0034).
-- 워커 상세: `$TMPDIR/triflux-<uid>/tfx-headless/{sessionName}-worker-N.txt`
+- 현재 `runId`의 `workers[].resultFile`을 쓴다. `completed`는 실행 종료다. `leadAction`은 결과 채택 권고이며 PR 승인과 구분한다.
 
 ## SSH 방식
 - `hosts.json`의 `os` 필드로 셸을 판단한다 (windows=PowerShell, darwin=zsh, linux=bash).
