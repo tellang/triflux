@@ -2,6 +2,11 @@
 
 All notable changes to triflux will be documented in this file.
 
+## [11.7.2] - 2026-12-30
+
+### Changed
+- `tfx-lead`: 여러 worktree와 워커가 기기마다 빌드 캐시 하나를 함께 쓰고, 워커는 이 캐시를 지우지 않도록 적는다. 매번 다른 폴더에서 실행하는 전체 테스트는 경로를 캐시 키에서 빼고(Go는 `-trimpath`), 하루 넘게 쓰지 않은 항목은 빌드가 없을 때 리드의 주기 점검이 지운다.
+
 ## [11.7.1] - 2026-12-28
 
 ### Fixed
